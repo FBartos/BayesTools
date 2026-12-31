@@ -22,6 +22,64 @@
 # declaration states none, and 'total_inclusion' that of the total. 'id' names the
 # residual SD. The residual variance is the square of this SD times the unit
 # variance, which can depend on other parameters of the model.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Division of a total variance between regression terms and a residual
+#'
+#' Binds a prior of the total SD and `prior_R2()` to a design. `bt_regression()`
+#' uses the result in place of separate priors of coefficients and residual SD.
+#'
+#' @section Model and estimand of the divided total variance:
+#' The total SD \eqn{T} has the prior `total` and a point at zero with
+#' probability one minus `total_inclusion`. Independently, the share
+#' \eqn{R\in(0,1)} has the prior `total` of `prior_R2()`, and
+#' \eqn{\phi\sim\mathrm{Dirichlet}(\alpha)} divides it between the terms
+#' \eqn{j=1,\ldots,k}. Let \eqn{M_j} be the variance matrix of the columns of term
+#' \eqn{j} over the rows of the design (`.r2_basis()`), \eqn{u_j} a uniform
+#' direction on the unit sphere of its \eqn{d_j} columns, and \eqn{g_j} its
+#' inclusion. Under removal
+#' \deqn{V_j=T^2R\,g_j\phi_j,\qquad \beta_j=\sqrt{V_j}\,M_j^{-1/2}u_j,\qquad \tau^2=T^2-\sum_jV_j.}
+#' Under redistribution \eqn{g_j\phi_j/\sum_lg_l\phi_l} replaces \eqn{g_j\phi_j}
+#' if a term is open. So \eqn{\beta_j^\top M_j\beta_j=V_j} exactly, and
+#' \eqn{\tau} is the residual SD. The sum of \eqn{V_j} leaves out the covariances
+#' between the terms. With a unit variance \eqn{c(\psi)} of other parameters
+#' \eqn{\psi} the residual variance is \eqn{c(\psi)\tau^2=T^2-\sum_jV_j}.
+#' At \eqn{T=0} all coefficients and \eqn{\tau} are zero.
+#'
+#' @section Derivation:
+#' 1. `.budget_plan()` writes the definitions above as JAGS code. A Dirichlet
+#'    vector comes from `bt_program()`. A direction is a sign for one column and
+#'    \eqn{z/\lVert z\rVert} with independent standard normal \eqn{z} otherwise.
+#' 2. `map` \eqn{=M_j^{-1/2}} is the inverse Cholesky factor of `.r2_basis()`,
+#'    so that \eqn{\beta_j^\top M_j\beta_j=V_ju_j^\top u_j=V_j}.
+#' 3. Given the gates, \eqn{(T,R,\phi,u)} and \eqn{(\beta,\tau)} determine each
+#'    other. The coefficients and \eqn{\tau} are therefore the coordinates of the
+#'    model, and `bt_total_budget_draws()` recovers the rest.
+#' 4. `.budget_gate_prior()` joins the gates if the total can be zero, if all terms
+#'    share an inclusion rate, or with dilution. Otherwise they are independent.
+#'
+#' @section What must not change:
+#' The prior of \eqn{T} does not depend on the terms, their number or their
+#' gates. Removal gives the share of an excluded term to the residual, so that the
+#' included terms keep their priors. The covariances between terms are not part of
+#' \eqn{T}.
+#'
+#' @section Decisions:
+#' `2026-12-31-heterogeneity-prior-is-the-total`
+#'
+#' @section Checks:
+#' * `tests/testthat/test-total-budget.R`
+#' * `maths/checks/total-budget.py`
+#'
+#' @param design A `bt_design()`.
+#' @param r2 A `prior_R2()`.
+#' @param total Prior of the total SD.
+#' @param inclusion,total_inclusion Inclusion probabilities of terms without one and of the total.
+#' @param weights Weights of the rows in the variance of the terms.
+#' @param id Name of the residual SD.
+#' @param unit_variance Optional parameters, node and log value of \eqn{c(\psi)}.
+#' @return A declaration with the priors of all coordinates and the joint prior of the gates.
+#' @noRd
 bt_total_budget <- function(design, r2, total, inclusion = 1, total_inclusion = 1, weights = NULL, id = "tau", unit_variance = NULL) {
   .design_check(design)
   if (!inherits(r2, "bt_r2")) .total_stop("Supply a prior_R2() declaration.")
@@ -113,6 +171,41 @@ bt_total_budget <- function(design, r2, total, inclusion = 1, total_inclusion = 
 # share r of all terms, the multiple of the total is between
 # -s sqrt(r) + w sqrt(1 - r) and s sqrt(r) + w sqrt(1 - r).
 # These are one or two intervals, the rows of the result.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Range of a contrast of coordinates of a divided total
+#'
+#' @section Model and estimand of the range of a divided total:
+#' For weights \eqn{w_j} of the coefficients and \eqn{w_\tau} of the residual SD in
+#' `bt_total_budget()`, return the smallest and largest value of
+#' \eqn{\sum_jw_j^\top\beta_j+w_\tau\tau} over the support of the prior, given the
+#' known states of gates.
+#'
+#' @section Derivation:
+#' 1. With \eqn{s_j=\lVert M_j^{-1/2\top}w_j\rVert}, the largest value of
+#'    \eqn{w_j^\top\beta_j} over directions is \eqn{\sqrt{V_j}s_j}.
+#' 2. For a share \eqn{r} of the open terms, Cauchy's inequality gives
+#'    \eqn{\max_\phi\sum_j\sqrt{r\phi_j}s_j=s\sqrt r} with \eqn{s^2=\sum_js_j^2}
+#'    (`size`). The multiple of \eqn{T} is between
+#'    \eqn{-s\sqrt r+w_\tau\sqrt{1-r}} and \eqn{s\sqrt r+w_\tau\sqrt{1-r}}.
+#' 3. For \eqn{w_\tau>0} the upper one has its maximum at
+#'    \eqn{r=s^2/(s^2+w_\tau^2)} (`best`), or at the nearest possible share.
+#'    Multiply the ends by the limits of \eqn{T}.
+#' 4. One coefficient that is always open has only the two values
+#'    \eqn{\pm s\sqrt r}, which gives two intervals. A unit variance leaves
+#'    \eqn{\tau} without a finite bound.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-total-budget.R`
+#'
+#' @param budget A `bt_total_budget()`.
+#' @param weights Named weights of its coordinates.
+#' @param open Known states of gates.
+#' @return One interval per row.
+#' @noRd
 .budget_range <- function(budget, weights, open = logical()) {
   state <- c(budget$terms, stats::setNames(budget$total_inclusion, budget$id)) == 1
   known <- names(state)[state | names(state) %in% names(open)]
@@ -191,6 +284,34 @@ bt_total_budget <- function(design, r2, total, inclusion = 1, total_inclusion = 
 # averages over the prior of the unit variance and the factor. 'multiple' is a function
 # of prior draws of the coordinates 'ids' that may replace them, so that the
 # factor and the unit variance use the same values.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Prior of the residual SD in its own unit
+#'
+#' @section Model and estimand of a residual SD with a unit variance:
+#' In `bt_total_budget()` with unit variance \eqn{c(\psi)}, return the prior of
+#' \eqn{h(\psi)\tau=h(\psi)T\sqrt{1-R^*}/\sqrt{c(\psi)}}, where \eqn{R^*} is the
+#' realized share of the open terms and \eqn{h} an optional factor.
+#'
+#' @section Derivation:
+#' \eqn{\psi} is independent of \eqn{(T,R^*)}. Given \eqn{\psi} the SD is
+#' \eqn{T\sqrt{1-R^*}} times the constant \eqn{h(\psi)/\sqrt{c(\psi)}}. Average over
+#' 40,000 prior draws of \eqn{\psi}, whose multiples `.group_multiples()` pools.
+#'
+#' @section What must not change:
+#' Use the same draw of \eqn{\psi} in \eqn{h} and \eqn{c}.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-total-budget.R`
+#'
+#' @param model A model with a budget.
+#' @param multiple Optional function that returns draws and the log of \eqn{h}.
+#' @param ids Further parameters of \eqn{h}.
+#' @return A law.
+#' @noRd
 bt_total_budget_part <- function(model, multiple = NULL, ids = character()) {
   budget <- if (inherits(model, "bt_model")) model$structured$budget
   if (!inherits(budget, "bt_total_budget")) .total_stop("Supply a model with a bt_total_budget().")
@@ -211,6 +332,33 @@ bt_total_budget_part <- function(model, multiple = NULL, ids = character()) {
 # The prior of the realized share of all terms, given that the total and at least
 # one term are open. Its weight is the probability of an open term given an open
 # total. Without one the share is zero.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Prior of the realized share of the regression terms
+#'
+#' @section Model and estimand of the realized share:
+#' In `bt_total_budget()` return the prior of \eqn{R^*=\sum_jV_j/T^2} given
+#' \eqn{T>0} and at least one open term. Its weight is the probability of an open
+#' term given \eqn{T>0}. Without an open term the share is zero.
+#'
+#' @section Derivation:
+#' 1. Under redistribution \eqn{R^*=R}. Under removal \eqn{R^*=RX} with
+#'    \eqn{X=\sum_jg_j\phi_j}, see `.budget_share_density()`.
+#' 2. The weight is one minus the probability that all terms are closed while the
+#'    total is open, divided by `total_inclusion`. It is one if a term is always open.
+#'
+#' @section What must not change:
+#' \eqn{T} and \eqn{R^*} are independent given the gates.
+#'
+#' @section Decisions:
+#' `2026-12-31-heterogeneity-prior-is-the-total`
+#'
+#' @section Checks:
+#' `tests/testthat/test-total-budget.R`
+#'
+#' @param budget A `bt_total_budget()`.
+#' @return A law with the probability of an open term as weight.
+#' @noRd
 bt_total_budget_share <- function(budget) {
   if (!inherits(budget, "bt_total_budget")) .total_stop("Supply a bt_total_budget() declaration.")
   joint <- budget$gate_prior
@@ -224,6 +372,7 @@ bt_total_budget_share <- function(budget) {
 
 # The law of a part of a standard deviation, the standard deviation times the
 # roots of independent shares
+# See bt_total_budget_part() for the model and derivation.
 bt_total_budget_fraction <- function(law, shares) {
   if (!inherits(law, "budget_law") || law$lower < 0) .total_stop("Supply the prior of a standard deviation in a bt_total_budget().")
   valid <- vapply(shares, function(share) {
@@ -246,6 +395,44 @@ bt_total_budget_fraction <- function(law, shares) {
 # independent multiple. The draws of the multiple do not depend on the state of
 # the random number generator.
 .budget_factors <- new.env(parent = emptyenv())
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Priors of the coordinates of a divided total
+#'
+#' Supplies the density, probabilities and quantiles of a law of `bt_total_budget()`.
+#'
+#' @section Model and estimand of a marginal prior of the divided total:
+#' Return the prior of one coefficient, of the residual SD or of the realized
+#' share, given that its own gate and the total are open, averaged over the other
+#' gates, the shares and the directions.
+#'
+#' @section Derivation:
+#' 1. In `bt_total_budget()` every coordinate is \eqn{Y=TQ} with a multiple
+#'    \eqn{Q} of the shares, gates and directions that is independent of \eqn{T}.
+#'    Hence
+#'    \deqn{f_Y(y)=\mathrm E_Q[f_T(y/Q)/|Q|],\qquad P(Y\le y)=\mathrm E_Q[P(TQ\le y\mid Q)].}
+#'    The share is \eqn{RX} with \eqn{X} in place of \eqn{Q}.
+#' 2. The expectation is an average over 40,000 draws of \eqn{Q} from
+#'    `.budget_simulation()` with a fixed seed. The law of \eqn{T} enters exactly.
+#'    `.group_multiples()` replaces ordered draws by the means of groups that
+#'    are smallest at both ends.
+#' 3. `.realized_share_density()` replaces the average for the density of the
+#'    share by a sum over the sets of open terms.
+#'
+#' @section What must not change:
+#' Condition on the own gate and on the total only. The number of draws is a
+#' numerical setting.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-total-budget.R`
+#'
+#' @param law A law of a budget.
+#' @param draws Number of draws.
+#' @return The law of \eqn{T} or \eqn{R} with multiples and their weights.
+#' @noRd
 .budget_factor <- function(law, draws = 40000L) {
   budget <- law$budget
   key <- digest::digest(list(law$id, law$fractions, budget[c("terms", "total_inclusion", "alpha", "share", "redistribute", "columns", "basis", "gate_prior", "id")]),
@@ -279,6 +466,30 @@ bt_total_budget_fraction <- function(law, shares) {
 
 # The density of the realized share averages over the sets of open terms, which
 # matter by the sum of their concentrations.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Density of the realized share over sets of open terms
+#'
+#' @section Model and estimand of the density of the realized share:
+#' The density of \eqn{R^*} in `bt_total_budget_share()`.
+#'
+#' @section Derivation:
+#' Given the set \eqn{S} of open terms the density is that of
+#' `.budget_share_density()`, which depends on \eqn{S} only by
+#' \eqn{\sum_{j\in S}\alpha_j}. Sum over the values of this sum with their prior
+#' probabilities given \eqn{T>0} and \eqn{S\ne\emptyset}. All sets are enumerated
+#' for up to 12 terms, and the simulated ones are used otherwise.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-total-budget.R`
+#'
+#' @param budget A `bt_total_budget()`.
+#' @param states Simulated states of the gates.
+#' @return A function of the share.
+#' @noRd
 .realized_share_density <- function(budget, states) {
   terms <- names(budget$terms)
   joint <- budget$gate_prior
@@ -343,6 +554,38 @@ bt_total_budget_fraction <- function(law, shares) {
 
 # Only a single factor of the order one leaves a finite density at zero.
 # Multiples of both signs meet at zero, and the density is the mean of its limits.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Limit of the prior density at zero in a divided total
+#'
+#' @section Model and estimand of the prior density at zero:
+#' The limit of \eqn{f_Y(y)} of `.budget_factor()` for \eqn{y\to0}.
+#'
+#' @section Derivation:
+#' 1. A factor with density proportional to \eqn{x^{a-1}} at zero has order
+#'    \eqn{a}. The root of a share of order \eqn{a} has order \eqn{2a}. One component
+#'    of a uniform direction in several dimensions has order one.
+#' 2. A product of independent factors has the smallest order. Two factors with
+#'    the same smallest order add a factor \eqn{\log(1/y)}.
+#' 3. So the density is zero for a smallest order above one, infinite below
+#'    one or if several factors have order one, and otherwise finite.
+#' 4. Then \eqn{T} is the factor of order one, and the limit is
+#'    \eqn{f_T(0)\mathrm E|Q|^{-1}}. If \eqn{Q} has both signs, only half of the
+#'    draws contribute on each side of zero, and the mean of both limits is returned.
+#'
+#' @section What must not change:
+#' An infinite density is not a missing one. Point tests at zero depend on it.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-total-budget.R`
+#'
+#' @param law A law of a budget.
+#' @param factor Its value from `.budget_factor()`.
+#' @return The density.
+#' @noRd
 .budget_density_at_zero <- function(law, factor) {
   orders <- unlist(.budget_zero_orders(law))
   least <- min(orders)
@@ -387,12 +630,14 @@ bt_total_budget_fraction <- function(law, shares) {
 
 # A coordinate is the total times the roots of its shares and, for a coefficient
 # of several, a direction. The smallest order of a factor decides.
+# See .budget_density_at_zero() for the model and derivation.
 .budget_zero_order <- function(law) min(unlist(.budget_zero_orders(law)))
 
 .budget_zero_orders <- function(law) {
   c(.budget_factor_orders(law), 2 * vapply(Filter(function(share) inherits(share, "bt_law"), law$fractions), bt_zero_order, 0))
 }
 
+# See .budget_density_at_zero() for the model and derivation.
 .budget_factor_orders <- function(law) {
   budget <- law$budget
   share <- budget$share
@@ -411,6 +656,7 @@ bt_total_budget_fraction <- function(law, shares) {
 
 # The part of the graph with the coordinates 'nodes' of a budget, in the form of
 # a structured plan
+# See bt_total_budget() for the model and derivation.
 .budget_plan <- function(plan, budget, nodes) {
   p <- bt_program(prefix = "btSplitValue")
   total <- "btSplitTotal"
@@ -471,6 +717,7 @@ bt_total_budget_fraction <- function(law, shares) {
 
 # Prior draws of the total and of the multiples of it that give the coordinates.
 # 'gates' has states of the gates, where a closed total does not close the others.
+# See bt_total_budget() for the model and derivation.
 .budget_simulation <- function(budget, n, gates = NULL) {
   state <- function(id) if (id %in% colnames(gates)) gates[, id] else rep(TRUE, n)
   on <- state(budget$id)
@@ -537,6 +784,47 @@ bt_total_budget_fraction <- function(law, shares) {
   .last_budget_contrast$value
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Prior of a contrast with coordinates of a divided total
+#'
+#' Supplies `bt_linear_probability()`, `bt_linear_density()` and
+#' `bt_linear_partition()` if a weight belongs to a coordinate of `bt_total_budget()`.
+#'
+#' @section Model and estimand of a contrast with a divided total:
+#' Return the prior of \eqn{C=\sum_jw_j\beta_j+w_\tau\tau+\sum_lw_l\theta_l} with
+#' other coordinates \eqn{\theta}, over all gates or, if `conditional`, given that a
+#' gate of the event is open.
+#'
+#' @section Derivation:
+#' 1. Given shares, directions and gates, \eqn{C=TQ+O} with \eqn{O} from the other
+#'    coordinates. Draw everything from the prior with a fixed seed.
+#' 2. If another coordinate \eqn{\theta_l} with weight \eqn{w_l} has a continuous
+#'    prior in a draw, integrate it exactly. The density at \eqn{x} is the average of
+#'    \eqn{f_l((x-C_{-l})/w_l)/|w_l|}, and probabilities follow in the same way.
+#' 3. Otherwise integrate \eqn{T}: average \eqn{f_T((x-O)/Q)/|Q|}.
+#' 4. Draws in which every coordinate is a point are atoms at \eqn{O}. Their
+#'    fraction is the probability of the atom. All averages use the
+#'    number of draws of the event.
+#' 5. At \eqn{x=O} step 3 averages \eqn{1/|Q|}, which has no finite variance, so that
+#'    the density there is missing.
+#'
+#' @section What must not change:
+#' Apply the event before averaging. A point keeps its probability and has no density.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-total-budget.R`
+#'
+#' @param model A compiled model.
+#' @param weights Named contrast weights.
+#' @param conditional,event Condition on open gates.
+#' @param also Further coordinates to return at atoms.
+#' @param draws Number of prior draws.
+#' @return Continuous parts with a law, scales and offsets, and atoms.
+#' @noRd
 .simulate_budget_contrast <- function(model, weights, conditional, event, also, draws = 40000L) {
   budget <- model$structured$budget
   opens <- .event_groups(model, weights, event)
@@ -604,6 +892,7 @@ bt_total_budget_fraction <- function(law, shares) {
   }, 0)
 }
 
+# See .simulate_budget_contrast() for the model and derivation.
 .budget_probability <- function(model, weights, at, conditional = TRUE, event = NULL, tails = TRUE) {
   contrast <- .budget_contrast(model, weights, conditional, event)
   out <- vapply(at, function(x) {
@@ -623,6 +912,7 @@ bt_total_budget_fraction <- function(law, shares) {
 }
 
 # The partition of bt_linear_partition()
+# See .simulate_budget_contrast() for the model and derivation.
 .budget_partition <- function(model, weights, thresholds, conditional, event, separate_atoms, eval_weights) {
   eval_weights <- lapply(eval_weights, function(w) .fold_aliases(model, w))
   also <- unique(unlist(lapply(eval_weights, function(w) names(w)[w != 0])))
@@ -666,6 +956,32 @@ bt_total_budget_fraction <- function(law, shares) {
 
 # The total SD, the SD that the terms explain, the residual SD and the shares of
 # the terms and of the residual, from draws of the coordinates
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Total, explained and residual SD of draws of a divided total
+#'
+#' @section Model and estimand of the parts of a divided total:
+#' For a draw \eqn{(\beta,\tau)} of the coordinates of `bt_total_budget()` return
+#' \deqn{V_j=\beta_j^\top M_j\beta_j,\quad U=\sum_jV_j,\quad T=\sqrt{U+c(\psi)\tau^2},\quad R^*=U/T^2.}
+#'
+#' @section Derivation:
+#' These are the definitions of `bt_total_budget()` solved for \eqn{T} and
+#' \eqn{R^*}. The share is missing at \eqn{T=0}.
+#'
+#' @section What must not change:
+#' \eqn{U} adds the variances of the terms without their covariances, as the prior does.
+#' `bt_explained_variance()` gives the variance of their sum.
+#'
+#' @section Decisions:
+#' `2026-12-31-heterogeneity-prior-is-the-total`
+#'
+#' @section Checks:
+#' `tests/testthat/test-total-budget.R`
+#'
+#' @param budget A `bt_total_budget()`.
+#' @param draws Named draws of its coordinates and of \eqn{\psi}.
+#' @return Vectors `total`, `explained`, `residual` and `R2`, and `shares` of the terms.
+#' @noRd
 bt_total_budget_draws <- function(budget, draws) {
   if (!inherits(budget, "bt_total_budget")) .total_stop("Supply a bt_total_budget() declaration.")
   if (!is.matrix(draws) || !is.numeric(draws) || !all(budget$ids %in% colnames(draws))) .total_stop("Supply draws of all coordinates of the budget.")
@@ -701,6 +1017,50 @@ bt_total_budget_draws <- function(budget, draws) {
 # With U the explained variance, the density of (T, R, phi) has the Jacobian
 # sqrt(1 - R) / (T^2 U^(k-1)), and a uniform direction in d dimensions has the
 # density gamma(d/2) V^(1-d/2) / pi^(d/2) given the variance V.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Joint prior density of coefficients and residual SD
+#'
+#' @section Model and estimand of the density of a divided total:
+#' The density of \eqn{(\beta_{\mathrm{open}},\tau)} under `bt_total_budget()` given
+#' which terms and whether the total are open, with respect to Lebesgue measure.
+#'
+#' @section Derivation:
+#' 1. Among the open terms the division of \eqn{U} is
+#'    \eqn{\mathrm{Dirichlet}(\alpha_{\mathrm{open}})}, independent of \eqn{T} and
+#'    of \eqn{r=U/T^2}, whose density \eqn{f_{R^*}} is from `.budget_share_density()`.
+#' 2. From \eqn{U=T^2r} and \eqn{\tau=T\sqrt{1-r}},
+#'    \deqn{\left|\frac{\partial(U,\tau)}{\partial(T,r)}\right|=\frac{T^2}{\sqrt{1-r}},\qquad\text{so that}\qquad f(U,\tau)=f_T(T)f_{R^*}(r)\frac{\tau}{T^3}.}
+#' 3. The map \eqn{(U,\phi)\mapsto V} has Jacobian \eqn{U^{k-1}}:
+#'    \deqn{f(V,\tau)=f(U,\tau)\,\frac{\Gamma(\sum_j\alpha_j)}{\prod_j\Gamma(\alpha_j)}\,U^{1-\sum_j\alpha_j}\prod_jV_j^{\alpha_j-1}.}
+#' 4. A uniform direction \eqn{u_j} in \eqn{d_j} dimensions gives
+#'    \eqn{x_j=\sqrt{V_j}u_j} the density
+#'    \eqn{f(V_j)\,\Gamma(d_j/2)\pi^{-d_j/2}V_j^{1-d_j/2}}, and
+#'    \eqn{\beta_j=M_j^{-1/2}x_j} multiplies it by \eqn{|M_j|^{1/2}}.
+#' 5. Collect the powers: \eqn{V_j^{\alpha_j-d_j/2}} (`dirichlet`), the constants
+#'    (`direction`) and \eqn{\tau/T^3}. With one open term
+#'    \eqn{U^{1-\alpha}V^{\alpha-d/2}=U^{1-d/2}}.
+#' 6. A unit variance \eqn{c} replaces \eqn{\tau} by \eqn{\sqrt c\,\tau} and
+#'    multiplies the density by \eqn{\sqrt c}.
+#'
+#' @section What must not change:
+#' Under removal \eqn{f_{R^*}} depends on the closed terms. A closed total has no
+#' continuous coordinate and returns zero on the log scale. Variances below
+#' \eqn{10^{-16}\tau^2} are raised to it, because the density at coefficients of zero
+#' can be zero, infinite or depend on the path.
+#'
+#' @section Decisions:
+#' `2026-12-31-heterogeneity-prior-is-the-total`
+#'
+#' @section Checks:
+#' * `tests/testthat/test-total-budget.R`
+#' * `maths/checks/total-budget.py`
+#'
+#' @param budget A `bt_total_budget()`.
+#' @param draws Named draws of its coordinates and of \eqn{\psi}.
+#' @param open Names of the open terms, or states of each draw.
+#' @return One log density per draw.
+#' @noRd
 bt_total_budget_density <- function(budget, draws, open = names(budget$terms)) {
   if (!inherits(budget, "bt_total_budget")) .total_stop("Supply a bt_total_budget() declaration.")
   .check_open(budget, draws, open)
@@ -770,6 +1130,43 @@ bt_total_budget_density <- function(budget, draws, open = names(budget$terms)) {
 # asinh((step - center) / scale). 'lower' and 'upper' are the nearest steps at
 # which the residual SD, the total or the share leaves its range. Both the center
 # and the scale are missing without a minimum above zero.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Center, scale and limits of a divided total along a line
+#'
+#' @section Model and estimand of a line through a divided total:
+#' For a draw \eqn{(\beta,\tau)} of `bt_total_budget()` that moves by \eqn{s} times a
+#' direction, return the center and scale on which the prior density varies in
+#' \eqn{s}, and the interval of \eqn{s} around zero inside the support.
+#'
+#' @section Derivation:
+#' 1. \eqn{T^2(s)} and \eqn{U(s)} are quadratic functions
+#'    \eqn{q_0+q_1s+q_2s^2} with minimum \eqn{m} at \eqn{s_0=-q_1/(2q_2)}. Then
+#'    \eqn{q(s)=m+q_2(s-s_0)^2}, which doubles at the distance
+#'    \eqn{\sqrt{m/q_2}} (`scale`).
+#' 2. The density of `bt_total_budget_density()` is a function of powers of
+#'    \eqn{T^2}, \eqn{U} and \eqn{V_j}. Use the smaller of the scales of \eqn{T^2} and
+#'    \eqn{U}. It is smooth in \eqn{\operatorname{asinh}((s-s_0)/\mathrm{scale})},
+#'    linear near \eqn{s_0} and logarithmic far from it.
+#' 3. The support is \eqn{\tau\ge0}, the range of \eqn{T} and the range of the share,
+#'    each a quadratic inequality in \eqn{s} that holds at zero.
+#'    `.quadratic_limits()` gives the nearest roots on both sides.
+#'
+#' @section What must not change:
+#' The center and scale only choose a coordinate for the integration. The limits are
+#' part of the prior.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-total-budget.R`
+#'
+#' @param budget A `bt_total_budget()`.
+#' @param draws,direction Named coordinates and their changes per step.
+#' @param open Names of the open terms, or states of each draw.
+#' @return One row per draw with `center`, `scale`, `lower`, `upper` and `speed`.
+#' @noRd
 bt_total_budget_line <- function(budget, draws, direction, open = names(budget$terms)) {
   if (!inherits(budget, "bt_total_budget")) .total_stop("Supply a bt_total_budget() declaration.")
   ids <- budget$ids
@@ -833,6 +1230,37 @@ bt_total_budget_line <- function(budget, draws, direction, open = names(budget$t
 # The coordinate of the proposal of IWMDE for draws 'x' between limits. It is
 # nearly linear for draws with normal tails and logarithmic in heavy tails, which
 # would dominate a normal proposal. 'log_slope' is that of x in the plan.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Coordinate of the proposal of IWMDE
+#'
+#' @section Model and estimand of a proposal with compressed tails:
+#' `bt_ordinate()` can use any proposal of integral one. Return draws in the
+#' coordinate \eqn{w=\operatorname{asinh}((x-m)/s)} for `.chen_weight()`.
+#'
+#' @section Derivation:
+#' 1. Take \eqn{m} as the median and \eqn{s} as three times the scaled median absolute
+#'    deviation of the draws, the same for all of them. The coordinate is nearly
+#'    linear within \eqn{m\pm s} and logarithmic far from it.
+#' 2. If the plan integrates over \eqn{u}, the proposal of \eqn{u} is that of \eqn{w}
+#'    times
+#'    \deqn{\frac{dw}{du}=\frac{dx}{du}\,\frac{1}{s\sqrt{1+((x-m)/s)^2}}.}
+#'
+#' @section What must not change:
+#' One coordinate for all draws: a center that depends on the focal value of the
+#' draw would not give a density of integral one.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-total-budget.R`
+#'
+#' @param x Draws.
+#' @param lower,upper Their limits.
+#' @param log_slope Logarithm of \eqn{dx/du} at each draw.
+#' @return The `proposal` of `bt_ordinate_plan()`.
+#' @noRd
 .tail_chart <- function(x, lower, upper, log_slope) {
   center <- stats::median(x)
   scale <- 3 * stats::mad(x)
@@ -846,6 +1274,45 @@ bt_total_budget_line <- function(budget, draws, direction, open = names(budget$t
 # the budget by 'direction' per unit. 'log_kernel' has all factors of the
 # posterior besides the prior of the budget. The density is smooth in
 # u = asinh((x - center) / scale) of each draw, see bt_total_budget_line().
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Conditional densities along a line through a divided total
+#'
+#' @section Model and estimand of a conditional density along a line:
+#' For a quantity \eqn{x} whose replacement by \eqn{x'} moves the coordinates of
+#' `bt_total_budget()` by \eqn{(x'-x)} times a direction, return the kernel of its
+#' posterior given the other coordinates of the draw for `bt_ordinate()`.
+#'
+#' @section Derivation:
+#' 1. The kernel is the joint prior density of `bt_total_budget_density()` at the moved
+#'    coordinates times all other factors (`log_kernel`). The direction is
+#'    fixed, so that the change of coordinates has a constant Jacobian.
+#' 2. With the center \eqn{a} and scale \eqn{b} of `bt_total_budget_line()`,
+#'    integrate over \eqn{u=\operatorname{asinh}((x'-a)/b)}. Then
+#'    \eqn{dx'/du=b\cosh u} (`log_slope`) multiplies the kernel, and
+#'    its inverse returns the density of \eqn{x'}.
+#' 3. Rows with an exact normal law or without a scale stay in \eqn{x'}. They are a
+#'    stratum of their own.
+#'
+#' @section What must not change:
+#' The states of the gates and the coordinates that the direction does not move
+#' stay those of the draw. Values further than \eqn{10^5} scales away are taken to
+#' have no density.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-total-budget.R`
+#'
+#' @param budget A `bt_total_budget()`.
+#' @param x Draws of the quantity.
+#' @param draws,direction Named coordinates and their changes per unit.
+#' @param open Open terms.
+#' @param log_kernel Other factors for draw numbers and values.
+#' @param gaussian,nuisance,lower,upper As in `bt_ordinate_plan()`.
+#' @return A `bt_ordinate_plan()`.
+#' @noRd
 bt_total_budget_plan <- function(budget, x, draws, direction, open, log_kernel, gaussian = NULL, nuisance = NULL, lower = -Inf, upper = Inf) {
   if (!is.null(budget$unit_variance)) {
     unit <- .log_unit(budget, draws)
@@ -907,6 +1374,42 @@ bt_total_budget_plan <- function(budget, x, draws, direction, open, log_kernel, 
 # and the division between the terms stay. The prior is a product of these
 # parts, so that only one of them moves. 'log_likelihood' is a function of
 # the numbers of draws and their new coordinates.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Conditional densities of the total and of its share
+#'
+#' @section Model and estimand of the density of the total and of the share:
+#' In `bt_total_budget()` return the kernel of the posterior of \eqn{T} given
+#' \eqn{(R^*,\phi,u)}, or of \eqn{R^*} given \eqn{(T,\phi,u)}, for `bt_ordinate()`.
+#'
+#' @section Derivation:
+#' 1. The prior is a product of the priors of \eqn{T}, \eqn{R^*}, \eqn{\phi} and
+#'    \eqn{u}. The kernel is therefore \eqn{f_T(T')L} or \eqn{f_{R^*}(r')L}.
+#' 2. A new \eqn{T'} multiplies all coordinates by \eqn{T'/T}. A new \eqn{r'}
+#'    multiplies the coefficients by \eqn{\sqrt{r'/r}} and sets
+#'    \eqn{\tau'=T\sqrt{1-r'}}.
+#' 3. Integrate the share over the angle \eqn{r=\sin^2a}, with
+#'    \eqn{dr/da=\sin2a}, whose density is bounded for shapes of at least one half.
+#' 4. Under removal \eqn{f_{R^*}} depends on the open terms, whose
+#'    concentrations define the strata.
+#'
+#' @section What must not change:
+#' Hold the division and the directions fixed, not the coefficients.
+#'
+#' @section Decisions:
+#' `2026-12-31-heterogeneity-prior-is-the-total`
+#'
+#' @section Checks:
+#' `tests/testthat/test-total-budget.R`
+#'
+#' @param budget A `bt_total_budget()`.
+#' @param part The total or the share.
+#' @param draws Named draws of the coordinates.
+#' @param open Open terms.
+#' @param log_likelihood Function of draw numbers and moved coordinates.
+#' @param nuisance Predictors of the proposal.
+#' @return A `bt_ordinate_plan()`.
+#' @noRd
 bt_total_budget_polar <- function(budget, part = c("total", "R2"), draws, open, log_likelihood, nuisance = NULL) {
   part <- match.arg(part)
   .check_open(budget, draws, open)
@@ -967,6 +1470,7 @@ bt_total_budget_polar <- function(budget, part = c("total", "R2"), draws, open, 
 
 # The interval around zero in which a + b x + c x^2 is not negative, for rows
 # (a, b, c) that are not negative at zero
+# See bt_total_budget_line() for the model and derivation.
 .quadratic_limits <- function(q) {
   a <- pmax(q[, 1L], 0)
   b <- q[, 2L]
@@ -991,6 +1495,43 @@ bt_total_budget_polar <- function(budget, part = c("total", "R2"), draws, open, 
 # the integrand has its mass at one end of the range of log(x), at the other, or
 # between them, so that the nodes have almost equal steps in the logit up to 40,
 # which resolve the narrower factor, and reach far enough for the powers at both ends.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Density of the share of a set of open terms
+#'
+#' @section Model and estimand of the share of the open terms:
+#' The density of \eqn{R^*=U/T^2} in `bt_total_budget()` given the open terms \eqn{S}.
+#'
+#' @section Derivation:
+#' 1. Without closed terms or under redistribution \eqn{R^*=R}.
+#' 2. Under removal \eqn{R^*=RX} with
+#'    \eqn{X=\sum_{j\in S}\phi_j\sim\mathrm{Beta}(a,b)}, where \eqn{a} and \eqn{b} are
+#'    the sums of the concentrations of the open and closed terms. \eqn{X}
+#'    and \eqn{R} are independent, so that
+#'    \deqn{f(r)=\int_{r/R_u}^{\min(1,r/R_l)}f_R(r/x)\,\frac{x^{a-2}(1-x)^{b-1}}{\mathrm B(a,b)}\,dx}
+#'    for \eqn{R\in(R_l,R_u)}. `exact()` uses the trapezoidal rule in a stretched
+#'    logit of the position of \eqn{x} between its limits.
+#' 3. For small \eqn{r} the density is a sum of the powers \eqn{r^{a-1}} and
+#'    \eqn{r^{c-1}}, with the order \eqn{c} of \eqn{f_R}. `tail()` takes their
+#'    coefficients from two values.
+#' 4. For a share between zero and one a spline of the log density in the logit of
+#'    \eqn{r} replaces repeated integration.
+#'
+#' @section What must not change:
+#' Use logarithms of both \eqn{r} and \eqn{1-r}. Either can be too small for the
+#' difference from one.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-total-budget.R`
+#' * `maths/checks/total-budget.py`
+#'
+#' @param budget A `bt_total_budget()`.
+#' @param open Names of the open terms.
+#' @return A function of the logarithms of the share and of the rest.
+#' @noRd
 .budget_share_density <- function(budget, open) {
   closed <- setdiff(names(budget$terms), open)
   share <- budget$share

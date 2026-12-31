@@ -1,5 +1,42 @@
 # Model probabilities require one explicit status per candidate. Losing a
 # positive-weight model during fitting changes every other model's odds.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Posterior model probabilities from log evidence
+#'
+#' Computes the model masses used to form a posterior ensemble.
+#'
+#' @section Model and estimand of posterior model mass:
+#' For candidate models with relative prior weights \eqn{a_m} and
+#' \eqn{Z_m=p(y\mid M_m)} on a common observation measure, Bayes' rule gives
+#' \deqn{P(M_m\mid y)=a_m Z_m/\sum_k a_k Z_k.}
+#'
+#' @section Derivation:
+#' 1. Restrict to positive prior weights. Subtract the largest active
+#'    `logml` before adding \eqn{\log a_m}. `.draw_normalize()` removes
+#'    the common shift and normalizes. Exponentiate into `weight`.
+#'
+#' @section What must not change:
+#' Every positive-weight candidate needs valid evidence. Failed models
+#' cannot silently disappear from the denominator.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-backend-portability.R`
+#' * `tests/testthat/test-maths-evidence.R`
+#'
+#' @param logml Natural log evidences.
+#' @param prior_weight Nonnegative prior masses.
+#' @param status Per-model evidence status.
+#' @return Posterior probabilities in input order, including structural zeros.
+#' @name bt_model_weights
+#' @noRd
+NULL
+
+#' @rdname bt_bridge_draws
+#' @order 2
 bt_model_weights <- function(logml, prior_weight, status) {
   n <- length(logml)
   fields <- list(logml, prior_weight, status)
@@ -30,6 +67,7 @@ bt_model_weights <- function(logml, prior_weight, status) {
 # Pair adjacent weights at each level, then recover the odd prefixes.
 # On systems where long double equals double, a sequential running sum
 # can put an exact half of the population on the wrong side of a spike.
+# See `weighted_summaries()` for the model and derivation.
 .weight_prefix <- function(w) {
   n <- length(w)
   if (n < 2L) return(w)
@@ -56,6 +94,7 @@ bt_model_weights <- function(logml, prior_weight, status) {
 # the draws that define it. The draws of one fit have the statistics of R. A
 # weighted population can hold the point of one model and the slab of another,
 # and its quantiles are draws, which never fall between the two.
+# See `bt_summary()` for the model and derivation.
 .summarize_columns <- function(values, probs, log_weight = NULL) {
   if (!is.double(values)) storage.mode(values) <- "double"
   summarize <- function(rows, columns) {
@@ -73,6 +112,42 @@ bt_model_weights <- function(logml, prior_weight, status) {
   out
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Interpolated quantiles of unweighted draws
+#'
+#' Uses the matrix path of `.summarize_columns()` for vectors and matrices.
+#'
+#' @section Model and estimand of unweighted quantiles:
+#' Estimate the posterior quantile at probability \eqn{p} from the \eqn{n}
+#' defined values of a column, using the default type 7 sample quantile.
+#'
+#' @section Derivation:
+#' 1. Sort the values. Assign order statistic \eqn{x_{(i)}} probability
+#'    \eqn{(i-1)/(n-1)} and interpolate. For \eqn{h=1+(n-1)p},
+#'    \eqn{j=\lfloor h\rfloor} and \eqn{r=h-j}, this gives
+#'    \deqn{Q(p)=(1-r)x_{(j)}+r x_{(\min(j+1,n))}.}
+#'    A single value is its own quantile.
+#'
+#' @section What must not change:
+#' Use the weighted inverse CDF in `bt_summary()` for population objects.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-backend-portability.R`
+#' * `tests/testthat/test-maths-evidence.R`
+#'
+#' @param draws Numeric or logical vector or matrix.
+#' @param probs Requested probabilities.
+#' @return Matrix with a row per quantity and column per probability.
+#' @name bt_quantiles
+#' @noRd
+NULL
+
+#' @rdname bt_bridge_draws
+#' @order 4
 bt_quantiles <- function(draws, probs = c(.025, .5, .975)) {
   .check_probs(probs)
   if (is.null(dim(draws))) draws <- matrix(draws, ncol = 1L)
@@ -85,6 +160,56 @@ bt_quantiles <- function(draws, probs = c(.025, .5, .975)) {
 # 'tails' gives the order below which the moments of a column exist, for a
 # parameter whose posterior keeps the tail of its prior. The chains of such a
 # column are compared on the logarithmic scale.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Posterior moments and quantiles by column
+#'
+#' Dispatches `.summarize_columns()` to matrix statistics or `weighted_summaries()`.
+#'
+#' @section Model and estimand of posterior summaries:
+#' For a posterior quantity \eqn{X}, estimate \eqn{E[X]}, its SD and
+#' quantiles. With `na.rm` each column conditions on its own defined event
+#' \eqn{D}. For a supplied population the distribution is exactly
+#' \deqn{F_D(t)=\frac{\sum_{i\in D}w_i I(x_i\le t)}{\sum_{i\in D}w_i}.}
+#'
+#' @section Derivation:
+#' 1. Select the defined rows for each column. Leave empty columns missing.
+#'    A matrix uses the ordinary mean, sample SD
+#'    \eqn{\sqrt{\sum_i(x_i-\bar x)^2/(n-1)}} and the interpolation of `bt_quantiles()`.
+#' 2. A population uses the mean and SD under \eqn{F_D} and its generalized
+#'    inverse, even for equal weights. See `weighted_summaries()`.
+#' 3. For supplied moment threshold \eqn{\alpha}, suppress the mean when
+#'    \eqn{\alpha\le1} and SD when \eqn{\alpha\le2}. In the latter case,
+#'    with chains supplied, `bt_chain_stats()` estimates ESS and
+#'    \eqn{\widehat R} for \eqn{\log X}. Both mean errors are suppressed.
+#'    All original rows must be finite and strictly positive for these
+#'    diagnostics, even with `na.rm`. Negative values also cause a warning.
+#'
+#' @section What must not change:
+#' A display sample does not recover the complete weighted law. Diagnostics
+#' require equal-weight chains in their original order. The weight check
+#' also accepts resampled rows, whose order cannot support chain diagnostics.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-backend-portability.R`
+#' * `tests/testthat/test-numerical-ownership.R`
+#' * `tests/testthat/test-maths-evidence.R`
+#'
+#' @param draws Matrix, source, ensemble or sample projection.
+#' @param probs Requested probabilities.
+#' @param chain Optional chain membership.
+#' @param tails Named upper bounds on orders of existing moments.
+#' @param na.rm Whether to condition separately on defined values.
+#' @return Data frame of summaries and optional chain diagnostics.
+#' @name bt_summary
+#' @noRd
+NULL
+
+#' @rdname bt_bridge_draws
+#' @order 3
 bt_summary <- function(draws, probs = c(.025, .5, .975), chain = NULL, tails = numeric(), na.rm = FALSE) {
   .check_probs(probs)
   if (!isTRUE(na.rm) && !isFALSE(na.rm)) .draw_error("Use TRUE or FALSE for na.rm.")

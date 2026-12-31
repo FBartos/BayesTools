@@ -54,6 +54,8 @@
   rep(NA_character_, n)
 }
 
+#' @rdname bt_table
+#' @order 21
 as.data.frame.bt_table <- function(x, row.names = NULL, optional = FALSE,
                                    stringsAsFactors = FALSE, ...) {
   if (...length()) .bt_table_error("Unexpected arguments to as.data.frame.bt_table().")
@@ -64,6 +66,8 @@ as.data.frame.bt_table <- function(x, row.names = NULL, optional = FALSE,
   df
 }
 
+#' @rdname bt_table
+#' @order 22
 as.data.frame.bt_table_set <- function(x, row.names = NULL, optional = FALSE,
                                        stringsAsFactors = FALSE, ...) {
   if (...length()) .bt_table_error("Unexpected arguments to as.data.frame.bt_table_set().")

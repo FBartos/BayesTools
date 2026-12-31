@@ -4,6 +4,55 @@
 # two, or at a bound of the support, from where the window decays like an
 # exponential function. A component of a mixture can be much narrower than the
 # others and has panels of its own.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Prior density after Gaussian noise
+#'
+#' Integrates a prior against the normal window of a Gaussian ordinate.
+#'
+#' @section Model and estimand of the normal convolution:
+#' Let \eqn{X} have continuous prior density \eqn{f} and independently
+#' \eqn{Z\sim N(0,s^2)}. The target at `at` is
+#' \deqn{\log f_{X+Z}(t)=\log\int f(x)\frac{\exp[-(x-t)^2/(2s^2)]}{s\sqrt{2\pi}}\,dx.}
+#'
+#' @section Derivation:
+#' 1. Mix component integrals with their prior weights. For an unrestricted
+#'    normal add variances. For a beta pole at one, split at `cut`, weight by
+#'    branch masses and reflect the upper part by \eqn{x\mapsto 1-x},
+#'    swapping shapes and reflecting `at` with unit absolute Jacobian.
+#' 2. Factor the normal density at `center` \eqn{c}, the nearest supported
+#'    point to \eqn{t}. The remaining exponential in `height` is
+#'    \eqn{\exp[-(x-c)(x+c-2t)/(2s^2)]}.
+#'    Use prior quantiles, bounds, the Laplace cusp and steps around
+#'    \eqn{c} of scale \eqn{s^2/(s+|t-c|)} to place finite panels.
+#' 3. Write distance from `end` as \eqn{d(u)} for a unit Legendre node.
+#'    For panel length \eqn{D} and nearest distance \eqn{a}, the maps and
+#'    absolute derivatives (`slope`) are
+#'
+#' \deqn{(Du^4,4Du^3),\quad(a+Du,D),\quad(a e^{ku},ka e^{ku}),\qquad k=\log(1+D/a).}
+#'
+#' Use the first at a bound or cusp and the last on wide panels with
+#' positive `near`. Sum weighted heights and restore the factored log density.
+#' For an endpoint power \eqn{d^{r-1}}, the first map gives
+#' \eqn{4D^r u^{4r-1}}, still singular for \eqn{0<r<1/4}.
+#' For small gamma shapes, density overflow or distances rounding to
+#' zero can make the convolution infinite or understate its mass.
+#'
+#' @section What must not change:
+#' Keep the normalizing constant and the panel derivative. This integral belongs to Gaussian ordinates. Point tests use the unsmoothed prior.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-smoothed-density.R`
+#'
+#' @param prior Continuous scalar law.
+#' @param at Window centers.
+#' @param sd Noise SDs.
+#' @param nodes Rule order at a bound or cusp.
+#' @return Log convolution at each center.
+#' @noRd
 .log_smoothed_density <- function(prior, at, sd, nodes = 40L) {
   sd <- rep_len(sd, length(at))
   if (prior$distribution == "point" || .has_atom(prior)) .ordinate_error("A prior with a point mass has no density.")
@@ -51,10 +100,8 @@
       rule <- rules[[side]]
       from <- edges[open, j]
       to <- edges[open, j + 1L]
-      # A prior density can have an integrable pole at a bound. In a panel that
-      # touches it, the fourth power of the distance removes the pole. In a
-      # panel that spans a large ratio of distances, a power of the distance is
-      # an exponential function of its logarithm.
+      # The fourth power weakens an endpoint pole. On wide panels away
+      # from the endpoint, integrate in log distance.
       size <- to - from
       end <- if (length(ends)) ends[max.col(-abs(outer((from + to) / 2, ends, "-")), ties.method = "first")] else from
       right <- to <= end

@@ -1,3 +1,5 @@
+#' @rdname ordinates
+#' @order 2
 bt_ordinate_plan <- function(x, log_kernel = NULL, gaussian = NULL, nuisance = NULL,
                              lower = -Inf, upper = Inf, inverse = NULL,
                              direct = FALSE, stratum = NULL,
@@ -81,6 +83,308 @@ bt_ordinate_plan <- function(x, log_kernel = NULL, gaussian = NULL, nuisance = N
   )
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Continuous posterior density from conditional rows
+#'
+#' Evaluates a scalar density by qCMDE or IWMDE. A plan from
+#' `bt_ordinate_plan()` can also supply normalized densities directly.
+#'
+#' @section Model and estimand of the continuous posterior ordinate:
+#' Given data \eqn{y} and the selected event \eqn{E}, let \eqn{A} denote
+#' the continuous branch with mass \eqn{m=P(A\mid y,E)}. On this branch
+#' the joint posterior of focal coordinate \eqn{X} and remaining state
+#' \eqn{U} is proportional to likelihood times prior, with conditional
+#' kernel \eqn{q_u(x)} zero outside the row support. Write
+#' \deqn{Z_u=\int q_u(x)\,dx,\qquad 0<Z_u<\infty,\qquad p_u(x)=q_u(x)/Z_u.}
+#' For a one-to-one report \eqn{T=g_u(X)} with inverse \eqn{h_u}, the target
+#' at \eqn{t} is the continuous density in the selected population,
+#' \deqn{f(t)=m\,\mathrm E[p_U(h_U(t))\,|h'_U(t)|\mid y,E,A].}
+#' An impossible inverse contributes zero. Atoms retain their probability
+#' but contribute no density. With only continuous rows supplied, \eqn{m=1}.
+#'
+#' @section Derivation:
+#' 1. Use aligned posterior draws \eqn{(x_i,u_i)} on \eqn{A}. The row must
+#'    retain the same nuisance state, branch and kernel constant at every
+#'    replacement. `.ordinate_subset()` takes a reproducible prefix of
+#'    a permutation seeded by `ids` and restores row order. If a `stratum` has
+#'    fewer than 50 rows in it, add its next rows up to 50 or all of them, because
+#'    the other rows do not show that a rare stratum is missing. Estimate \eqn{m}
+#'    by the full fraction `mass` of active rows before this selection.
+#' 2. qCMDE averages conditional densities. With \eqn{z_i=h_{u_i}(t)}
+#'    and \eqn{J_i=|h'_{u_i}(t)|}, its contribution is
+#'    \deqn{D_i=q_{u_i}(z_i)J_i/Z_{u_i}.}
+#'    For an exact Gaussian kernel, `.log_normal_interval()` gives the log
+#'    support mass by differencing Normal probabilities, reflecting right
+#'    tails. Otherwise `.ordinate_integrate()` estimates \eqn{Z_i} for each
+#'    row. An error \eqn{\widehat Z_i=Z_i(1+e_i)} changes that contribution
+#'    by the factor \eqn{1/(1+e_i)}.
+#' 3. IWMDE replaces the reciprocal mass by a density ratio. For a fixed
+#'    working density \eqn{w_u} of integral one supported where \eqn{q_u>0},
+#'    \deqn{\mathrm E\left[\frac{w_u(X)}{q_u(X)}\mid u,y,E,A\right]=\frac{1}{Z_u}\int_{\{x:q_u(x)>0\}}w_u(x)\,dx=\frac1{Z_u}.}
+#'    The code sets `adjustment` to log proposal minus log sampled kernel, giving
+#'    \deqn{D_i=q_{u_i}(z_i)J_i\,w_{u_i}(x_i)/q_{u_i}(x_i).}
+#'    The proposal uses the bounds alone to describe support, so mass
+#'    in an interior gap reduces the expected contribution proportionally.
+#'    The conditional second moment is the squared qCMDE contribution
+#'    times \eqn{\int w_u^2/p_u}. Poor overlap can make it infinite.
+#'    `.chen_weight()` fits on all non-direct draws, including the ones
+#'    evaluated. The fixed-proposal identity gives no finite-sample
+#'    unbiasedness guarantee for this fit. Its uncertainty is omitted.
+#'    `proposal` can state another coordinate \eqn{c(x)} for the fit. The
+#'    proposal of \eqn{x} is that of \eqn{c} times \eqn{|dc/dx|} (`log_slope`),
+#'    which keeps its integral of one. Rows of strata without a proposal use step 2.
+#' 4. The `direct` mask skips normalization and proposal fitting. At a
+#'    finite log Jacobian, a nonmissing `log_density` from `inverse` gives
+#'    \eqn{\log D_i} on the reported scale even for unmarked rows, and is
+#'    required for marked rows. For other feasible inverses add the log
+#'    Jacobian once to the log kernel plus the adjustment. The inverse
+#'    may supply the log kernel at \eqn{z_i}.
+#'    With \eqn{b=\max_i\log D_i} (`peak`) and \eqn{v_i=D_i e^{-b}}
+#'    (`scaled`), average all selected rows:
+#'    \deqn{\log\widehat f(t)=\log\widehat m+b+\log\bar v.}
+#'    All zero terms give zero density and undefined relative precision.
+#'    If stratum \eqn{g} has \eqn{N_g} of the \eqn{n} active rows and \eqn{k_g} of the
+#'    \eqn{k} selected ones, multiply its \eqn{D_i} by \eqn{(N_g/k_g)(k/n)}
+#'    (`row_weight`). The average is then \eqn{\sum_g(N_g/n)\bar D_g}, the
+#'    stratified estimate of the average of all rows.
+#' 5. Pool scales within `stratum`. Initially integrate the whole support
+#'    unless gaps or peaks suggest cuts. Only this partitioned pass
+#'    retries finite pieces on log distance to an end. The error must be
+#'    nonfinite or at least 0.005 and the support boundary within 0.05
+#'    piece widths. Bisect if both ends qualify. For each such interval
+#'    \eqn{(a,b)} use \eqn{v>0} and
+#'    \deqn{x=a+(b-a)e^{-v}\quad\text{or}\quad x=b-(b-a)e^{-v},\qquad |dx/dv|=(b-a)e^{-v}.}
+#'    Sum masses and weight errors by mass share, flagging pieces with
+#'    share at least 0.01 and error at least 0.05. Further retries can
+#'    widen the scale or separate the peak from its tails. Compare masses
+#'    to guard against losing a resolved peak.
+#' 6. Near a nonzero finite endpoint let \eqn{d} be distance to it and
+#'    \eqn{\delta} half the inward floating-point spacing. If
+#'    \eqn{q(d)\approx C d^{\alpha-1}}, the slope of
+#'    \eqn{\log[dq(d)]} against \eqn{\log d} estimates \eqn{\alpha}.
+#'    `probe_ulp_side` estimates unresolved mass as
+#'    \deqn{\int_0^\delta C v^{\alpha-1}dv=\frac{d q(d)}{\alpha}(\delta/d)^\alpha.}
+#'    This increases the error diagnostic only. A narrow unseen mode
+#'    or several powers at one end can defeat these checks.
+#' 7. qCMDE is the default when row masses can be resolved. IWMDE can
+#'    use reliable kernel ratios with a well matched proposal. It still
+#'    computes masses to check, over selected non-direct rows,
+#'    \deqn{\left|\operatorname{mean}_i[w_{u_i}(x_i)\widehat Z_i/q_{u_i}(x_i)]-1\right|.}
+#'    This diagnostic never rescales the estimate. qCMDE checks the
+#'    largest row error. Both methods report the largest quadrature
+#'    discrepancy and raise both diagnostics to at least the largest
+#'    `quadrature_error` from `inverse`.
+#'    For a supported reduced regression, `bt_gaussian_ordinate()` can
+#'    integrate coefficients and sum gate states within each draw.
+#' 8. `.ordinate_precision()` uses \eqn{v_i} and the original chain labels.
+#'    With all active rows, insert zeros for inactive draws to include
+#'    covariance with the mass estimate. With a subset, the first-order
+#'    relative error of a product is a sum, so add the two relative
+#'    standard errors as a conservative bound. Variances scale by
+#'    \eqn{e^{2b}} for the full sequence or \eqn{(\widehat m e^b)^2}
+#'    for selected active rows. For \eqn{k} of \eqn{n} active draws,
+#'    sampling without replacement contributes the separate diagnostic
+#'    \deqn{\sqrt{(1-k/n)s_v^2/k}/\bar v.}
+#'    With strata it is the root of \eqn{\sum_gN_g^2(1-k_g/N_g)s_g^2/k_g}
+#'    relative to \eqn{\sum_gN_g\bar v_g}. The frequencies of the strata vary along the
+#'    whole chains. So apply `.ordinate_precision()` to a sequence of all
+#'    rows (`sequence`) with the mean of its stratum in each row, plus
+#'    \eqn{N_g/k_g} times the deviation in the selected rows. Its effective
+#'    size cannot exceed \eqn{k}.
+#'    The largest share is \eqn{\max v_i/\sum v_i}.
+#'
+#' @section What must not change:
+#' * Normalize kernels on the original support. Keep zero contributions
+#'   in the average and the same rows at every evaluation point.
+#' * `exact` requires Gaussian normalization for every selected row and
+#'   no use of a direct density. It does not certify the posterior average.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `maths/checks/conditional-ordinates.wl`
+#' * `tests/testthat/test-maths-draws.R`
+#' * `tests/testthat/test-phase-ab-contracts.R`
+#'
+#' @param x Focal draws or a plan.
+#' @param at Reported coordinates.
+#' @param log_kernel Paired row and candidate log kernels.
+#' @param gaussian Exact means and SDs before truncation, or missing pairs.
+#' @param nuisance Invariant predictors of the proposal.
+#' @param lower,upper Row support.
+#' @param chain,ids Chain labels and distinct source identities.
+#' @param method,control Estimator and settings from `bt_density_control()`.
+#' @param population Full chain labels and active mask.
+#' @param inverse Map to the original coordinate and log absolute derivative.
+#' @param normalization_chart Tangent or logistic integration chart.
+#' @param direct Mask of rows with supplied normalized log densities.
+#' @param stratum Labels for selecting rows, pooling scales and fitting proposals.
+#' @param proposal Coordinate of the draws for the fit of the proposal.
+#' @return Densities, logs, selected identities, mass, precision and integration diagnostics.
+#' @name bt_ordinate
+#' @noRd
+NULL
+
+#' Evaluate a conditional mixture ordinate or a prior contrast
+#'
+#' Specify one conditional kernel per joint posterior draw. Conditional density
+#' estimation normalizes each kernel separately. Importance weighting evaluates
+#' a fitted conditional proposal on the original draws and multiplies by a
+#' joint density ratio. The prior contrast calculation uses declared laws and
+#' gate probabilities.
+#'
+#' @param x Focal values from the continuous branch of the selected population,
+#'   or a `bt_ordinate_plan` object passed to `bt_ordinate()`.
+#' @param at Finite evaluation points. Use a single threshold for
+#'   `bt_linear_probability()`. The law, linear density and effect
+#'   probability functions accept vectors.
+#' @param thresholds Strictly increasing finite numeric thresholds partitioning the scalar axis.
+#' @param log_kernel Function of two paired vectors, row numbers in `x`
+#'   and candidate values. Return one unnormalized conditional log density per pair.
+#'   The nuisance state and normalization convention must stay fixed within each row.
+#' @param gaussian Numeric matrix with a mean and standard deviation per row
+#'   before support truncation. Use two missing entries for a row that needs
+#'   `log_kernel`. Never pass an approximation as an exact Gaussian row.
+#' @param nuisance Numeric matrix of conditioning coordinates invariant under focal replacement.
+#'   Required only for conditional IWMDE weights. With no columns the proposal is marginal.
+#' @param lower,upper Focal support limits, scalar or one value per draw.
+#' @param chain,ids Finite numeric chain labels and distinct positive integer source row IDs.
+#' @param method `"qCMDE"` or `"IWMDE"`.
+#' @param control Named list of density controls. `samples` selects a fixed
+#'   budget (500 for qCMDE, 1000 for IWMDE, or `Inf` for all draws).
+#'   `normalization_points` and `normalization_prob` control quadrature
+#'   resolution (defaults `NULL` for automatic and `0.999`).
+#'   `target_relative_mcse` (0.05), `display_grid` (`"adaptive"` or
+#'   `"uniform"`) and `n_points` (100) describe precision and display
+#'   requests for callers. Finite counts must be integers of at least 20.
+#'   Both probabilities must be positive and at most one. For qCMDE,
+#'   `normalization_prob` must be less than one.
+#' @param normalization_chart Use `"tangent"` for general integrands or
+#'   `"logistic"` to map the full support of log-link slopes without
+#'   exponentiating very large candidate values in the outer panels.
+#' @param direct Logical scalar or per-draw mask indicating rows whose
+#'   `inverse` must supply normalized `log_density` directly, bypassing
+#'   row-kernel normalization and IWMDE proposal weighting. A `log_density` that is
+#'   not missing also replaces the kernel in other rows.
+#' @param stratum Optional per-draw stratum identifier vector used to group
+#'   disjoint branch scales during numerical normalization and IWMDE proposal fitting.
+#'   At least 50 rows of each stratum are used, or all of its rows, also if
+#'   `samples` is smaller, and every stratum has its share of all rows as weight.
+#'   If the rows that are not `direct` have several strata, IWMDE uses the
+#'   normalized conditional density, as in qCMDE, for the rows of a stratum and
+#'   kind of support with fewer than 50 distinct values, because a proposal from
+#'   so few values is not reliable.
+#' @param proposal Optional coordinate of the draws for the proposal of IWMDE, if
+#'   it differs from that of the integration: a list of the draws `x`, their
+#'   limits `lower` and `upper`, and `log_slope`, the logarithm of its derivative
+#'   with respect to the coordinate of the plan at each draw. Each element has
+#'   one value per draw.
+#' @param inverse Optional function of row indices and evaluation values for
+#'   a conditional, one-to-one transformation. Return a list of the corresponding
+#'   original coordinates (`value`) and log absolute inverse derivative
+#'   (`log_jacobian`). Use negative infinity outside the conditional support.
+#'   An optional `log_density` is the normalized log density at the evaluation
+#'   values, including the Jacobian, or `NA` for rows that use the kernel.
+#'   Normalization and proposal fitting stay on the original coordinates.
+#' @param population For a mixed distribution, a list with `chain` and
+#'   `active` (a logical mask) for the full selected population. Active rows
+#'   must correspond to `x` in order.
+#' @param law A scalar prior declaration.
+#' @param scale,offset The multiplier and constant of an affine transformation.
+#' @param model A compiled model declaration.
+#' @param weights Named coefficients of a linear contrast.
+#' @param conditional Restrict the prior to the inclusion event.
+#' @param tails Set to `FALSE` if only the density is needed. The probabilities of
+#'   coordinates of a [bt_total_budget()] are then missing, which saves time.
+#' @param event Names of groups. A conditional prior then includes at least one of
+#'   them. By default use contributing groups after combining aliases.
+#'   An ungated constant alone does not open the event.
+#' @param nodes Integer of at least four. The multiplier integral starts
+#'   with 18 probability panels, splits at zero when needed and refines
+#'   panels by comparing this rule with a half-size rule.
+#' @param separate_atoms Logical flag. When `TRUE`, return continuous cell
+#'   probabilities and discrete point-mass states separately.
+#' @param eval_weights Optional list of named weight vectors evaluated at each
+#'   separated discrete atom using the same compensated projection arithmetic as
+#'   `bt_project()`. Each contrast must be deterministic at every separated
+#'   reference atom; otherwise a classed `bt_ordinate_error` is raised.
+#'
+#' @details
+#' Numerical rows use a tangent transformation of the full support by default, or
+#' a logistic transformation when requested, and composite Gauss-Kronrod
+#' quadrature with an embedded Gauss rule. Concentration
+#' cuts are located from observed draws and local kernel probes, so an isolated
+#' narrow mode that is sparsely visited in the active subset or missed by
+#' quadrature probes may escape the normalization diagnostic; supply
+#' `stratum` when discrete nuisance states have distinct conditional supports
+#' or narrow peak locations. Finite boundary pieces use a log-boundary change of
+#' variables for integrable algebraic endpoint singularities, and nonzero finite
+#' endpoints use a leading power-law check to flag material mass inside the
+#' unrepresentable half-ULP boundary neighborhood; multi-component singular
+#' mixtures concentrating material mass inside a single floating-point ULP of a
+#' nonzero endpoint are outside standard double-precision quadrature (reparameterize
+#' or shift the singular endpoint to zero). An exact
+#' Gaussian row uses its Normal interval mass. IWMDE fits Gaussian working
+#' weights, a logit chart for finite intervals and a compact positive-distance
+#' proposal for a single finite boundary. Its normalization diagnostic is
+#' computed separately and does not rescale the estimate.
+#'
+#' Monte Carlo standard errors use within-chain batches and a lower bound
+#' from the dispersion of chain means. The effective count uses the
+#' batch-adjusted Kish count, capped separately by the variance of a
+#' contribution divided by the between-chain variance estimate for the mean.
+#' The errors omit the
+#' uncertainty of estimating a proposal. If only some active rows of a mixed
+#' population are selected, the reported relative error adds the active-mass
+#' and active-branch relative errors as a conservative bound. The separate
+#' finite-population subsampling error is not added a second time.
+#'
+#' @returns `bt_density_control()` returns validated settings.
+#' `bt_ordinate_plan()` returns a validated `bt_ordinate_plan` object.
+#' `bt_linear_coordinates()` returns weights on scalar coordinates,
+#' their prior and null laws, groups and ordered unit declarations. Ordered
+#' totals and fixed shares reduce exactly. A remaining random allocation
+#' prevents this reduction. The probability, density and partition
+#' functions have a separate calculation for ordered contrasts. If a
+#' single ordered unit still needs random shares of several factors,
+#' they raise `BayesTools_linear_target_unavailable`. Test its total,
+#' specify fixed fractions or simulate jointly with [bt_prior_draws()].
+#'
+#' An untruncated inverse-chi scale shared by a ridge group gives a
+#' joint Student law. For [prior_g()], scalar reduction requires a
+#' single coefficient from the group, no other gated term in that
+#' group and a fixed `g` or an untruncated inverse gamma prior on `g`.
+#' Two independent non-Gaussian coordinates are integrated by
+#' numerical convolution.
+#' `bt_law_probability()` accepts one or several thresholds for a single law. It, `bt_linear_probability()`, and vectorized `bt_linear_density()` return continuous density, probability below
+#' and above the threshold, and the discrete probability at the threshold.
+#' `bt_effect_probability()` returns the same for the effects of coefficients whose
+#' priors have a `multiply_by` attribute, averaged over the prior of one common multiplying
+#' parameter, which can be a part of the contrast as well. The density is missing where it can be infinite, such as
+#' that at zero of an effect in units of an SD with a half-Normal prior. The other functions describe the coefficients before the multiplication.
+#' `bt_linear_partition()` returns the `2 * length(thresholds) + 1` disjoint interval and point-atom probabilities computed within each atomic component before applying mixture weights, or a list with `continuous` and `atoms` when `separate_atoms = TRUE`.
+#' The probability lists use `density`, strict tails `below` and `above`,
+#' and `atom`. For a sum of beta prime variables with a singular density
+#' at zero the boundary density can be unreliable. See [bt_law_end_asymp()].
+#'
+#' `bt_ordinate()` returns `values` and `log_values` in evaluation order.
+#' With `population`, the density includes the fraction `active_mass` of
+#' selected rows in the continuous branch. Without it, that mass is one.
+#' When `samples` is smaller than the number of active rows, a reproducible
+#' subset is selected without replacement using the source IDs. The result
+#' includes these `ids`, `relative_mcse`, `ess`, `max_weight_share`,
+#' mass, estimated precision and integration diagnostics. Clients must inspect
+#' the numerical and precision diagnostics before using an estimate.
+#'
+#' @examples
+#' x <- qnorm((seq_len(200) - 0.5) / 200)
+#' r <- bt_ordinate(x, c(-1, 0, 1), gaussian = cbind(rep(0, 200), 1))
+#' r$values
+#' @aliases ordinates
+#' @rdname ordinates
+#' @order 1
 bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NULL,
                         lower = -Inf, upper = Inf, chain = rep(1L, length(x)),
                         ids = seq_along(x), method = "qCMDE", control = NULL,

@@ -26,6 +26,7 @@ void guarded(Body&& body) {
 }  // namespace
 
 // The constant of every row
+// Data terms in bt::rows::log_density() for bt_rows().
 extern "C" SEXP bt_row_constants(SEXP law, SEXP y, SEXP size) {
   const int n = Rf_length(y);
   if (TYPEOF(y) != REALSXP || TYPEOF(size) != REALSXP || Rf_length(size) != n) Rf_error("Invalid data of a likelihood.");
@@ -39,6 +40,7 @@ extern "C" SEXP bt_row_constants(SEXP law, SEXP y, SEXP size) {
 
 // Log density of every row (rows) and draw (columns). 'linear' stacks the
 // linear predictors of a draw, and 'scalar' has its other parameters.
+// Native evaluation of bt_row_loglik() by bt::rows::log_density().
 extern "C" SEXP bt_row_values(SEXP data_, SEXP linear, SEXP scalar) {
   if (TYPEOF(data_) != REALSXP || TYPEOF(linear) != REALSXP || TYPEOF(scalar) != REALSXP || !Rf_isMatrix(linear) || !Rf_isMatrix(scalar) ||
       Rf_ncols(linear) != Rf_ncols(scalar)) Rf_error("Invalid parameters of a likelihood.");
@@ -60,6 +62,47 @@ extern "C" SEXP bt_row_values(SEXP data_, SEXP linear, SEXP scalar) {
 
 // Draws of the Gaussian form of every row in the predictor of one parameter,
 // the weights and then the linear terms, for tests
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
+//' Conditional Gaussian coefficients on the response scale
+//'
+//' Tests use the same conditional coefficients as the distributional sampler.
+//'
+//' @section Model and estimand of Gaussian and Student location updates:
+//' Given the other parameters of `bt_rows()`, a Gaussian response has
+//' variance \eqn{\sigma_i^2/d_i} for weight \eqn{d_i}. A Student response
+//' has scale \eqn{\sigma_i} and degrees of freedom \eqn{\nu_i}. At the
+//' current location \eqn{x_i}, obtain the coefficients of the log
+//' kernel \eqn{k_i x-w_i x^2/2} in a candidate location \eqn{x}.
+//'
+//' @section Derivation:
+//' 1. For a Gaussian row expand the squared residual to obtain
+//'    \eqn{w_i=d_i/\sigma_i^2} and \eqn{k_i=w_i y_i}.
+//' 2. For Student errors draw the relative precision \eqn{\lambda_i}
+//'    as in `bt::reduced::RowLaw::draw()` with the row's own scale and
+//'    degrees of freedom. `gaussian_rows` divides by the squared scale
+//'    here, so \eqn{w_i=\lambda_i/\sigma_i^2} and \eqn{k_i=w_i y_i}.
+//'
+//' @section What must not change:
+//' Return response-scale coefficients here. The sampler uses unit scale
+//' except for the Gaussian mean with `average` \eqn{A}. Then
+//' `gaussian_update()` passes \eqn{A^2 w_i,A^2 k_i} as relative coefficients
+//' to `weigh()`. The Student layout retains the squared-response term
+//' and \eqn{-n\log A} when evaluating the plan at scale \eqn{A}.
+//'
+//' @section Decisions:
+//' None recorded
+//'
+//' @section Checks:
+//' * `tests/testthat/test-rows.R`
+//' * `tests/testthat/test-maths-likelihood-kernels.R`
+//'
+//' @param data_ Packed response and links.
+//' @param linear,scalar Stacked predictors and encoded scalars.
+//' @param parameter One-based index of the location.
+//' @param count Number of draws.
+//' @return One column per draw, all precisions followed by all linear terms.
+//' @noRd
 extern "C" SEXP bt_row_draws(SEXP data_, SEXP linear, SEXP scalar, SEXP parameter, SEXP count) {
   const std::size_t draws = Rf_asInteger(count), j = Rf_asInteger(parameter) - 1;
   std::size_t n = 0;

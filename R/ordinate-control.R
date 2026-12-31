@@ -4,6 +4,8 @@
   stop(errorCondition(message, class = c("bt_ordinate_error", "bt_error"), call = NULL))
 }
 
+#' @rdname ordinates
+#' @order 3
 bt_density_control <- function(method = "qCMDE", control = NULL) {
   if (!is.character(method) || length(method) != 1L || !method %in% c("qCMDE", "IWMDE")) {
     .ordinate_error("Select qCMDE or IWMDE.")
@@ -43,6 +45,7 @@ bt_density_control <- function(method = "qCMDE", control = NULL) {
 # ordinates. Repeated requests for more rows include earlier selections. Every
 # stratum has at least 'least' rows or all of its rows, because the precision of
 # the other rows does not show that a rare stratum is missing.
+# See bt_ordinate() for the model and derivation.
 .ordinate_subset <- function(ids, budget, stratum = NULL, least = 50L) {
   if (budget >= length(ids)) return(seq_along(ids))
   key <- sum((as.double(ids) %% 104729) * (1 + seq_along(ids) %% 997))
@@ -52,6 +55,31 @@ bt_density_control <- function(method = "qCMDE", control = NULL) {
   sort(order[use])
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Normal mass between support limits
+#'
+#' Normalizes Gaussian rows of `bt_ordinate()` and compact proposals of
+#' `.chen_weight()`.
+#'
+#' @section Model and estimand of Gaussian support mass:
+#' For \eqn{X\sim N(\mu,\sigma^2)} return \eqn{\log P(l<X<h)}.
+#'
+#' @section Derivation:
+#' Standardize `lo` and `hi` to `a` and `b` and evaluate
+#' \eqn{\log[\Phi(b)-\Phi(a)]}, replacing the limits by \eqn{-b,-a}
+#' when \eqn{l>\mu} by symmetry.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-ordinates.R`
+#'
+#' @param lo,hi Support endpoints.
+#' @param mu,sd Untruncated mean and SD.
+#' @return One log probability per interval.
+#' @noRd
 .log_normal_interval <- function(lo, hi, mu, sd) {
   use_right <- lo > mu
   a <- ifelse(use_right, (mu - hi) / sd, (lo - mu) / sd)
@@ -61,10 +89,55 @@ bt_density_control <- function(method = "qCMDE", control = NULL) {
   result
 }
 
-# The fitted proposal depends only on the nuisance chart. A rank-deficient
-# predictor block has the same span as its independent QR columns. Several strata
-# have proposals of their own. The weight is missing in those with fewer values
-# than 'least', whose proposal would not be reliable.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Conditional working density for IWMDE
+#'
+#' Fits the proposal that `bt_ordinate()` evaluates at the sampled coordinate.
+#'
+#' @section Model and estimand of the IWMDE proposal:
+#' For draws \eqn{X_i\mid U_i=u_i} from a continuous posterior on
+#' \eqn{(l_i,h_i)}, construct a working density \eqn{w_i} given the
+#' nuisance state. Return \eqn{\log w_i(X_i)}. The identity requires
+#' \eqn{\int_{\{x:p_i(x)>0\}}w_i(x)\,dx=1} for conditional density
+#' \eqn{p_i}. The fit does not detect gaps inside the bounds.
+#'
+#' @section Derivation:
+#' 1. Within each `stratum`, pool rows by which endpoints are finite.
+#'    Use each row's own limits. With neither finite use \eqn{z=x}.
+#'    With one use \eqn{z=x-l_i} or \eqn{z=h_i-x}. Each has unit
+#'    absolute derivative. With both use
+#'    \deqn{z=\log\frac{x-l_i}{h_i-x},\qquad \left|\frac{dz}{dx}\right|=\frac{h_i-l_i}{(x-l_i)(h_i-x)}.}
+#'    With several strata, return a missing weight for a pool with fewer than
+#'    `least` distinct values, whose fitted proposal would not be reliable.
+#' 2. For \eqn{n} rows project `z` onto an intercept and `nuisance`
+#'    by least squares. Use the mean alone without predictors or when
+#'    rank is at least \eqn{n-1} or residual sum of squares is zero.
+#'    With fitted `mu` and \eqn{s^2=\sum_i(z_i-\mu_i)^2/(n-1)} use
+#'    \deqn{\phi_i(z)=\frac{1}{s\sqrt{2\pi}}\exp[-(z-\mu_i)^2/(2s^2)].}
+#' 3. For one bound let \eqn{S_i} be the Normal survival function.
+#'    Solve \eqn{S_i(a)=0.975 S_i(0)} and \eqn{S_i(b)=0.025 S_i(0)}.
+#'    The retained interval has mass \eqn{0.95 S_i(0)}. Hence
+#'    \deqn{w_i(x)=\frac{\phi_i(z)\,\mathbf 1[a\le z\le b]}{S_i(a)-S_i(b)}.}
+#'    Otherwise use \eqn{\phi_i(z)|dz/dx|}, adding `jac` on the log scale.
+#'
+#' @section What must not change:
+#' Keep predictors fixed under focal replacement. A compact proposal can
+#' give a row zero weight. That row still counts in the posterior mean.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `maths/checks/conditional-ordinates.wl` and `tests/testthat/test-maths-draws.R`
+#'
+#' @param x Continuous focal draws.
+#' @param nuisance Invariant predictors in draw order.
+#' @param lo,hi Bounds for each draw.
+#' @param stratum Optional branch labels.
+#' @param least Distinct values needed for a proposal.
+#' @return Log proposal densities, missing without a proposal, and count of regression fallbacks.
+#' @noRd
 .chen_weight <- function(x, nuisance, lo, hi, stratum = NULL, least = 50L) {
   type <- ifelse(is.finite(lo), 1L, 0L) + ifelse(is.finite(hi), 2L, 0L)
   keys <- if (is.null(stratum)) as.character(type) else paste(type, stratum, sep = ":")
@@ -126,6 +199,7 @@ bt_density_control <- function(method = "qCMDE", control = NULL) {
 # without clipping any parameter. Use embedded composite Gauss-Kronrod G7-K15
 # rules so coarse and fine estimates share all evaluations, refining only
 # flagged rows when the caller leaves normalization_points automatic.
+# Embedded nodes and weights on the unit interval for `.ordinate_integrate()`.
 .gk15_rule <- local({
   t15 <- c(
     -0.991455371120812639206854697526329, -0.949107912342758524526189684047851,
@@ -161,6 +235,60 @@ bt_density_control <- function(method = "qCMDE", control = NULL) {
   list(nodes = (t15 + 1) * 0.5, log_wk = log(wk15), g7_mask = g7_mask, log_wg = log_wg_full)
 })
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Full or partial conditional kernel mass
+#'
+#' Supplies row normalizers and integration diagnostics to `bt_ordinate()`.
+#'
+#' @section Model and estimand of a row integral:
+#' Given a posterior draw of the nuisance state \eqn{u}, let
+#' \eqn{q_u} be the nonnegative conditional kernel on the focal axis.
+#' For the support or one of its pieces return
+#' \eqn{\log Z}, where \eqn{Z=\int_l^h q_u(t)\,dt}.
+#' Only a piece may have zero mass.
+#'
+#' @section Derivation:
+#' 1. With center \eqn{c} (`x`) and positive `scale` \eqn{s}, take
+#'    \eqn{F=\arctan} or the logistic CDF. Set
+#'    \deqn{a=F((l-c)/s),\qquad d=F((h-c)/s)-a,\qquad u'=a+dv,\quad 0<v<1.}
+#'    The inverse and its derivative in the two charts are
+#'    \deqn{t=c+s\tan u',\qquad dt/dv=sd/\cos^2 u',}
+#'    \deqn{t=c+s\log[u'/(1-u')],\qquad dt/dv=sd/[u'(1-u')].}
+#'    Thus `base` adds `log_ws_all` and `jacobian` to `log_q`.
+#' 2. On \eqn{P} equal panels the two rules in `.gk15_rule` share nodes.
+#'    For unit nodes \eqn{v_j} with weights \eqn{w_j}, evaluate
+#'    \deqn{\widehat Z=\sum_{k=0}^{P-1}\sum_j\frac{w_j}{P}q_u(t(v_{kj}))\,t'(v_{kj}),\qquad v_{kj}=(k+v_j)/P.}
+#'    Accumulate each sum relative to its largest term. `top_f` plus
+#'    the log of `total_f` gives the Kronrod log mass.
+#' 3. Compare Kronrod and Gauss masses by \eqn{|Z_{15}/Z_7-1|}.
+#'    A node carrying more than one quarter of the fine mass, a rounded
+#'    finite boundary or an unresolved rule can flag infinite error.
+#'    On pieces, matching zeros count as zero error and dominance alone
+#'    is tolerated when discrepancy is below \eqn{10^{-3}}.
+#' 4. A supplied point budget sets a minimum. Automatic refinement starts
+#'    at four panels for qCMDE or two for IWMDE, retries flagged rows
+#'    at eight and then at least sixteen, and can double again to check
+#'    a mass jump. The method affects precision, never the integral.
+#'
+#' @section What must not change:
+#' Keep both tails and the factor \eqn{sd/P}. The embedded discrepancy
+#' is a diagnostic. Both rules can miss the same mode.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `maths/checks/conditional-ordinates.wl` and `tests/testthat/test-maths-draws.R`
+#'
+#' @param log_q Paired row and candidate log kernels.
+#' @param rows Source indices.
+#' @param x,scale Per-row centers and scales.
+#' @param lo,hi Integration limits.
+#' @param control,chart,method Resolution settings, map and estimator.
+#' @param allow_zero Whether this is a partial integral.
+#' @return Log masses, error indicators and largest node count used.
+#' @noRd
 .ordinate_integrate <- function(log_q, rows, x, scale, lo, hi, control, chart, method = "qCMDE",
                                 allow_zero = FALSE) {
   forward <- if (chart == "logistic") stats::plogis else atan
@@ -328,6 +456,54 @@ bt_density_control <- function(method = "qCMDE", control = NULL) {
   list(log_mass = lm, error = err, points = points)
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Precision of an average of posterior contributions
+#'
+#' Estimates Monte Carlo uncertainty for densities and active mass in
+#' `bt_ordinate()`.
+#'
+#' @section Model and estimand of ordinate precision:
+#' For independent stationary chains targeting the same posterior, let
+#' \eqn{X_i\ge0} be contributions with positive mean \eqn{\mu} and finite
+#' long-run variance. Estimate \eqn{\sqrt{\mathrm{Var}(\bar X)}/\mu}
+#' and a diagnostic effective count allowing for unequal contributions,
+#' serial dependence and chain disagreement.
+#'
+#' @section Derivation:
+#' 1. For chain lengths \eqn{n_j} and total \eqn{n}, take nominal batch
+#'    size \eqn{b=\max(2,\lfloor\sqrt{\min_j n_j}\rfloor)}. Divide each
+#'    chain in order into \eqn{\lfloor n_j/b\rfloor} nearly equal batches.
+#'    A batch mean of length \eqn{m_k} has approximate variance
+#'    \eqn{\tau^2/m_k} for common long-run variance \eqn{\tau^2}.
+#'    Pool the \eqn{K} centered batch sums and divide by \eqn{n}:
+#'    \deqn{V_B=\frac{\sum_k m_k(\bar x_k-\bar x)^2}{(K-1)n}.}
+#' 2. Apply the same calculation to the \eqn{J} chains in
+#'    `.between_mean_variance()`. For one chain set \eqn{V_C=0},
+#'    otherwise
+#'    \deqn{V_C=\frac{\sum_j n_j(\bar x_j-\bar x)^2}{(J-1)n},\qquad \mathrm{relative}=\frac{\sqrt{\max(V_B,V_C)}}{\bar x}.}
+#' 3. The reciprocal sum of squared normalized weights is
+#'    \eqn{K_w=(\sum x_i)^2/\sum x_i^2}. For nonnegligible sample
+#'    variance \eqn{s^2}, compare `batch_variance` to \eqn{s^2/n}
+#'    and cap separately by the count giving variance `between`:
+#'    \deqn{\mathrm{ess}=\min\left[\frac{K_w}{\max(1,nV_B/s^2)},\frac{s^2}{V_C}\right].}
+#'    Omit the cap when \eqn{V_C=0}. Constant contributions keep \eqn{K_w}.
+#'
+#' @section What must not change:
+#' Retain final draws. Return missing precision if any expected chain is
+#' absent, has fewer than two batches, or the overall mean is zero.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-mcse.R` and `tests/testthat/test-ordinates.R`
+#'
+#' @param x Nonnegative contributions in draw order.
+#' @param chain Chain labels.
+#' @param expected Required labels.
+#' @return Relative standard error, effective count and both variance estimates.
+#' @noRd
 .ordinate_precision <- function(x, chain, expected) {
   average <- mean(x)
   if (average <= 0 || length(x) < 4L || !all(expected %in% chain)) {

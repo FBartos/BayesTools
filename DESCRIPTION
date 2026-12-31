@@ -18,3 +18,5 @@ Imports: parallel, coda, digest, rjags (>= 5-5), stats, splines, graphics, grDev
 Suggests: lme4, mgcv, nlme, BayesFactor, testthat (>= 3.3.0), metadat, metafor
 RdMacros: Rdpack
 Config/testthat/edition: 3
+Roxygen: list(markdown = TRUE, roclets = "rd")
+RoxygenNote: 7.3.3

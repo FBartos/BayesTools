@@ -1,0 +1,38 @@
+<!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
+# Limit of the prior density at zero in a divided total
+
+| | |
+| --- | --- |
+| Function | `.budget_density_at_zero()` in [R/total-budget.R](../../R/total-budget.R) |
+| Refers to | [`.budget_factor()`](dot-budget_factor.md) |
+| Referred to by | none |
+| Name also occurs in | `.budget_law_evaluate()` |
+
+## Model and estimand of the prior density at zero
+
+The limit of $`f_Y(y)`$ of [`.budget_factor()`](dot-budget_factor.md) for $`y\to0`$.
+
+## Derivation
+
+1. A factor with density proportional to $`x^{a-1}`$ at zero has order
+   $`a`$. The root of a share of order $`a`$ has order $`2a`$. One component
+   of a uniform direction in several dimensions has order one.
+2. A product of independent factors has the smallest order. Two factors with
+   the same smallest order add a factor $`\log(1/y)`$.
+3. So the density is zero for a smallest order above one, infinite below
+   one or if several factors have order one, and otherwise finite.
+4. Then $`T`$ is the factor of order one, and the limit is
+   $`f_T(0)\mathrm E|Q|^{-1}`$. If $`Q`$ has both signs, only half of the
+   draws contribute on each side of zero, and the mean of both limits is returned.
+
+## What must not change
+
+An infinite density is not a missing one. Point tests at zero depend on it.
+
+## Decisions
+
+None recorded
+
+## Checks
+
+`tests/testthat/test-total-budget.R`

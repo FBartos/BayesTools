@@ -8,6 +8,8 @@
 .bt_model_colours <- c(positive = "#3173A2", negative = "#C44932",
                        included = "#303D49", excluded = "#F2F4F6")
 
+#' @rdname bt_plot_core
+#' @order 9
 bt_palette <- function(n, kind = c("categorical", "continuous", "model")) {
   kind <- match.arg(kind)
   if (kind == "model") return(.bt_model_colours)
@@ -76,6 +78,8 @@ bt_palette <- function(n, kind = c("categorical", "continuous", "model")) {
   )
 }
 
+#' @rdname bt_plot_core
+#' @order 10
 bt_plot_spec <- function(kind, layers, axes = list(), metadata = list(),
                          id = NULL, title = NULL, legend = NULL,
                          clipping = NULL, layout = NULL) {
@@ -124,12 +128,20 @@ bt_plot_spec <- function(kind, layers, axes = list(), metadata = list(),
   ), class = "bt_plot_spec")
 }
 
+#' @rdname bt_plot_core
+#' @order 11
 as_bt_plot_spec <- function(x, ...) UseMethod("as_bt_plot_spec")
 
+#' @rdname bt_plot_core
+#' @order 23
 as_bt_plot_spec.bt_plot_spec <- function(x, ...) x
 
+#' @rdname bt_plot_core
+#' @order 24
 as_bt_plot_spec.bt_law <- function(x, ...) bt_prepare_plot(x, kind = "prior", ...)
 
+#' @rdname bt_plot_core
+#' @order 25
 as_bt_plot_spec.default <- function(x, ...) {
   .bt_plot_error(paste0("Cannot coerce object of class '", paste(class(x), collapse = "', '"),
                         "' to bt_plot_spec."), "BayesTools_plot_method")
@@ -455,6 +467,8 @@ as_bt_plot_spec.default <- function(x, ...) {
   if (!length(ys)) numeric(0) else range(ys)
 }
 
+#' @rdname bt_plot_core
+#' @order 12
 bt_resolve_layout <- function(spec, xlim = NULL, ylim = NULL, ylim2 = NULL,
                               y_cap = "auto", coverage = NULL, tail_iqr = 4,
                               x_range = c("union", "posterior"), legend = NULL) {
@@ -940,6 +954,8 @@ bt_resolve_layout <- function(spec, xlim = NULL, ylim = NULL, ylim2 = NULL,
   spec
 }
 
+#' @rdname bt_plot_core
+#' @order 13
 combine_plots <- function(..., x_range = "union", y_cap = "auto",
                           xlim = NULL, ylim = NULL, ylim2 = NULL, labels = NULL) {
   inputs <- list(...)
@@ -1145,6 +1161,8 @@ combine_plots <- function(..., x_range = "union", y_cap = "auto",
 }
 
 # Coherent multi-panel collection (list-compatible for JASP & patchwork)
+#' @rdname bt_plot_core
+#' @order 14
 bt_plot_collection <- function(panels, title = NULL, ids = NULL) {
   if (!is.list(panels) || !length(panels)) {
     .bt_plot_error("Supply a nonempty list of panels to bt_plot_collection().", "BayesTools_plot_input")
@@ -1169,12 +1187,16 @@ bt_plot_collection <- function(panels, title = NULL, ids = NULL) {
   structure(panels, title = title, class = c("bt_plot_collection", "list"))
 }
 
+#' @rdname bt_plot_core
+#' @order 26
 `[.bt_plot_collection` <- function(x, i, ...) {
   sub <- NextMethod("[")
   if (!length(sub)) return(sub)
   structure(sub, title = attr(x, "title", exact = TRUE), class = c("bt_plot_collection", "list"))
 }
 
+#' @rdname bt_plot_core
+#' @order 21
 print.bt_plot_collection <- function(x, ...) {
   n <- length(x)
   is_gg <- all(vapply(x, function(el) inherits(el, "ggplot"), logical(1)))
@@ -1197,10 +1219,14 @@ print.bt_plot_collection <- function(x, ...) {
   invisible(x)
 }
 
+#' @rdname bt_plot_core
+#' @order 22
 plot.bt_plot_collection <- function(x, plot_type = "base", ...) {
   bt_draw_plot(x, plot_type = plot_type, ...)
 }
 
+#' @rdname bt_plot_core
+#' @order 18
 bt_draw_plot.bt_plot_collection <- function(data, plot_type = "base", ...) {
   if (!plot_type %in% c("base", "ggplot")) {
     .bt_plot_error("Choose plot_type = 'base' or 'ggplot'.", "BayesTools_plot_input")
@@ -1215,6 +1241,8 @@ bt_draw_plot.bt_plot_collection <- function(data, plot_type = "base", ...) {
   bt_plot_collection(rendered, title = attr(data, "title", exact = TRUE), ids = names(rendered))
 }
 
+#' @rdname bt_plot_core
+#' @order 19
 print.bt_plot_spec <- function(x, ...) {
   cat(sprintf("BayesTools plot spec [%s] (%s, %d layer%s)\n",
               x$id, x$kind, length(x$layers), if (length(x$layers) == 1L) "" else "s"))
@@ -1228,6 +1256,8 @@ print.bt_plot_spec <- function(x, ...) {
   invisible(x)
 }
 
+#' @rdname bt_plot_core
+#' @order 20
 plot.bt_plot_spec <- function(x, plot_type = "base", ...) {
   bt_draw_plot(x, plot_type = plot_type, ...)
 }
