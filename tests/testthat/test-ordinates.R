@@ -29,6 +29,7 @@ test_that("the importance-weighted identity uses a fitted proposal and no mass c
   expect_equal(result$sampling_relative_mcse, 0)
   compact <- bt_ordinate(abs(x), 0, gaussian = rows, lower = 0, method = "IWMDE")
   expect_lt(compact$finite_terms, length(x))
+  expect_lt(compact$normalization_relative_error, 1e-3)
   expect_length(compact$ids, length(x))
 })
 
