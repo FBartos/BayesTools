@@ -24,7 +24,8 @@ marginal_means <- function(object, ...) UseMethod("marginal_means")
 #' @details
 #' `summary_models()` summarizes the models in an ensemble.
 #' `log_lik()` extracts log likelihoods and `marginal_means()` computes
-#' marginal means. `plot_diagnostic()` plots diagnostics.
+#' marginal means. `summary_R2()` summarizes how much variance the parts of a
+#' model explain. `plot_diagnostic()` plots diagnostics.
 #' `dffits()` measures the influence of observations on fitted values.
 #' Its default method calls [stats::dffits()].
 #'
@@ -36,6 +37,9 @@ marginal_means <- function(object, ...) UseMethod("marginal_means")
 #' @rdname model_generics
 #' @order 1
 summary_models <- function(object, ...) UseMethod("summary_models")
+#' @rdname model_generics
+#' @order 6
+summary_R2 <- function(object, ...) UseMethod("summary_R2")
 #' @rdname model_generics
 #' @order 2
 log_lik <- function(object, ...) UseMethod("log_lik")
@@ -98,6 +102,10 @@ diagnostics_trace <- function(fit, ...) UseMethod("diagnostics_trace")
 #' @rdname domain-methods
 #' @order 9
 diagnostics_autocorrelation <- function(fit, ...) UseMethod("diagnostics_autocorrelation")
+
+summary_R2.default <- function(object, ...) {
+  stop(errorCondition("Supply a fitted model of a package with a method for summary_R2().", class = "bt_error", call = NULL))
+}
 
 # Keep ordinary regression diagnostics available when this package is attached.
 #' @rdname model_generics

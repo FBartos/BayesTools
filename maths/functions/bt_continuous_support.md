@@ -6,7 +6,7 @@ Supplies reflection limits for density estimates of coefficients or effects.
 | | |
 | --- | --- |
 | Function | `bt_continuous_support()` in [R/linear.R](../../R/linear.R) |
-| Refers to | [`.linear_states()`](dot-linear_states.md), [`.structured_limits()`](dot-structured_limits.md), [`bt_on_bounds()`](bt_on_bounds.md) |
+| Refers to | [`.budget_range()`](dot-budget_range.md), [`.linear_states()`](dot-linear_states.md), [`.structured_limits()`](dot-structured_limits.md), [`bt_on_bounds()`](bt_on_bounds.md) |
 | Referred to by | [`.structured_limits()`](dot-structured_limits.md) |
 | Name also occurs in | none |
 
@@ -26,8 +26,9 @@ to the joint bounds from [`.structured_limits()`](dot-structured_limits.md).
 [L,U]=[L_0,U_0]+\sum_j [\min(w_j l_j,w_j u_j),\max(w_j l_j,w_j u_j)].
 ```
 
-`.linear_limits()` skips zero weights. `.sum_ends()` treats near cancellation
-within $`10^{-12}`$ times the added term as zero.
+`.linear_limits()` skips zero weights. `bt_add_constants()` treats near cancellation
+within $`10^{-12}`$ times the added term as zero. [`.budget_range()`](dot-budget_range.md) gives the
+joint bounds of the coordinates of a divided total.
 
 **Step 2.** For `effects`, `.effect_parts()` gives weights $`a+sb`$ and shift
 $`sd`$ at multiplier $`s`$. For each fixed realization the sum
@@ -37,6 +38,7 @@ projection of zero onto that range and use slope signs for infinite ends.
 **Step 3.** `.connected_support()` discards singleton intervals, sorts on lower ends
 and merges intervals that meet within $`10^{-12}`$ times the largest
 absolute finite end. Select with [`bt_on_bounds()`](bt_on_bounds.md) or require one interval.
+Without `connected` return the outer ends of all intervals.
 
 ## What must not change
 

@@ -93,7 +93,7 @@ bt_tokens <- function(statement, pattern, outside = FALSE, labels = NULL) {
   out <- setNames(numeric(length(ids)),ids)
   if (length(x$weights)) out[names(x$weights)] <- x$weights
   if (length(y$weights)) out[names(y$weights)] <- out[names(y$weights)] + y$weights
-  list(weights=out, offset=x$offset+y$offset)
+  list(weights=out, offset=bt_add_constants(x$offset,y$offset))
 }
 
 # Domain resolvers can retain additional term and inclusion provenance.
@@ -103,6 +103,7 @@ bt_tokens <- function(statement, pattern, outside = FALSE, labels = NULL) {
 #' Resolve scalar arithmetic to named coordinates using domain-supplied functions.
 #'
 #' @param text,statement One character expression or hypothesis.
+#' @param x,y Numbers to add.
 #' @param message Character error message for a classed hypothesis statement error.
 #' @param resolve Function from a label to a list containing a named numeric
 #'   vector of weights and a scalar offset.
@@ -121,6 +122,8 @@ bt_tokens <- function(statement, pattern, outside = FALSE, labels = NULL) {
 #' nonzero constant. `bt_tokens()` returns the operators `op` and the
 #' intervening `terms`. `bt_quote_labels()` returns text with quoted
 #' names. `bt_hypothesis_error()` signals `BayesTools_hypothesis_statement`.
+#' `bt_add_constants()` returns a sum that is exactly zero if the terms cancel
+#' up to rounding.
 #'
 #' @examples
 #' bt_tokens("g[a=1] > 0", ">|=")

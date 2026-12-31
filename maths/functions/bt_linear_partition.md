@@ -7,7 +7,7 @@ Supplies the prior of scalar regions and the fixed branches of effect contrasts.
 | --- | --- |
 | Function | `bt_linear_partition()` in [R/linear-probability.R](../../R/linear-probability.R) |
 | Refers to | [`bt_linear_probability()`](bt_linear_probability.md), [`bt_partition_cells()`](bt_partition_cells.md) |
-| Referred to by | [`.convolve_pair()`](dot-convolve_pair.md), [`.exact_dot_matrix()`](dot-exact_dot_matrix.md), [`.ordered_linear_partition()`](dot-ordered_linear_partition.md), [`bt_effect_probability()`](bt_effect_probability.md), [`bt_linear_coordinates()`](bt_linear_coordinates.md), [`bt_on_bounds()`](bt_on_bounds.md), [`bt_partition_cells()`](bt_partition_cells.md) |
+| Referred to by | [`.convolve_pair()`](dot-convolve_pair.md), [`.exact_dot_matrix()`](dot-exact_dot_matrix.md), [`.ordered_linear_partition()`](dot-ordered_linear_partition.md), [`.simulate_budget_contrast()`](dot-simulate_budget_contrast.md), [`bt_effect_probability()`](bt_effect_probability.md), [`bt_linear_coordinates()`](bt_linear_coordinates.md), [`bt_on_bounds()`](bt_on_bounds.md), [`bt_partition_cells()`](bt_partition_cells.md) |
 | Name also occurs in | `bt_effect_probability()` |
 
 ## Model and estimand of contrast cells

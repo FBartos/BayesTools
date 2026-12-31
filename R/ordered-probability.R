@@ -258,6 +258,8 @@
 #' 2. Average component densities and probabilities with
 #'    `.ordered_linear_probability()` for a random allocation. Otherwise
 #'    evaluate `bt_linear_probability()` at each threshold.
+#' 3. `.simulate_budget_contrast()` gives the law of a contrast with coordinates
+#'    of `bt_total_budget()`.
 #'
 #' @section What must not change:
 #' A point contributes probability at its location and zero density.
@@ -274,14 +276,16 @@
 #' @param at Evaluation points.
 #' @param conditional Restrict the prior to the inclusion event.
 #' @param event Optional groups defining the event.
+#' @param tails Compute probabilities of a divided total.
 #' @return Vectors `density`, `below`, `above` and `atom`.
 #' @name bt_linear_density
 #' @noRd
 NULL
 #' @rdname ordinates
 #' @order 5
-bt_linear_density <- function(model, weights, at, conditional = TRUE, event = NULL) {
+bt_linear_density <- function(model, weights, at, conditional = TRUE, event = NULL, tails = TRUE) {
   if (!is.numeric(at) || !length(at) || anyNA(at)) .ordinate_error("Expected finite numeric evaluation points.")
+  if (length(.budget_ids(model, weights))) return(.budget_probability(model, weights, at, conditional, event, tails))
   states <- .linear_states(model, weights, conditional, event)
   plan <- .linear_projection_plan(model, states$weights)
   if (!is.null(plan)) {

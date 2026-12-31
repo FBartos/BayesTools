@@ -6,9 +6,9 @@ Supplies gates and coordinates to [`bt_program_law()`](bt_program_law.md) and jo
 | | |
 | --- | --- |
 | Function | `bt_prior_draws()` in [R/prior-draws.R](../../R/prior-draws.R) |
-| Refers to | [`bt_program_law()`](bt_program_law.md) |
+| Refers to | [`bt_program_law()`](bt_program_law.md), [`bt_total_budget()`](bt_total_budget.md) |
 | Referred to by | [`bt_program_law()`](bt_program_law.md), [`bt_structured_rng()`](bt_structured_rng.md) |
-| Name also occurs in | `bt_program_law()` |
+| Name also occurs in | `bt_program_law()`, `bt_total_budget_part()` |
 
 ## Model and estimand of the simulated prior
 
@@ -29,7 +29,10 @@ structural point indicator of each coordinate.
    to form $`X_i=F^{-1}((\pi(i)-U_i)/n)`$.
    Each row mixes all equal-probability strata uniformly, while the
    sample visits each once. For a point return its location and mark `points`.
-4. Copy each owner's values and indicators to all its aliases.
+4. `.budget_simulation()` draws the coordinates of [`bt_total_budget()`](bt_total_budget.md) jointly from
+   the total, the share, its division and the directions. Divide the residual
+   SD by the root of the unit variance of the same row.
+5. Copy each owner's values and indicators to all its aliases.
 
 ## What must not change
 

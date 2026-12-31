@@ -9,7 +9,7 @@ the quadratic in the original coefficients.
 | Function | `bt::reduced::quadratic()` in [src/gaussian_reduced.h](../../src/gaussian_reduced.h) |
 | Refers to | [`bt::reduced::reduce()`](bt__reduced__reduce.md), [`bt_gaussian_conditional()`](bt_gaussian_conditional.md) |
 | Referred to by | [`bt::reduced::reduce()`](bt__reduced__reduce.md), [`bt_gaussian_conditional()`](bt_gaussian_conditional.md) |
-| Name also occurs in | `src/gaussian-nodes.cpp`, `src/gaussian_joint.h`, `src/gaussian_reduced.h`, `src/latent_rows.h`, `src/reduced-sampler.cpp`, `src/row_updates.h` |
+| Name also occurs in | `bt_total_budget_line()`, `src/gaussian-nodes.cpp`, `src/gaussian_joint.h`, `src/gaussian_reduced.h`, `src/latent_rows.h`, `src/reduced-sampler.cpp`, `src/row_updates.h` |
 
 ## Model and estimand of coefficient information
 

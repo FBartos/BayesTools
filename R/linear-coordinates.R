@@ -208,6 +208,12 @@ bt_law_probability <- function(law, at, scale = 1, offset = 0) {
       Reduce(`+`,Map(function(part,w) w*part[[field]],components,law$probability))
     }),names(components[[1L]])))
   }
+  if (inherits(law, "budget_law")) {
+    if (!.law_scalar(scale) || !.law_scalar(offset) || scale == 0) .ordinate_error("Provide a finite multiplier besides zero and a finite offset.")
+    p <- .budget_law_evaluate(law, (at - offset) / scale)
+    sides <- if (scale > 0) c("below", "above") else c("above", "below")
+    return(list(density = unname(p["density", ]) / abs(scale), below = unname(p[sides[1L], ]), above = unname(p[sides[2L], ]), atom = numeric(length(at))))
+  }
   .require_proper(law, "used for a probability")
   context <- .law_context(law)
   if (!is.numeric(at) || !length(at) || anyNA(at) || !.law_scalar(scale) || !.law_scalar(offset)) {

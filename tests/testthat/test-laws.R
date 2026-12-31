@@ -165,6 +165,19 @@ test_that("the tail of a law decides which of its moments are finite", {
   }
 })
 
+test_that("the order of a law at zero is the power of its probability near zero", {
+  at <- c(1e-2, 1e-3)
+  laws <- list(prior("normal", list(0, 1), list(0, Inf)), prior("gamma", list(.4, 2)), prior("beta", list(1.7, 2)), prior("betaprime", list(.6, 2, 1)),
+               prior("moment", list(mode = .4), list(0, Inf)), prior("moment", list(mode = .4)),
+               prior("moment", list(mode = .4, location = .3), list(0, Inf)), prior("invmoment", list(mode = .4, df = 1, location = .6), list(0, Inf)))
+  for (law in laws) {
+    inside <- log(bt_cdf(law, at) - bt_cdf(law, if (law$lower < 0) -at else 0 * at))
+    expect_equal(-diff(inside) / log(10), bt_zero_order(law), tolerance = .03)
+  }
+  expect_identical(bt_zero_order(prior("invmoment", list(mode = .4, df = 1), list(0, Inf))), Inf)
+  expect_identical(bt_zero_order(prior("uniform", list(1, 2))), Inf)
+})
+
 test_that("a rescaled prior is the prior of a multiple", {
   laws <- list(prior("normal", list(.3, 2)), prior("t", list(0, 1, 4)), prior("cauchy", list(0, .7)), prior("laplace", list(0, 1)),
                prior("moment", list(mode = .4)), prior("invmoment", list(mode = .4, df = 1)), prior("gamma", list(2, 3)),

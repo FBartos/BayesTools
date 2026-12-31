@@ -8,6 +8,8 @@
 \alias{bt_gate_draws}
 \alias{bt_gate_dilution}
 \alias{bt_gate_heredity}
+\alias{bt_model_inclusion}
+\alias{bt_gate_mass}
 \title{Joint prior of inclusion gates}
 \usage{
 bt_gate_prior(
@@ -37,6 +39,10 @@ bt_gate_dilution(
 )
 
 bt_gate_heredity(lower, type = "strong")
+
+bt_model_inclusion(model, given = FALSE)
+
+bt_gate_mass(model, open)
 }
 \arguments{
 \item{probability}{reference probabilities strictly between zero and one, named by the
@@ -64,7 +70,9 @@ ones named by each gate. Gates with a missing state are summed out.}
 
 \item{values}{finite numbers named by all gates except the total.}
 
-\item{given}{condition the sum on all named gates being open.}
+\item{given}{condition the sum on all named gates being open. For
+\code{bt_model_inclusion()}, \code{TRUE} for the probabilities of gates that a total
+closes, given that the total is open.}
 
 \item{offset}{number added to the sum when the total is open.}
 
@@ -104,6 +112,8 @@ that every model includes.}
 
 \item{type}{\code{"strong"} for interactions that need all of these gates, or
 \code{"weak"} for one of them.}
+
+\item{model}{a \code{\link[=bt_model]{bt_model()}} with inclusion gates.}
 }
 \value{
 \code{bt_gate_prior()} returns the prior for \code{\link{bt_regression}}. Its
@@ -113,8 +123,9 @@ configurations with a positive probability. The gates that a closed total
 closes have states of their own in \code{mode}.
 
 \code{bt_gate_probability()} returns the probability of each row of
-\code{open}, \code{bt_gate_inclusion()} the probability that each gate has an
-effect, \code{bt_gate_sum()} a data frame with the distribution of the sum of
+\code{open}, \code{bt_gate_mass()} the same for all gates of a model with several
+joint priors or independent gates, \code{bt_gate_inclusion()} and
+\code{bt_model_inclusion()} the probability that each gate has an effect, \code{bt_gate_sum()} a data frame with the distribution of the sum of
 \code{values} over the open gates (columns \code{value} and \code{probability}), and \code{bt_gate_draws()} a logical matrix
 of configurations. In all of them a closed total closes the other gates, unless
 \code{effective} is \code{FALSE}.

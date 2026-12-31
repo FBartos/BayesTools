@@ -8,7 +8,7 @@ Reweights the reference gates of [`bt_regression()`](bt_regression.md) and suppl
 | Function | `bt_gate_prior()` in [R/gate-prior.R](../../R/gate-prior.R) |
 | Refers to | [`.compile_model()`](dot-compile_model.md), [`bt_regression()`](bt_regression.md) |
 | Referred to by | [`.compile_model()`](dot-compile_model.md), [`bt_gate_dilution()`](bt_gate_dilution.md), [`bt_gate_probability()`](bt_gate_probability.md), [`bt_gate_sum()`](bt_gate_sum.md), [`bt_program()`](bt_program.md), [`bt_r2_gate_prior()`](bt_r2_gate_prior.md) |
-| Name also occurs in | `.gate_check()`, `.gate_priors()`, `bt_r2_gate_prior()`, `bt_r2_law()` |
+| Name also occurs in | `.budget_gate_prior()`, `.gate_check()`, `.gate_priors()`, `bt_r2_gate_prior()`, `bt_r2_law()` |
 
 ## Model and estimand of a configuration before and after the total gate
 

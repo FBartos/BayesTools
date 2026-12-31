@@ -34,6 +34,15 @@
   list(state = state, log_prior = lp, extra = discrete$extra)
 }
 
+# Prior log probabilities of states of the events of a fit. They are the states
+# of the gates, except that a closed total of a budget closes its terms.
+# See bt_model_inclusion() and .gate_log_mass() for the model and derivation.
+.event_log_mass <- function(model, open) {
+  joint <- model$structured$budget$gate_prior
+  if (is.null(joint$total)) return(.gate_log_mass(model, open))
+  .gate_log_mass(model, open[, setdiff(colnames(open), joint$gates), drop = FALSE]) + log(bt_gate_probability(joint, open))
+}
+
 # MODEL AND ESTIMAND: ask the maintainer before changing them.
 # Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Discrete prior mass of each visited model
@@ -79,7 +88,7 @@
   gate_mat <- if (length(gate_names)) fit$events[, gate_names, drop = FALSE] else matrix(logical(0), n, 0L)
   visited <- unique(gate_mat)
   code <- function(x) apply(x, 1L, function(r) paste(as.integer(r), collapse = ""))
-  log_prior_gate <- if (length(gate_names)) .gate_log_mass(model, visited)[match(code(gate_mat), code(visited))] else numeric(n)
+  log_prior_gate <- if (length(gate_names)) .event_log_mass(model, visited)[match(code(gate_mat), code(visited))] else numeric(n)
 
   mix_mat <- matrix(0L, n, length(mix_ids), dimnames = list(NULL, mix_ids))
   log_prior_mix <- numeric(n)
@@ -212,6 +221,9 @@
   }
   # A joint prior can exclude configurations of its gates.
   joints <- Filter(function(joint) !is.null(joint$stride) && all(joint$gates %in% gate_names), .gate_priors(model))
+  # A closed total of a budget closes its terms and leaves one state.
+  budget <- model$structured$budget$gate_prior
+  closes <- !is.null(budget$total)
   table <- character()
   for (joint in joints) if (is.finite(exact_total)) {
     multiple <- any(gate_on_mult[joint$gates] != 1 | gate_off_mult[joint$gates] != 1)
@@ -221,9 +233,17 @@
         off <- unlist(gate_off_mult[joint$terms])
         exp(.gate_sums(log(unlist(gate_on_mult[joint$terms]) / off))) * prod(off)
       }
-      if (!is.null(joint$total)) count <- c(gate_off_mult[[joint$total]] * count, gate_on_mult[[joint$total]] * count)
-      exact_total <- exact_total * sum(count[joint$probability > 0])
+      if (closes && identical(joint, budget)) {
+        exact_total <- exact_total * (gate_off_mult[[joint$total]] + gate_on_mult[[joint$total]] * sum(count[.gate_open_cells(joint) > 0]))
+      } else {
+        if (!is.null(joint$total)) count <- c(gate_off_mult[[joint$total]] * count, gate_on_mult[[joint$total]] * count)
+        exact_total <- exact_total * sum(count[joint$probability > 0])
+      }
     }
+  }
+  if (closes && !budget$total %in% table) {
+    table <- c(table, budget$gates)
+    exact_total <- exact_total * (gate_off_mult[[budget$total]] + gate_on_mult[[budget$total]] * prod(gate_on_mult[budget$terms] + gate_off_mult[budget$terms]))
   }
   if (is.finite(exact_total)) {
     for (g in setdiff(gate_names, table)) {
@@ -259,8 +279,8 @@
     }
     states <- next_states
   }
-  if (length(joints)) {
-    mass <- .gate_log_mass(model, do.call(rbind, lapply(states, `[[`, "gate_on")))
+  if (length(joints) || closes) {
+    mass <- .event_log_mass(model, do.call(rbind, lapply(states, `[[`, "gate_on")))
     states <- Map(function(st, value) { st$log_prior <- value; st }, states, mass)[is.finite(mass)]
   }
 
@@ -592,13 +612,16 @@
 
   laws <- vector("list", length(all_ids))
   names(laws) <- all_ids
+  budget <- model$structured$budget
+  present <- if (!is.null(budget)) .budget_open(budget, desc$gate_on)
   block <- physical[rows, all_ids, drop = FALSE]
   logits <- character()
 
   for (id in base_ids) {
     grp <- model$groups[[id]]
     is_on <- if (grp %in% names(desc$gate_on)) desc$gate_on[[grp]] else TRUE
-    raw_law <- if (is_on) model$priors[[id]] else model$nulls[[id]]
+    raw_law <- if (id %in% budget$ids && !present[[model$priors[[id]]$part]]) prior("point", list(0)) else
+      if (is_on) model$priors[[id]] else model$nulls[[id]]
     if (inherits(raw_law, "bt_mixture")) {
       ch <- desc$mix_choice[[id]]
       if (is.na(ch) || ch < 1L || ch > length(raw_law$laws)) {
@@ -724,13 +747,14 @@
     if (any(!is.finite(v) | v <= lower[id] | v >= upper[id])) {
       .bridge_error(paste("Draws cannot be transformed at the boundary of", id))
     }
-    if (id %in% logits) next
+    if (id %in% logits || inherits(laws[[id]], "budget_law")) next
     same <- which(vapply(groups, function(g) identical(laws[[g[1L]]], laws[[id]]), logical(1)))
     if (length(same)) groups[[same]] <- c(groups[[same]], id) else groups[[length(groups) + 1L]] <- id
   }
   list(block = block, lower = lower, upper = upper, constants = constants,
        laws = laws, groups = groups, mapping = mapping, logits = laws[logits],
-       ids = names(laws), aliases = model$aliases, log_prior = desc$log_prior)
+       ids = names(laws), aliases = model$aliases, log_prior = desc$log_prior,
+       budget = .bridge_budget(model, desc$gate_on))
 }
 
 # MODEL AND ESTIMAND: ask the maintainer before changing them.
@@ -851,7 +875,7 @@
     blocks <- lapply(bind$groups, function(ids) list(ids = ids, context = .law_context(bind$laws[[ids[1L]]])))
     list(callback = cb, batch = batch_cb, ids = bind$ids, blocks = blocks,
          constants = bind$constants, mapping = bind$mapping, logits = bind$logits,
-         aliases = bind$aliases)
+         aliases = bind$aliases, budget = bind$budget)
   }
 
   # Sum exactly when inspection identifies every declared state as a point.

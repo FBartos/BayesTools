@@ -7,7 +7,7 @@ Records the model for [`bt_r2_budget()`](bt_r2_budget.md), which binds it to a d
 | --- | --- |
 | Function | `prior_R2()` in [R/budget.R](../../R/budget.R) |
 | Refers to | [`bt_gate_mean()`](bt_gate_mean.md), [`bt_r2_budget()`](bt_r2_budget.md), [`bt_r2_gate_prior()`](bt_r2_gate_prior.md) |
-| Referred to by | [`bt_r2_budget()`](bt_r2_budget.md) |
+| Referred to by | [`bt_r2_budget()`](bt_r2_budget.md), [`bt_total_budget()`](bt_total_budget.md) |
 | Name also occurs in | none |
 
 ## Model and estimand of a variance budget

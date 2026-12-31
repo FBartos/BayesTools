@@ -127,6 +127,7 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | [`bt_gate_probability()`](functions/bt_gate_probability.md) | Marginal probabilities of effective switches |
 | [`.gate_log_mass()`](functions/dot-gate_log_mass.md) | Prior log mass on sampler states |
 | [`bt_gate_sum()`](functions/bt_gate_sum.md) | Distribution of a sum over open gates |
+| [`bt_model_inclusion()`](functions/bt_model_inclusion.md) | Prior inclusion of the gates of a model |
 | [`bt_gate_dilution()`](functions/bt_gate_dilution.md) | Determinant dilution by predictor group |
 
 ## R/gaussian-ordinate.R
@@ -197,6 +198,7 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | [`bt_law_jags()`](functions/bt_law_jags.md) | JAGS representation of scalar laws |
 | [`bt_log_density()`](functions/bt_log_density.md) | Log density or log mass in physical units |
 | [`bt_cdf()`](functions/bt_cdf.md) | Conditional cumulative probability and both tails |
+| [`bt_zero_order()`](functions/bt_zero_order.md) | Order of prior mass near zero |
 | [`bt_tail_index()`](functions/bt_tail_index.md) | Existence of absolute prior moments |
 | [`bt_quantile()`](functions/bt_quantile.md) | Inverse conditional CDF |
 | [`bt_rng()`](functions/bt_rng.md) | Independent prior draws |
@@ -384,6 +386,7 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | Name | Computes |
 | --- | --- |
 | [`bt_r2_budget()`](functions/bt_r2_budget.md) | Variance assigned to each leaf of a regression |
+| [`bt_explained_variance()`](functions/bt_explained_variance.md) | Variance explained by the terms of a design |
 | [`.r2_basis()`](functions/dot-r2_basis.md) | Empirical metric of a fixed term |
 | [`bt_r2_coefficients()`](functions/bt_r2_coefficients.md) | Coefficients for a fixed leaf |
 | [`bt_r2_sds()`](functions/bt_r2_sds.md) | Random slope scales from an assigned variance |
@@ -457,6 +460,25 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | [`.structured_projection()`](functions/dot-structured_projection.md) | Point masses of ordered projections |
 | [`bt_ordered_contrast()`](functions/bt_ordered_contrast.md) | Reduction of a contrast over ordered increments |
 | [`.structured_limits()`](functions/dot-structured_limits.md) | Support endpoints for ordered terms |
+
+## R/total-budget.R
+
+| Name | Computes |
+| --- | --- |
+| [`bt_total_budget()`](functions/bt_total_budget.md) | Division of a total variance between regression terms and a residual |
+| [`.budget_range()`](functions/dot-budget_range.md) | Range of a contrast of coordinates of a divided total |
+| [`bt_total_budget_part()`](functions/bt_total_budget_part.md) | Prior of the residual SD in its own unit |
+| [`bt_total_budget_share()`](functions/bt_total_budget_share.md) | Prior of the realized share of the regression terms |
+| [`.budget_factor()`](functions/dot-budget_factor.md) | Priors of the coordinates of a divided total |
+| [`.realized_share_density()`](functions/dot-realized_share_density.md) | Density of the realized share over sets of open terms |
+| [`.budget_density_at_zero()`](functions/dot-budget_density_at_zero.md) | Limit of the prior density at zero in a divided total |
+| [`.simulate_budget_contrast()`](functions/dot-simulate_budget_contrast.md) | Prior of a contrast with coordinates of a divided total |
+| [`bt_total_budget_draws()`](functions/bt_total_budget_draws.md) | Total, explained and residual SD of draws of a divided total |
+| [`bt_total_budget_density()`](functions/bt_total_budget_density.md) | Joint prior density of coefficients and residual SD |
+| [`bt_total_budget_line()`](functions/bt_total_budget_line.md) | Center, scale and limits of a divided total along a line |
+| [`bt_total_budget_plan()`](functions/bt_total_budget_plan.md) | Conditional densities along a line through a divided total |
+| [`bt_total_budget_polar()`](functions/bt_total_budget_polar.md) | Conditional densities of the total and of its share |
+| [`.budget_share_density()`](functions/dot-budget_share_density.md) | Density of the share of a set of open terms |
 
 ## R/weighted.R
 

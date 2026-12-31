@@ -1174,6 +1174,79 @@ test_that("ordered effects in units of a parameter have their atoms", {
   expect_equal(probability(prior("point", list(1)), .5), c(density = 2, below = .5, above = .5, atom = 0))
 })
 
+test_that("a sample of the rows has its share of every stratum", {
+  set.seed(4L)
+  n <- 2000L
+  rare <- rbinom(n, 1, .001)
+  mean <- 3 * rare
+  sd <- ifelse(rare == 1, .1, 1)
+  x <- rnorm(n, mean, sd)
+  exact <- mean(dnorm(3, mean, sd))
+  for (method in c("qCMDE", "IWMDE")) {
+    result <- bt_ordinate(x, 3, gaussian = cbind(mean, sd), stratum = rare, method = method)
+    expect_true(all(which(rare == 1) %in% result$ids))
+    expect_equal(result$values, exact, tolerance = .005)
+  }
+
+  # The reported error is the one over samples of the rows.
+  group <- rep(1:2, c(1800L, 200L))
+  mean <- rnorm(n, c(0, 2)[group], .5)
+  x <- rnorm(n, mean)
+  results <- vapply(1:200, function(i) {
+    result <- bt_ordinate(x, 2, gaussian = cbind(mean, 1), stratum = group, control = list(samples = 100L), ids = seq_len(n) + 7L * i)
+    c(result$values, result$sampling_relative_mcse)
+  }, numeric(2L))
+  exact <- mean(dnorm(2, mean))
+  expect_equal(mean(results[1L, ]), exact, tolerance = .01)
+  expect_equal(mean(results[2L, ]), stats::sd(results[1L, ]) / exact, tolerance = .15)
+
+  # The error includes the frequency of a persistent rare stratum, 7.65% here.
+  n <- 10000L
+  chain <- rep(1:4, each = n / 4L)
+  results <- vapply(1:100, function(i) {
+    set.seed(i)
+    new <- runif(n) >= .95 | !duplicated(chain)
+    rare <- rbinom(sum(new), 1, .005)[cumsum(new)]
+    mean <- 2.45 * rare + .03 * rnorm(n)
+    sd <- sqrt(1 - .03^2)
+    result <- bt_ordinate(rnorm(n, mean, sd), 2.45, gaussian = cbind(mean, sd), stratum = rare, chain = chain, control = list(samples = 200L))
+    c(result$values, result$values * result$relative_mcse)
+  }, numeric(2L))
+  expect_equal(sqrt(mean(results[2L, ]^2)) / mean(results[1L, ]), .0765, tolerance = .2)
+
+  # Strata with the same density add no error.
+  result <- bt_ordinate(rnorm(n), 0, gaussian = cbind(rep(0, n), 1), stratum = rep(0:1, c(n - 40L, 40L)), chain = chain)
+  expect_equal(c(result$values, result$relative_mcse, result$ess), c(dnorm(0), 0, length(result$ids)))
+  set.seed(42)
+  group <- sample(rep(1:2, c(3000L, 1000L)))
+  result <- bt_ordinate(rnorm(4000), 0, gaussian = cbind(rep(0, 4000), 1), stratum = group, chain = rep(1:2, each = 2000L), control = list(samples = 2000L))
+  expect_equal(result$ess, 2000)
+})
+
+test_that("a small stratum with a proposal uses the conditional density beside rows without one", {
+  set.seed(259)
+  st <- rep(1:2, c(2, 998))
+  plan <- bt_ordinate_plan(rnorm(1000), gaussian = cbind(rep(0, 1000), 1), stratum = st, proposal = st == 1)
+  value <- bt_ordinate(plan, 0, method = "IWMDE", control = list(samples = Inf))
+  expect_equal(value$values, dnorm(0), tolerance = 1e-7)
+  expect_identical(value$n_proposals, 0L)
+})
+
+test_that("IWMDE uses the conditional density of rows without a proposal", {
+  # Conditional scales that differ too much for a proposal with one spread
+  set.seed(1)
+  scale <- exp(rnorm(2000, 0, 1.5))
+  x <- scale * rnorm(2000)
+  plan <- function(proposal) bt_ordinate_plan(x, function(i, value) dnorm(value, 0, scale[i], log = TRUE), proposal = proposal)
+  value <- function(proposal, ...) bt_ordinate(plan(proposal), .1, ..., control = list(samples = Inf))
+  expect_equal(value(FALSE, method = "IWMDE")$values, mean(dnorm(.1, 0, scale)), tolerance = 1e-4)
+  expect_identical(value(FALSE, method = "IWMDE")$values, value(TRUE)$values)
+  some <- seq_along(x) <= 1000
+  weight <- dnorm(x, mean(x[some]), sd(x[some])) / dnorm(x, 0, scale)
+  expect_equal(value(some, method = "IWMDE")$values, mean(ifelse(some, weight, 1) * dnorm(.1, 0, scale)), tolerance = 1e-4)
+  for (wrong in list(NA, 1, c(TRUE, FALSE), cbind(some))) expect_error(plan(wrong), class = "bt_ordinate_error")
+})
+
 test_that("three weights with small concentrations keep their whole probability", {
   n <- 2e5
   for (alpha in list(c(1, .01, .01), c(.01, .01, .01), c(1, .1, .1), c(.5, .02, .05))) for (weights in list(c(1, 2, 4), c(-1, 2, 4))) {

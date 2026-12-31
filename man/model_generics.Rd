@@ -7,6 +7,7 @@
 \alias{marginal_means}
 \alias{plot_diagnostic}
 \alias{dffits}
+\alias{summary_R2}
 \alias{dffits.default}
 \title{Shared methods for fitted models}
 \usage{
@@ -19,6 +20,8 @@ marginal_means(object, ...)
 plot_diagnostic(x, ...)
 
 dffits(model, ...)
+
+summary_R2(object, ...)
 
 \method{dffits}{default}(model, ...)
 }
@@ -38,7 +41,8 @@ method for the model class for its arguments and return value.
 \details{
 \code{summary_models()} summarizes the models in an ensemble.
 \code{log_lik()} extracts log likelihoods and \code{marginal_means()} computes
-marginal means. \code{plot_diagnostic()} plots diagnostics.
+marginal means. \code{summary_R2()} summarizes how much variance the parts of a
+model explain. \code{plot_diagnostic()} plots diagnostics.
 \code{dffits()} measures the influence of observations on fitted values.
 Its default method calls \code{\link[stats:influence.measures]{stats::dffits()}}.
 }

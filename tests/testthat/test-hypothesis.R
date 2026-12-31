@@ -213,6 +213,14 @@ test_that("a point that misses a decimal bound by rounding is on it", {
   expect_equal(log_bf("-1 < x < .3 | x > (.1 + .2)"), log_bf("-1 < x < .3 | x > .3"))
 })
 
+test_that("constants of a statement cancel", {
+  source <- hypothesis_source(prior_atom = .6)
+  bf <- function(statement) exp(bt_hypothesis(statement, source)$tests[[1L]]$log_bf)
+  for (statement in c(".3 < x + .1 + .2 < .5", "0 < x + .1 + .2 - .3 < .2", ".3 - .1 - .2 < x < .2", "(.3 < x + .1 + .2) & (x + .1 + .2 < .5)")) {
+    expect_equal(bf(statement), bf("0 < x < .2"))
+  }
+})
+
 test_that("a stalled chain is visible in the error of posterior odds", {
   # Each chain supplies one half of the conditional observations, interleaved
   # with exclusions. The two chain means of the log odds score are -2 and 2.

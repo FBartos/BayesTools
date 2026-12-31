@@ -29,6 +29,9 @@ absolute derivative. With both use
 z=\log\frac{x-l_i}{h_i-x},\qquad \left|\frac{dz}{dx}\right|=\frac{h_i-l_i}{(x-l_i)(h_i-x)}.
 ```
 
+With several strata, return a missing weight for a pool with fewer than
+`least` distinct values, whose fitted proposal would not be reliable.
+
 **Step 2.** For $`n`$ rows project `z` onto an intercept and `nuisance`
 by least squares. Use the mean alone without predictors or when
 rank is at least $`n-1`$ or residual sum of squares is zero.

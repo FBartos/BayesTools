@@ -8,7 +8,7 @@ Evaluates a scalar density by qCMDE or IWMDE. A plan from
 | --- | --- |
 | Function | `bt_ordinate()` in [R/ordinate-evaluate.R](../../R/ordinate-evaluate.R) |
 | Refers to | [`.chen_weight()`](dot-chen_weight.md), [`.log_normal_interval()`](dot-log_normal_interval.md), [`.ordinate_integrate()`](dot-ordinate_integrate.md), [`.ordinate_precision()`](dot-ordinate_precision.md), [`bt_gaussian_ordinate()`](bt_gaussian_ordinate.md) |
-| Referred to by | [`.chen_weight()`](dot-chen_weight.md), [`.log_normal_interval()`](dot-log_normal_interval.md), [`.ordinate_integrate()`](dot-ordinate_integrate.md), [`.ordinate_precision()`](dot-ordinate_precision.md) |
+| Referred to by | [`.chen_weight()`](dot-chen_weight.md), [`.log_normal_interval()`](dot-log_normal_interval.md), [`.ordinate_integrate()`](dot-ordinate_integrate.md), [`.ordinate_precision()`](dot-ordinate_precision.md), [`bt_total_budget_plan()`](bt_total_budget_plan.md), [`bt_total_budget_polar()`](bt_total_budget_polar.md) |
 | Name also occurs in | none |
 
 ## Model and estimand of the continuous posterior ordinate
@@ -38,7 +38,9 @@ but contribute no density. With only continuous rows supplied, $`m=1`$.
 **Step 1.** Use aligned posterior draws $`(x_i,u_i)`$ on $`A`$. The row must
 retain the same nuisance state, branch and kernel constant at every
 replacement. `.ordinate_subset()` takes a reproducible prefix of
-a permutation seeded by `ids` and restores row order. Estimate $`m`$
+a permutation seeded by `ids` and restores row order. If a `stratum` has
+fewer than 50 rows in it, add its next rows up to 50 or all of them, because
+the other rows do not show that a rare stratum is missing. Estimate $`m`$
 by the full fraction `mass` of active rows before this selection.
 
 **Step 2.** qCMDE averages conditional densities. With $`z_i=h_{u_i}(t)`$
@@ -74,6 +76,9 @@ times $`\int w_u^2/p_u`$. Poor overlap can make it infinite.
 [`.chen_weight()`](dot-chen_weight.md) fits on all non-direct draws, including the ones
 evaluated. The fixed-proposal identity gives no finite-sample
 unbiasedness guarantee for this fit. Its uncertainty is omitted.
+Without a fitted proposal, because of `proposal` or in a small stratum, use
+the conditional density itself, $`w_u=q_u/Z_u`$, which gives step 2
+and the smallest variance.
 
 **Step 4.** The `direct` mask skips normalization and proposal fitting. At a
 finite log Jacobian, a nonmissing `log_density` from `inverse` gives
@@ -89,6 +94,10 @@ With $`b=\max_i\log D_i`$ (`peak`) and $`v_i=D_i e^{-b}`$
 ```
 
 All zero terms give zero density and undefined relative precision.
+If stratum $`g`$ has $`N_g`$ of the $`n`$ active rows and $`k_g`$ of the
+$`k`$ selected ones, multiply its $`D_i`$ by $`(N_g/k_g)(k/n)`$
+(`row_weight`). The average is then $`\sum_g(N_g/n)\bar D_g`$, the
+stratified estimate of the average of all rows.
 
 **Step 5.** Pool scales within `stratum`. Initially integrate the whole support
 unless gaps or peaks suggest cuts. Only this partitioned pass
@@ -121,14 +130,16 @@ or several powers at one end can defeat these checks.
 
 **Step 7.** qCMDE is the default when row masses can be resolved. IWMDE can
 use reliable kernel ratios with a well matched proposal. It still
-computes masses to check, over selected non-direct rows,
+computes masses to check, over the selected rows with a fitted proposal
+and with the weights of step 4,
 
 ```math
 \left|\operatorname{mean}_i[w_{u_i}(x_i)\widehat Z_i/q_{u_i}(x_i)]-1\right|.
 ```
 
 This diagnostic never rescales the estimate. qCMDE checks the
-largest row error. Both methods report the largest quadrature
+largest row error, and so does IWMDE for its rows without a fitted
+proposal, taking the larger of both checks. Both methods report the largest quadrature
 discrepancy and raise both diagnostics to at least the largest
 `quadrature_error` from `inverse`.
 For a supported reduced regression, [`bt_gaussian_ordinate()`](bt_gaussian_ordinate.md) can
@@ -147,6 +158,12 @@ sampling without replacement contributes the separate diagnostic
 \sqrt{(1-k/n)s_v^2/k}/\bar v.
 ```
 
+With strata it is the root of $`\sum_gN_g^2(1-k_g/N_g)s_g^2/k_g`$
+relative to $`\sum_gN_g\bar v_g`$. The frequencies of the strata vary along the
+whole chains. So apply [`.ordinate_precision()`](dot-ordinate_precision.md) to a sequence of all
+rows (`sequence`) with the mean of its stratum in each row, plus
+$`N_g/k_g`$ times the deviation in the selected rows. Its effective
+size cannot exceed $`k`$.
 The largest share is $`\max v_i/\sum v_i`$.
 
 ## What must not change

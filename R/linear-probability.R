@@ -171,6 +171,7 @@ NULL
 #' @order 4
 bt_linear_probability <- function(model, weights, at, conditional = TRUE, event = NULL) {
   if (!is.numeric(at) || length(at) != 1L || !is.finite(at)) .ordinate_error("Expected a finite threshold.")
+  if (length(.budget_ids(model, weights))) return(.budget_probability(model, weights, at, conditional, event))
   states <- .linear_states(model, weights, conditional, event)
   plan <- .linear_projection_plan(model, states$weights)
   if (!is.null(plan)) return(.ordered_linear_probability(model, states, plan, at))
@@ -342,6 +343,9 @@ bt_linear_partition <- function(model, weights, thresholds, conditional = TRUE, 
   if (m == 0L && !separate_atoms) return(1)
   if (m > 1L && any(diff(thresholds) <= 0)) {
     .ordinate_error("Expected strictly increasing thresholds.")
+  }
+  if (length(.budget_ids(model, weights))) {
+    return(.budget_partition(model, weights, thresholds, conditional, event, separate_atoms, eval_weights))
   }
   states <- .linear_states(model, weights, conditional, event)
   plan <- .linear_projection_plan(model, states$weights)

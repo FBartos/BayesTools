@@ -107,8 +107,11 @@ NULL
 #' @param prior a joint prior from `bt_gate_prior()`.
 #' @param open matrix with one row per configuration and a column of zeros and
 #'   ones named by each gate. Gates with a missing state are summed out.
+#' @param model a [bt_model()] with inclusion gates.
 #' @param values finite numbers named by all gates except the total.
-#' @param given condition the sum on all named gates being open.
+#' @param given condition the sum on all named gates being open. For
+#'   `bt_model_inclusion()`, `TRUE` for the probabilities of gates that a total
+#'   closes, given that the total is open.
 #' @param offset number added to the sum when the total is open.
 #' @param nodes `Inf` to keep the discrete distribution, or an integer of
 #'   at least two limiting the interior sums. Sums are rounded to 12
@@ -181,8 +184,9 @@ NULL
 #' closes have states of their own in `mode`.
 #'
 #' `bt_gate_probability()` returns the probability of each row of
-#' `open`, `bt_gate_inclusion()` the probability that each gate has an
-#' effect, `bt_gate_sum()` a data frame with the distribution of the sum of
+#' `open`, `bt_gate_mass()` the same for all gates of a model with several
+#' joint priors or independent gates, `bt_gate_inclusion()` and
+#' `bt_model_inclusion()` the probability that each gate has an effect, `bt_gate_sum()` a data frame with the distribution of the sum of
 #' `values` over the open gates (columns `value` and `probability`), and `bt_gate_draws()` a logical matrix
 #' of configurations. In all of them a closed total closes the other gates, unless
 #' `effective` is `FALSE`.
@@ -614,6 +618,73 @@ bt_gate_inclusion <- function(prior) {
     if (prior$exchangeable) rep(part(0:k/k), k) else vapply(seq_len(k), function(j) part(.gate_sums(seq_len(k) == j)), 0)
   }
   c(stats::setNames(p, prior$terms), if (!is.null(prior$total)) prior$reference[prior$total])
+}
+
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Prior inclusion of the gates of a model
+#'
+#' @section Model and estimand of prior inclusion in a model:
+#' A gate \eqn{g} has an effect if it is open and, for a term of a joint prior with
+#' a total \eqn{t}, the total is open as well. `bt_model_inclusion()` returns
+#' \eqn{P(g\text{ has an effect})}, or given an open total with `given`.
+#' `bt_gate_mass()` returns the probability that exactly the stated gates have an effect.
+#'
+#' @section Derivation:
+#' 1. Joint priors are independent of each other and of the other gates.
+#'    `bt_gate_inclusion()` gives the margins of a joint prior. A term has an effect only
+#'    with an open total, so that \eqn{P(g\mid t)=P(g)/P(t)}.
+#' 2. A term of `bt_total_budget()` without a gate has an effect whenever the total has.
+#' 3. The mass of a configuration is the product of `bt_gate_probability()` of every
+#'    joint prior and of \eqn{p_g} or \eqn{1-p_g} for the other gates. With a closed total
+#'    it is the probability of the closed total if no term is open, and zero otherwise.
+#'
+#' @section What must not change:
+#' States of the sampler with a closed total and open terms are one model.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-gate-prior.R` and `tests/testthat/test-total-budget.R`
+#'
+#' @param model A compiled model.
+#' @param given Condition the terms on an open total.
+#' @param open Configurations of the gates, one row each.
+#' @return Probabilities of gates or of configurations.
+#' @name bt_model_inclusion
+#' @noRd
+NULL
+
+#' @rdname bt_gate_prior
+#' @order 8
+bt_model_inclusion <- function(model, given = FALSE) {
+  inclusion <- model$inclusion
+  for (joint in .gate_priors(model)) {
+    p <- bt_gate_inclusion(joint)
+    if (given && !is.null(joint$total)) p[joint$terms] <- p[joint$terms] / p[[joint$total]]
+    inclusion[joint$gates] <- p[joint$gates]
+  }
+  # A closed total also closes the terms without a gate.
+  budget <- model$structured$budget
+  if (inherits(budget, "bt_total_budget") && !given) {
+    sure <- setdiff(names(budget$terms), budget$gate_prior$gates)
+    inclusion[sure] <- budget$terms[sure] * budget$total_inclusion
+  }
+  inclusion
+}
+
+# Joint priors need a column for each of their gates.
+# See bt_model_inclusion() for the model and derivation.
+#' @rdname bt_gate_prior
+#' @order 9
+bt_gate_mass <- function(model, open) {
+  joints <- Filter(function(joint) any(joint$gates %in% colnames(open)), .gate_priors(model))
+  p <- Reduce(`*`, lapply(joints, bt_gate_probability, open), rep(1, nrow(open)))
+  for (gate in setdiff(colnames(open), unlist(lapply(joints, `[[`, "gates")))) {
+    p <- p * ifelse(open[, gate] == 1, model$inclusion[[gate]], 1 - model$inclusion[[gate]])
+  }
+  p
 }
 
 # Independent configurations from the joint prior. A closed total closes the

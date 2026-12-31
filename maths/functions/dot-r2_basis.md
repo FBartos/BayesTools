@@ -7,8 +7,8 @@ Supplies the scale and direction map for [`bt_r2_coefficients()`](bt_r2_coeffici
 | --- | --- |
 | Function | `.r2_basis()` in [R/r2-budget.R](../../R/r2-budget.R) |
 | Refers to | [`bt_r2_coefficients()`](bt_r2_coefficients.md) |
-| Referred to by | [`bt_r2_coefficients()`](bt_r2_coefficients.md) |
-| Name also occurs in | `bt_r2_budget()` |
+| Referred to by | [`bt_explained_variance()`](bt_explained_variance.md), [`bt_r2_coefficients()`](bt_r2_coefficients.md), [`bt_total_budget()`](bt_total_budget.md) |
+| Name also occurs in | `.budget_matches()`, `bt_r2_budget()`, `bt_total_budget()` |
 
 ## Model and estimand of the variance of a term on the training rows
 

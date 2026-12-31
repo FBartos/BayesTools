@@ -42,12 +42,17 @@ bt_density_control <- function(method = "qCMDE", control = NULL) {
 }
 
 # One random permutation per eligible set, computed before inspecting
-# ordinates. Repeated requests for more rows include earlier selections.
-# Row selection for the average in `bt_ordinate()`.
-.ordinate_subset <- function(ids, budget) {
+# ordinates. Repeated requests for more rows include earlier selections. Every
+# stratum has at least 'least' rows or all of its rows, because the precision of
+# the other rows does not show that a rare stratum is missing.
+# See bt_ordinate() for the model and derivation.
+.ordinate_subset <- function(ids, budget, stratum = NULL, least = 50L) {
   if (budget >= length(ids)) return(seq_along(ids))
   key <- sum((as.double(ids) %% 104729) * (1 + seq_along(ids) %% 997))
-  bt_with_seed(as.integer(key %% (.Machine$integer.max - 1)) + 1L, sort(sample.int(length(ids))[seq_len(budget)]))
+  order <- bt_with_seed(as.integer(key %% (.Machine$integer.max - 1)) + 1L, sample.int(length(ids)))
+  use <- seq_along(ids) <= budget
+  if (!is.null(stratum)) use <- use | stats::ave(order, stratum[order], FUN = seq_along) <= least
+  sort(order[use])
 }
 
 # MODEL AND ESTIMAND: ask the maintainer before changing them.
@@ -103,6 +108,8 @@ bt_density_control <- function(method = "qCMDE", control = NULL) {
 #'    With one use \eqn{z=x-l_i} or \eqn{z=h_i-x}. Each has unit
 #'    absolute derivative. With both use
 #'    \deqn{z=\log\frac{x-l_i}{h_i-x},\qquad \left|\frac{dz}{dx}\right|=\frac{h_i-l_i}{(x-l_i)(h_i-x)}.}
+#'    With several strata, return a missing weight for a pool with fewer than
+#'    `least` distinct values, whose fitted proposal would not be reliable.
 #' 2. For \eqn{n} rows project `z` onto an intercept and `nuisance`
 #'    by least squares. Use the mean alone without predictors or when
 #'    rank is at least \eqn{n-1} or residual sum of squares is zero.
@@ -128,15 +135,21 @@ bt_density_control <- function(method = "qCMDE", control = NULL) {
 #' @param nuisance Invariant predictors in draw order.
 #' @param lo,hi Bounds for each draw.
 #' @param stratum Optional branch labels.
-#' @return Log proposal densities and count of regression fallbacks.
+#' @param several Whether the draws, with those that have no proposal, have several strata.
+#' @param least Distinct values needed for a proposal.
+#' @return Log proposal densities, missing without a proposal, and count of regression fallbacks.
 #' @noRd
-.chen_weight <- function(x, nuisance, lo, hi, stratum = NULL) {
+.chen_weight <- function(x, nuisance, lo, hi, stratum = NULL, least = 50L, several = length(unique(stratum)) > 1L) {
   type <- ifelse(is.finite(lo), 1L, 0L) + ifelse(is.finite(hi), 2L, 0L)
   keys <- if (is.null(stratum)) as.character(type) else paste(type, stratum, sep = ":")
   log_w <- rep(-Inf, length(x))
   fallback <- 0L
   for (key in unique(keys)) {
     i <- which(keys == key)
+    if (several && length(unique(x[i])) < least) {
+      log_w[i] <- NA_real_
+      next
+    }
     kind <- type[i[1L]]
     z <- x[i]
     jac <- 0

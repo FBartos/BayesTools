@@ -8,7 +8,7 @@ Scores scalar priors for model calculations and prior curves.
 | Function | `bt_log_density()` in [R/laws.R](../../R/laws.R) |
 | Refers to | [`.correlation_law()`](dot-correlation_law.md), [`bt_mixture()`](bt_mixture.md), [`prior()`](prior.md) |
 | Referred to by | [`bt_law_jags()`](bt_law_jags.md), [`bt_prepare_plot.bt_law()`](bt_prepare_plot.bt_law.md), [`prior()`](prior.md), [`prior_jeffreys()`](prior_jeffreys.md) |
-| Name also occurs in | `.log_smoothed_density()`, `.singular_scales()`, `bt_density_ratio()`, `bt_effect_probability()`, `bt_gaussian_ordinate()`, `bt_prepare_plot.bt_law()`, `bt_program_law()`, `bt_shape_ordinate()` |
+| Name also occurs in | `.budget_density_at_zero()`, `.budget_law_evaluate()`, `.budget_probability()`, `.log_smoothed_density()`, `.share_log_density()`, `.singular_scales()`, `bt_density_ratio()`, `bt_effect_probability()`, `bt_gaussian_ordinate()`, `bt_prepare_plot.bt_law()`, `bt_program_law()`, `bt_shape_ordinate()`, `bt_total_budget_density()`, `bt_total_budget_polar()`, `bt_zero_order()` |
 
 ## Model and estimand of a prior ordinate
 

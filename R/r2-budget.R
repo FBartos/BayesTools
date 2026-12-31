@@ -530,6 +530,61 @@ bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list()
   as.numeric(weights)
 }
 
+# The variance matrix of columns over the rows of a design
+# See .r2_basis() for the model and derivation.
+.r2_moment <- function(X, weights = NULL) {
+  w <- if (is.null(weights)) rep(1, nrow(X)) else weights
+  w <- w / sum(w)
+  crossprod(sweep(X, 2L, drop(crossprod(w, X)), "-") * sqrt(w))
+}
+
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Variance explained by the terms of a design
+#'
+#' @section Model and estimand of the explained variance:
+#' Sample a row of the design with probabilities \eqn{\pi_i} proportional to the
+#' weights, equal without them. For a draw of the coefficients return
+#' \deqn{\mathrm{Var}_\pi(x_i^\top\beta)=\beta^\top M\beta,\qquad \mathrm{Var}_\pi(x_{ij}^\top\beta_j)=\beta_j^\top M_{jj}\beta_j}
+#' for all terms together (`total`) and for each term \eqn{j} on its own (`terms`).
+#'
+#' @section Derivation:
+#' `.r2_moment()` is the variance matrix \eqn{M} of the columns, see `.r2_basis()`.
+#' \eqn{M_{jj}} is its block of term \eqn{j}. An intercept has no variance.
+#'
+#' @section What must not change:
+#' The total contains the covariances between the terms. The variances of single
+#' terms therefore do not add up to it.
+#'
+#' @section Decisions:
+#' `2026-12-31-heterogeneity-prior-is-the-total`
+#'
+#' @section Checks:
+#' `tests/testthat/test-total-budget.R`
+#'
+#' @param design A `bt_design()`.
+#' @param coefficients Named draws of its coefficients.
+#' @param weights Weights of the rows.
+#' @return A vector `total` and a matrix `terms` with one row for each draw.
+#' @noRd
+bt_explained_variance <- function(design, coefficients, weights = NULL) {
+  .design_check(design)
+  if (!is.matrix(coefficients) || !is.numeric(coefficients) || !all(design$ids %in% colnames(coefficients))) {
+    .r2_stop("Supply draws of the coefficients with one named column for each column of the design.")
+  }
+  ids <- design$ids[design$terms != "intercept"]
+  terms <- design$terms[design$terms != "intercept"]
+  moment <- .r2_moment(design$matrix[, ids, drop = FALSE], .r2_weights(weights, nrow(design$matrix)))
+  variance <- function(j) {
+    x <- coefficients[, ids[j], drop = FALSE]
+    pmax(0, rowSums((x %*% moment[j, j, drop = FALSE]) * x))
+  }
+  own <- unique(terms)
+  each <- matrix(vapply(own, function(term) variance(which(terms == term)), numeric(nrow(coefficients))),
+                 nrow(coefficients), dimnames = list(NULL, own))
+  list(total = variance(seq_along(ids)), terms = each)
+}
+
 # The variance matrix of a term's columns, and for the exact kernel the map
 # of its standardized directions to the coefficients
 # MODEL AND ESTIMAND: ask the maintainer before changing them.
@@ -568,9 +623,7 @@ bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list()
 #' @return The moment matrix with an inverse triangular map or smooth size where needed.
 #' @noRd
 .r2_basis <- function(term, X, weights, kernel) {
-  w <- if (is.null(weights)) rep(1, nrow(X)) else weights
-  w <- w / sum(w)
-  moment <- crossprod(sweep(X, 2L, drop(crossprod(w, X)), "-") * sqrt(w))
+  moment <- .r2_moment(X, weights)
   if (any(!is.finite(moment)) || any(diag(moment) <= 0) || any(apply(X, 2L, function(x) all(x == x[1L])))) {
     .r2_stop("The variance budget needs varying predictors for ", term, ".")
   }
@@ -835,18 +888,9 @@ bt_r2_gate_prior <- function(model, budget, weights = NULL, weight = NULL, gates
     fixed <- names(included)[included == 1]
     always <- if (length(total)) fixed else character()
     own <- split(leaves$id, leaves$term)[intersect(unique(design$terms), names(included)[included > 0 & included < 1])]
-    base <- setdiff(unique(design$terms), c(names(own), always, names(included)[included == 0]))
-    X <- design$matrix
-    weights <- .r2_weights(weights, nrow(X))
-    if (!is.null(weights)) {
-      # Weights round values far from zero differently in every row.
-      if ("intercept" %in% base) {
-        columns <- design$terms != "intercept"
-        X[, columns] <- sweep(X[, columns, drop = FALSE], 2L, X[which(weights > 0)[1L], columns])
-      }
-      X <- X * sqrt(weights / sum(weights))
-    }
-    dilute <- function(terms, always) bt_gate_dilution(X, design$terms, design$sources, terms, r2$dilution, always, base)
+    absent <- names(included)[included == 0]
+    open <- c(names(own), always)
+    dilute <- function(terms, always) .dilution_weight(design, weights, r2$dilution, terms, always, absent, open)
     if (length(own)) {
       by_term <- dilute(names(own), always)
       weight <- function(states) by_term(do.call(cbind, lapply(own, function(id) {
@@ -859,6 +903,25 @@ bt_r2_gate_prior <- function(model, budget, weights = NULL, weight = NULL, gates
   }
   bt_gate_prior(model$inclusion[c(terms, own_weight, total)], rate = rate, total = if (length(total)) total,
                 required = length(total) && length(terms) && !length(compulsory), weight = weight)
+}
+
+# The log weight of the configurations of 'terms' from the correlations of their
+# columns. The terms in 'always' are open in every configuration and count,
+# and those in 'absent' are not part of the regression. The others besides 'open'
+# are its base.
+.dilution_weight <- function(design, weights, power, terms, always = character(), absent = character(), open = c(terms, always)) {
+  base <- setdiff(unique(design$terms), c(open, absent))
+  X <- design$matrix
+  weights <- .r2_weights(weights, nrow(X))
+  if (!is.null(weights)) {
+    # Weights round values far from zero differently in every row.
+    if ("intercept" %in% base) {
+      columns <- design$terms != "intercept"
+      X[, columns] <- sweep(X[, columns, drop = FALSE], 2L, X[which(weights > 0)[1L], columns])
+    }
+    X <- X * sqrt(weights / sum(weights))
+  }
+  bt_gate_dilution(X, design$terms, design$sources, terms, power, if (is.null(always)) character() else always, base)
 }
 
 # The 'budget' argument of bt_gaussian_sampler(), or NULL when the joint

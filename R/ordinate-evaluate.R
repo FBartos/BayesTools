@@ -3,7 +3,7 @@
 bt_ordinate_plan <- function(x, log_kernel = NULL, gaussian = NULL, nuisance = NULL,
                              lower = -Inf, upper = Inf, inverse = NULL,
                              direct = FALSE, stratum = NULL,
-                             normalization_chart = "tangent") {
+                             normalization_chart = "tangent", proposal = TRUE) {
   if (!is.character(normalization_chart) || length(normalization_chart) != 1L ||
       !normalization_chart %in% c("tangent", "logistic")) {
     .ordinate_error("Unknown normalization chart.")
@@ -33,6 +33,10 @@ bt_ordinate_plan <- function(x, log_kernel = NULL, gaussian = NULL, nuisance = N
   if (!is.null(stratum) && (!is.null(dim(stratum)) || length(stratum) != n || anyNA(stratum))) {
     .ordinate_error("Invalid stratum vector.")
   }
+  if (!is.logical(proposal) || !is.null(dim(proposal)) || !length(proposal) %in% c(1L, n) || anyNA(proposal)) {
+    .ordinate_error("Invalid mask of the draws with a proposal.")
+  }
+  proposal <- rep_len(proposal, n)
   if (any(direct) && !is.function(inverse)) {
     .ordinate_error("Direct ordinate rows require an inverse returning log_density.")
   }
@@ -68,7 +72,8 @@ bt_ordinate_plan <- function(x, log_kernel = NULL, gaussian = NULL, nuisance = N
       inverse = inverse,
       direct = direct,
       stratum = stratum,
-      normalization_chart = normalization_chart
+      normalization_chart = normalization_chart,
+      proposal = proposal
     ),
     class = "bt_ordinate_plan"
   )
@@ -98,7 +103,9 @@ bt_ordinate_plan <- function(x, log_kernel = NULL, gaussian = NULL, nuisance = N
 #' 1. Use aligned posterior draws \eqn{(x_i,u_i)} on \eqn{A}. The row must
 #'    retain the same nuisance state, branch and kernel constant at every
 #'    replacement. `.ordinate_subset()` takes a reproducible prefix of
-#'    a permutation seeded by `ids` and restores row order. Estimate \eqn{m}
+#'    a permutation seeded by `ids` and restores row order. If a `stratum` has
+#'    fewer than 50 rows in it, add its next rows up to 50 or all of them, because
+#'    the other rows do not show that a rare stratum is missing. Estimate \eqn{m}
 #'    by the full fraction `mass` of active rows before this selection.
 #' 2. qCMDE averages conditional densities. With \eqn{z_i=h_{u_i}(t)}
 #'    and \eqn{J_i=|h'_{u_i}(t)|}, its contribution is
@@ -120,6 +127,9 @@ bt_ordinate_plan <- function(x, log_kernel = NULL, gaussian = NULL, nuisance = N
 #'    `.chen_weight()` fits on all non-direct draws, including the ones
 #'    evaluated. The fixed-proposal identity gives no finite-sample
 #'    unbiasedness guarantee for this fit. Its uncertainty is omitted.
+#'    Without a fitted proposal, because of `proposal` or in a small stratum, use
+#'    the conditional density itself, \eqn{w_u=q_u/Z_u}, which gives step 2
+#'    and the smallest variance.
 #' 4. The `direct` mask skips normalization and proposal fitting. At a
 #'    finite log Jacobian, a nonmissing `log_density` from `inverse` gives
 #'    \eqn{\log D_i} on the reported scale even for unmarked rows, and is
@@ -130,6 +140,10 @@ bt_ordinate_plan <- function(x, log_kernel = NULL, gaussian = NULL, nuisance = N
 #'    (`scaled`), average all selected rows:
 #'    \deqn{\log\widehat f(t)=\log\widehat m+b+\log\bar v.}
 #'    All zero terms give zero density and undefined relative precision.
+#'    If stratum \eqn{g} has \eqn{N_g} of the \eqn{n} active rows and \eqn{k_g} of the
+#'    \eqn{k} selected ones, multiply its \eqn{D_i} by \eqn{(N_g/k_g)(k/n)}
+#'    (`row_weight`). The average is then \eqn{\sum_g(N_g/n)\bar D_g}, the
+#'    stratified estimate of the average of all rows.
 #' 5. Pool scales within `stratum`. Initially integrate the whole support
 #'    unless gaps or peaks suggest cuts. Only this partitioned pass
 #'    retries finite pieces on log distance to an end. The error must be
@@ -151,10 +165,12 @@ bt_ordinate_plan <- function(x, log_kernel = NULL, gaussian = NULL, nuisance = N
 #'    or several powers at one end can defeat these checks.
 #' 7. qCMDE is the default when row masses can be resolved. IWMDE can
 #'    use reliable kernel ratios with a well matched proposal. It still
-#'    computes masses to check, over selected non-direct rows,
+#'    computes masses to check, over the selected rows with a fitted proposal
+#'    and with the weights of step 4,
 #'    \deqn{\left|\operatorname{mean}_i[w_{u_i}(x_i)\widehat Z_i/q_{u_i}(x_i)]-1\right|.}
 #'    This diagnostic never rescales the estimate. qCMDE checks the
-#'    largest row error. Both methods report the largest quadrature
+#'    largest row error, and so does IWMDE for its rows without a fitted
+#'    proposal, taking the larger of both checks. Both methods report the largest quadrature
 #'    discrepancy and raise both diagnostics to at least the largest
 #'    `quadrature_error` from `inverse`.
 #'    For a supported reduced regression, `bt_gaussian_ordinate()` can
@@ -168,6 +184,12 @@ bt_ordinate_plan <- function(x, log_kernel = NULL, gaussian = NULL, nuisance = N
 #'    for selected active rows. For \eqn{k} of \eqn{n} active draws,
 #'    sampling without replacement contributes the separate diagnostic
 #'    \deqn{\sqrt{(1-k/n)s_v^2/k}/\bar v.}
+#'    With strata it is the root of \eqn{\sum_gN_g^2(1-k_g/N_g)s_g^2/k_g}
+#'    relative to \eqn{\sum_gN_g\bar v_g}. The frequencies of the strata vary along the
+#'    whole chains. So apply `.ordinate_precision()` to a sequence of all
+#'    rows (`sequence`) with the mean of its stratum in each row, plus
+#'    \eqn{N_g/k_g} times the deviation in the selected rows. Its effective
+#'    size cannot exceed \eqn{k}.
 #'    The largest share is \eqn{\max v_i/\sum v_i}.
 #'
 #' @section What must not change:
@@ -196,7 +218,8 @@ bt_ordinate_plan <- function(x, log_kernel = NULL, gaussian = NULL, nuisance = N
 #' @param inverse Map to the original coordinate and log absolute derivative.
 #' @param normalization_chart Tangent or logistic integration chart.
 #' @param direct Mask of rows with supplied normalized log densities.
-#' @param stratum Labels for pooling scales and fitting proposals.
+#' @param stratum Labels for selecting rows, pooling scales and fitting proposals.
+#' @param proposal Mask of rows for which IWMDE fits a proposal.
 #' @return Densities, logs, selected identities, mass, precision and integration diagnostics.
 #' @name bt_ordinate
 #' @noRd
@@ -245,6 +268,15 @@ NULL
 #'   not missing also replaces the kernel in other rows.
 #' @param stratum Optional per-draw stratum identifier vector used to group
 #'   disjoint branch scales during numerical normalization and IWMDE proposal fitting.
+#'   At least 50 rows of each stratum are used, or all of its rows, also if
+#'   `samples` is smaller, and every stratum has its share of all rows as weight.
+#'   If the rows that are not `direct` have several strata, IWMDE uses the
+#'   normalized conditional density, as in qCMDE, for the rows of a stratum and
+#'   kind of support with fewer than 50 distinct values, because a proposal from
+#'   so few values is not reliable.
+#' @param proposal Logical scalar or per-draw mask. `FALSE` indicates rows for which
+#'   IWMDE uses the normalized conditional density, as in qCMDE, in place of a
+#'   fitted proposal, because no simple proposal follows it.
 #' @param inverse Optional function of row indices and evaluation values for
 #'   a conditional, one-to-one transformation. Return a list of the corresponding
 #'   original coordinates (`value`) and log absolute inverse derivative
@@ -260,6 +292,8 @@ NULL
 #' @param model A compiled model declaration.
 #' @param weights Named coefficients of a linear contrast.
 #' @param conditional Restrict the prior to the inclusion event.
+#' @param tails Set to `FALSE` if only the density is needed. The probabilities of
+#'   coordinates of a [bt_total_budget()] are then missing, which saves time.
 #' @param event Names of groups. A conditional prior then includes at least one of
 #'   them. By default use contributing groups after combining aliases.
 #'   An ungated constant alone does not open the event.
@@ -352,6 +386,7 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
                         ids = seq_along(x), method = "qCMDE", control = NULL,
                         population = NULL, inverse = NULL, normalization_chart = "tangent",
                         direct = FALSE, stratum = NULL) {
+  proposal <- TRUE
   if (inherits(x, "bt_ordinate_plan")) {
     if (!missing(log_kernel) || !missing(gaussian) || !missing(nuisance) ||
         !missing(lower) || !missing(upper) || !missing(inverse) ||
@@ -369,12 +404,13 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
     direct <- plan$direct
     stratum <- plan$stratum
     normalization_chart <- plan$normalization_chart
+    proposal <- plan$proposal
   }
   control <- bt_density_control(method, control)
   plan <- bt_ordinate_plan(
     x = x, log_kernel = log_kernel, gaussian = gaussian, nuisance = nuisance,
     lower = lower, upper = upper, inverse = inverse, direct = direct,
-    stratum = stratum, normalization_chart = normalization_chart
+    stratum = stratum, normalization_chart = normalization_chart, proposal = proposal
   )
   x <- plan$x
   log_kernel <- plan$log_kernel
@@ -382,6 +418,9 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
   nuisance <- plan$nuisance
   lower <- plan$lower
   upper <- plan$upper
+  proposal <- plan$proposal
+  # Rows without a proposal need the masses of qCMDE.
+  rule <- if (all(proposal)) method else "qCMDE"
   inverse <- plan$inverse
   direct_mask <- plan$direct
   stratum <- plan$stratum
@@ -412,8 +451,13 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
     out
   }
   all_direct <- all(direct_mask)
-  rows <- .ordinate_subset(ids, control$samples)
+  rows <- .ordinate_subset(ids, control$samples, stratum)
   size <- length(rows)
+  # Rows represent their stratum with its share of all rows.
+  group <- if (is.null(stratum)) rep(1L, n) else match(stratum, unique(stratum))
+  total_rows <- tabulate(group)
+  used_rows <- tabulate(group[rows], length(total_rows))
+  row_weight <- (total_rows / used_rows * size / n)[group[rows]]
   dr_sel <- direct_mask[rows]
   log_mass <- error <- numeric(size)
   closed <- (!dr_sel) & exact[rows]
@@ -432,6 +476,8 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
       r <- r_all[loc_idx]
       x_pool <- if (is.null(stratum)) x[!direct_mask] else x[!direct_mask & stratum == st_val]
       scale <- stats::sd(x_pool)
+      # A stratum of a single value has the scale of all draws.
+      if (!is.null(stratum) && !isTRUE(scale > 0)) scale <- stats::sd(x[!direct_mask])
       if (!is.finite(scale) || scale <= 0) .ordinate_error("Continuous target has no usable spread.")
       # Detect separated concentrations (recursive local-scale gaps) and sharp
       # embedded modes via a direct vectorized kernel scan across segment draws
@@ -670,7 +716,7 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
         .ordinate_integrate(
           lk_t, seq_len(m_sub), rep(0, m_sub), rep(4, m_sub),
           rep(0, m_sub), rep(Inf, m_sub), control, "tangent",
-          method = method, allow_zero = TRUE
+          method = rule, allow_zero = TRUE
         )
       }
       if (length(cluster_cuts)) {
@@ -705,7 +751,7 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
           res_cl <- .ordinate_integrate(
             kernel, r[ok_cl], rep(c_cl, length(ok_cl)), rep(s_cl, length(ok_cl)),
             lo_cl[ok_cl], hi_cl[ok_cl], control, normalization_chart,
-            method = method, allow_zero = TRUE
+            method = rule, allow_zero = TRUE
           )
           lm_cl <- res_cl$log_mass
           err_cl <- res_cl$error
@@ -763,7 +809,7 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
             res_w <- .ordinate_integrate(
               kernel, r[rb_idx], rep(c_cl, length(rb_idx)), rep(s_wide, length(rb_idx)),
               lo_cl[rb_idx], hi_cl[rb_idx], control, normalization_chart,
-              method = method, allow_zero = TRUE
+              method = rule, allow_zero = TRUE
             )
             points <- max(points, res_w$points)
             take <- is.finite(res_w$error) & res_w$error < err_cl[bad_cl] &
@@ -781,7 +827,7 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
             res_m <- .ordinate_integrate(
               kernel, r[rb_idx], rep(c_cl, length(rb_idx)), rep(max(1e-8 * scale, mad_cl), length(rb_idx)),
               lo_cl[rb_idx], hi_cl[rb_idx], control, normalization_chart,
-              method = method, allow_zero = TRUE
+              method = rule, allow_zero = TRUE
             )
             points <- max(points, res_m$points)
             take <- is.finite(res_m$error) & res_m$error < err_cl[bad_cl] &
@@ -801,7 +847,7 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
             res_tw <- .ordinate_integrate(
               kernel, r[rb_idx], rep(c_cl, length(rb_idx)), s_tail,
               lo_cl[rb_idx], hi_cl[rb_idx], control, normalization_chart,
-              method = method, allow_zero = TRUE
+              method = rule, allow_zero = TRUE
             )
             points <- max(points, res_tw$points)
             take <- is.finite(res_tw$error) & res_tw$error < err_cl[bad_cl] &
@@ -840,13 +886,13 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
           # Fall back to standard global pass for any row that saw zero mass across clusters.
           miss <- which(!is.finite(lm_r))
           fb <- .ordinate_integrate(kernel, r[miss], x[r[miss]], rep(scale, length(miss)),
-                                    lower[r[miss]], upper[r[miss]], control, normalization_chart, method = method)
+                                    lower[r[miss]], upper[r[miss]], control, normalization_chart, method = rule)
           lm_r[miss] <- fb$log_mass
           err_r[miss] <- fb$error
           points <- max(points, fb$points)
         }
       } else {
-        normalized <- .ordinate_integrate(kernel, r, x[r], rep(scale, length(r)), lower[r], upper[r], control, normalization_chart, method = method)
+        normalized <- .ordinate_integrate(kernel, r, x[r], rep(scale, length(r)), lower[r], upper[r], control, normalization_chart, method = rule)
         lm_r <- normalized$log_mass
         err_r <- normalized$error
         points <- max(points, normalized$points)
@@ -958,7 +1004,7 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
         retry_one <- function(idx, center_vec, scale_vec, ctrl) {
           res <- tryCatch(
             .ordinate_integrate(kernel, r[idx], center_vec, scale_vec,
-                                lower[r[idx]], upper[r[idx]], ctrl, normalization_chart, method = method),
+                                lower[r[idx]], upper[r[idx]], ctrl, normalization_chart, method = rule),
             error = function(e) NULL
           )
           if (is.null(res)) return(invisible(NULL))
@@ -1029,7 +1075,7 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
             b_b <- b_cut[match(idx_local, bad)]
             res_m <- tryCatch(
               .ordinate_integrate(kernel, r_b, x_b, sc_b, a_b, b_b, ctrl_use,
-                                  normalization_chart, method = method, allow_zero = TRUE),
+                                  normalization_chart, method = rule, allow_zero = TRUE),
               error = function(e) NULL
             )
             if (is.null(res_m)) return(invisible(NULL))
@@ -1057,7 +1103,7 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
               }
               res_l <- tryCatch(
                 .ordinate_integrate(kernel, r_b[has_l], c_l, s_l, lo_b[has_l], a_b[has_l], ctrl_use,
-                                    normalization_chart, method = method, allow_zero = TRUE),
+                                    normalization_chart, method = rule, allow_zero = TRUE),
                 error = function(e) NULL
               )
               if (is.null(res_l)) return(invisible(NULL))
@@ -1086,7 +1132,7 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
               }
               res_u <- tryCatch(
                 .ordinate_integrate(kernel, r_b[has_u], c_u, s_u, b_b[has_u], hi_b[has_u], ctrl_use,
-                                    normalization_chart, method = method, allow_zero = TRUE),
+                                    normalization_chart, method = rule, allow_zero = TRUE),
                 error = function(e) NULL
               )
               if (is.null(res_u)) return(invisible(NULL))
@@ -1239,6 +1285,7 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
     error[need_int] <- err_all
   }
   fallback <- 0L
+  proposals <- 0L
   if (all_direct || all(dr_sel)) {
     adjustment <- numeric(size)
     check <- 0
@@ -1247,12 +1294,16 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
     check <- max(error)
   } else {
     nd_all <- which(!direct_mask)
-    proposal <- .chen_weight(x[nd_all], nuisance[nd_all, , drop = FALSE],
-                             lower[nd_all], upper[nd_all],
-                             stratum = if (is.null(stratum)) NULL else stratum[nd_all])
-    fallback <- proposal$fallback
-    log_w_all <- rep(0, n)
-    log_w_all[nd_all] <- proposal$log_weight
+    fitted <- nd_all[proposal[nd_all]]
+    # A missing weight leaves the row to its normalized conditional density.
+    log_w_all <- rep(NA_real_, n)
+    if (length(fitted)) {
+      weight <- .chen_weight(x[fitted], nuisance[fitted, , drop = FALSE], lower[fitted], upper[fitted],
+                             stratum = if (is.null(stratum)) NULL else stratum[fitted],
+                             several = length(unique(stratum[nd_all])) > 1L)
+      fallback <- weight$fallback
+      log_w_all[fitted] <- weight$log_weight
+    }
     adjustment <- numeric(size)
     nd_sel <- which(!dr_sel)
     baseline <- kernel(rows[nd_sel], x[rows[nd_sel]])
@@ -1260,7 +1311,11 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
     adjustment[nd_sel] <- log_w_all[rows[nd_sel]] - baseline
     # The integral of each importance-weighted row equals w(x)/p(x|nuisance).
     # Exclude direct rows that bypass proposal weighting via map$log_density.
-    check <- abs(mean(exp(adjustment[nd_sel] + log_mass[nd_sel])) - 1)
+    exact_row <- is.na(adjustment)
+    adjustment[exact_row] <- -log_mass[exact_row]
+    own <- nd_sel[!exact_row[nd_sel]]
+    proposals <- length(own)
+    check <- max(error[exact_row], if (length(own)) abs(stats::weighted.mean(exp(adjustment[own] + log_mass[own]), row_weight[own]) - 1))
   }
   mass <- 1
   mass_mcse <- 0
@@ -1331,6 +1386,7 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
         }
       }
     }
+    terms <- terms + log(row_weight)
     finite <- is.finite(terms)
     if (!any(finite)) {
       return(c(ordinate = 0, log_ordinate = -Inf, relative = NA_real_, ess = NA_real_,
@@ -1340,7 +1396,21 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
     peak <- max(terms)
     scaled <- exp(terms - peak)
     log_value <- log(mass) + log(mean(scaled)) + peak
-    precision <- .ordinate_precision(scaled, chain[rows], unique(chain))
+    precision <- if (size == n || length(total_rows) == 1L) .ordinate_precision(scaled, chain[rows], unique(chain)) else {
+      # The frequencies of the strata vary along the whole chains, so that the
+      # error is that of a sequence with every row: the mean of its stratum, plus
+      # the deviations of the used rows, which stand for the others.
+      # The sums of deviations from one value keep equal values equal.
+      value <- scaled / row_weight
+      used <- group[rows]
+      first <- value[match(seq_along(total_rows), used)]
+      average <- first + rowsum(value - first[used], used, reorder = TRUE)[, 1L] / used_rows
+      sequence <- average[group]
+      sequence[rows] <- sequence[rows] + (total_rows / used_rows)[used] * (value - sequence[rows])
+      whole <- .ordinate_precision(sequence, chain, unique(chain))
+      whole["ess"] <- min(whole["ess"], size)
+      whole
+    }
     branch <- unname(precision["relative"])
     if (mass < 1 && size == n) {
       full <- numeric(length(population$active))
@@ -1353,7 +1423,11 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
     } else {
       var_scale <- exp(2 * peak)
     }
-    sampling <- if (size == n) 0 else sqrt((1 - size / n) * stats::var(scaled) / size) / mean(scaled)
+    sampling <- if (size == n) 0 else {
+      partial <- which(used_rows < total_rows)
+      variance <- vapply(partial, function(g) stats::var(scaled[group[rows] == g]), 0)
+      sqrt(sum((1 - used_rows / total_rows)[partial] * used_rows[partial] * variance)) / sum(scaled)
+    }
     c(ordinate = exp(log_value), log_ordinate = log_value,
       relative = unname(precision["relative"]), ess = unname(precision["ess"]),
       batch_var = unname(precision["batch_var"]) * var_scale,
@@ -1369,9 +1443,10 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
        batch_variance = unname(stats["batch_var", ]),
        between_variance = unname(stats["between_var", ]),
        max_weight_share = unname(stats["share", ]), finite_terms = unname(stats["finite", ]),
-       sampling_relative_mcse = unname(stats["sampling", ]), method = method, ids = ids[rows],
+       sampling_relative_mcse = unname(stats["sampling", ]),
+       sampling_design = if (length(total_rows) > 1L) "stratified" else "srswor", method = method, ids = ids[rows],
        normalization_relative_error = norm_err, quadrature_relative_change = quad_change,
        exact = all(closed) && !used_direct, normalization_chart = normalization_chart,
-       n_weight_fallbacks = fallback, normalization_points = points)
+       n_weight_fallbacks = fallback, n_proposals = proposals, normalization_points = points)
 }
 

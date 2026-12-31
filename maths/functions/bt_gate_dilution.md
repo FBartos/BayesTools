@@ -8,7 +8,7 @@ Supplies log weights of open models to [`bt_gate_prior()`](bt_gate_prior.md).
 | Function | `bt_gate_dilution()` in [R/gate-prior.R](../../R/gate-prior.R) |
 | Refers to | [`bt_gate_prior()`](bt_gate_prior.md) |
 | Referred to by | [`bt_r2_gate_prior()`](bt_r2_gate_prior.md) |
-| Name also occurs in | `bt_r2_gate_prior()`, `src/gate-dilution.cpp`, `src/jags-target.cpp` |
+| Name also occurs in | `.dilution_weight()`, `src/gate-dilution.cpp`, `src/jags-target.cpp` |
 
 ## Model and estimand of overlap between included predictor groups
 

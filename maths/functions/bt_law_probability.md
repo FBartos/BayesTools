@@ -8,7 +8,7 @@ Supplies the four contributions for a single coordinate in a contrast.
 | Function | `bt_law_probability()` in [R/linear-coordinates.R](../../R/linear-coordinates.R) |
 | Refers to | none |
 | Referred to by | [`bt_effect_probability()`](bt_effect_probability.md), [`bt_program_law()`](bt_program_law.md) |
-| Name also occurs in | `.atom_mixture()`, `.conv_law_tails()`, `.convolve_pair()`, `.log_smoothed_density()`, `.multiplier_average()`, `.odds_law()`, `.ordered_affine_beta_prob()`, `.ordered_dirichlet3_product_prob()`, `.ordered_inv_abs_moment()`, `.ordered_irwin_hall_product_prob()`, `.ordered_scaled_beta_prob()`, `.share_below()`, `.single_law_probability()`, `.variance_law()`, `bt_effect_probability()`, `bt_program_law()`, `bt_r2_average()`, `bt_r2_law()`, `bt_r2_probability()`, `bt_shape_ordinate()` |
+| Name also occurs in | `.atom_mixture()`, `.budget_law_evaluate()`, `.budget_partition()`, `.budget_probability()`, `.conv_law_tails()`, `.convolve_pair()`, `.log_smoothed_density()`, `.multiplier_average()`, `.odds_law()`, `.ordered_affine_beta_prob()`, `.ordered_dirichlet3_product_prob()`, `.ordered_inv_abs_moment()`, `.ordered_irwin_hall_product_prob()`, `.ordered_scaled_beta_prob()`, `.share_below()`, `.single_law_probability()`, `.variance_law()`, `bt_effect_probability()`, `bt_program_law()`, `bt_r2_average()`, `bt_r2_law()`, `bt_r2_probability()`, `bt_shape_ordinate()` |
 
 ## Model and estimand of an affine prior
 

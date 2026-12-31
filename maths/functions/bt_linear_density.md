@@ -6,8 +6,8 @@ Evaluates one contrast at several thresholds for plots and inference.
 | | |
 | --- | --- |
 | Function | `bt_linear_density()` in [R/ordered-probability.R](../../R/ordered-probability.R) |
-| Refers to | [`.linear_projection_plan()`](dot-linear_projection_plan.md), [`.linear_states()`](dot-linear_states.md), [`.ordered_linear_probability()`](dot-ordered_linear_probability.md), [`bt_linear_probability()`](bt_linear_probability.md) |
-| Referred to by | [`.linear_projection_plan()`](dot-linear_projection_plan.md), [`.ordered_linear_probability()`](dot-ordered_linear_probability.md) |
+| Refers to | [`.linear_projection_plan()`](dot-linear_projection_plan.md), [`.linear_states()`](dot-linear_states.md), [`.ordered_linear_probability()`](dot-ordered_linear_probability.md), [`.simulate_budget_contrast()`](dot-simulate_budget_contrast.md), [`bt_linear_probability()`](bt_linear_probability.md), [`bt_total_budget()`](bt_total_budget.md) |
+| Referred to by | [`.linear_projection_plan()`](dot-linear_projection_plan.md), [`.ordered_linear_probability()`](dot-ordered_linear_probability.md), [`.simulate_budget_contrast()`](dot-simulate_budget_contrast.md) |
 | Name also occurs in | `bt_effect_probability()` |
 
 ## Model and estimand of a linear prior ordinate
@@ -34,6 +34,8 @@ The integral of the first quantity is the continuous probability.
 2. Average component densities and probabilities with
    [`.ordered_linear_probability()`](dot-ordered_linear_probability.md) for a random allocation. Otherwise
    evaluate [`bt_linear_probability()`](bt_linear_probability.md) at each threshold.
+3. [`.simulate_budget_contrast()`](dot-simulate_budget_contrast.md) gives the law of a contrast with coordinates
+   of [`bt_total_budget()`](bt_total_budget.md).
 
 ## What must not change
 

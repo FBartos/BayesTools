@@ -1071,6 +1071,7 @@ NULL
 #' @param x Numeric evaluation values without missing entries.
 #' @param n Nonnegative integer number of draws.
 #' @param p Numeric probabilities between zero and one, inclusive.
+#' @param side `-1` or `1` for the negative or positive values only.
 #'
 #' @details
 #' The log density uses the retained mass as its normalizer. At a point prior
@@ -1100,7 +1101,10 @@ NULL
 #' returns the order below which the absolute moments of the law are finite, `Inf` if
 #' all are. The mean needs an index above one and the variance an index above two.
 #' The index is zero for an improper prior and the minimum component index
-#' for a mixture.
+#' for a mixture. `bt_light_tails()` returns whether the law is normal or bounded.
+#' `bt_zero_order()` returns the power with which the probability within a small
+#' distance from zero vanishes, up to logarithms, and `Inf` if it vanishes faster. A
+#' point at zero returns one, and a mixture the smallest value of its components.
 #' @seealso [prior()], [bt_law_probability()]
 #' @examples
 #' tau <- prior("normal", list(mean = 0, sd = 0.25), truncation = list(lower = 0))
@@ -1181,6 +1185,7 @@ NULL
 #' @rdname laws
 #' @order 2
 bt_log_density <- function(law, x) {
+  if (inherits(law, "budget_law")) return(log(drop(unname(.budget_law_evaluate(law, x, "density")))))
   if (inherits(law,"bt_mixture")) {
     if (any(vapply(law$laws,function(x) x$distribution=="point",logical(1)))) {
       .law_error("Resolve the component of a mixed discrete and continuous prior before requesting a density.")
@@ -1279,6 +1284,7 @@ NULL
 #' @rdname laws
 #' @order 4
 bt_cdf <- function(law, x) {
+  if (inherits(law, "budget_law")) return(drop(unname(.budget_law_evaluate(law, x, "below"))))
   if (inherits(law, "bt_mixture")) return(.mixture_cdf_eval(law, x))
   .require_proper(law, "used for a probability")
   ctx <- .law_context(law)
@@ -1361,7 +1367,86 @@ bt_cdf <- function(law, x) {
   list(log_lower = log_lo, log_upper = log_hi)
 }
 
-# The order below which the absolute moments of a law are finite
+# Whether a law is normal or bounded in all of its components
+# See bt_tail_index() for the model and derivation.
+#' @rdname laws
+#' @order 7
+bt_light_tails <- function(law) {
+  if (inherits(law, "bt_mixture")) return(all(vapply(law$laws, bt_light_tails, NA)))
+  if (inherits(law, "budget_law")) return(all(is.finite(c(law$lower, law$upper))) || bt_light_tails(law$budget$total))
+  if (inherits(law, "structured_law")) {
+    if (identical(law$distribution, "regularized")) return(law$family == "ridge" && is.numeric(law$scale))
+    parts <- Filter(function(part) inherits(part, "bt_law"), unclass(law))
+    return(identical(law$distribution, "ordered") && all(vapply(parts, bt_light_tails, NA)))
+  }
+  law$distribution %in% c("point", "normal") || (is.finite(law$lower) && is.finite(law$upper))
+}
+
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Order of prior mass near zero
+#'
+#' Classifies the behavior of a coefficient, an SD or a share near zero, before
+#' products and for tests at zero.
+#'
+#' @section Model and estimand of the prior order at zero:
+#' For a law without a point at zero, return
+#' \deqn{a=\lim_{\epsilon\downarrow0}\frac{\log P(|X|<\epsilon)}{\log\epsilon},}
+#' so that a density behaves as \eqn{|x|^{a-1}} up to logarithmic factors. Use
+#' infinity for support away from zero or decay faster than any power.
+#' A point at zero returns one, a flag. Callers treat its probability separately.
+#'
+#' @section Derivation:
+#' 1. A positive finite density at zero gives order one. The gamma shape and the first
+#'    beta or beta-prime shape give \eqn{a} after factoring out \eqn{x^{a-1}}.
+#' 2. The density of a moment prior of order \eqn{k} contains \eqn{(x-\mu)^{2k}},
+#'    hence order \eqn{2k+1} for location \eqn{\mu=0}. An inverse-moment prior
+#'    vanishes faster than any power at its location. With another location both
+#'    have a positive density at zero.
+#' 3. Lognormal, inverse gamma and inverse chi densities vanish faster than any power.
+#'    Other laws use the finite log density at zero.
+#' 4. The smallest component order dominates a mixture. An improper kernel returns
+#'    zero, for \eqn{dx/x}. A structured law returns infinity because it is not
+#'    assessed. `.budget_zero_order()` gives the order in a divided total.
+#'
+#' @section What must not change:
+#' Order one does not give the value of the density, and infinity for a
+#' structured law is not a statement about it.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-laws.R`
+#'
+#' @param law Scalar law or mixture.
+#' @return An exponent, infinity, or zero for an improper law.
+#' @name bt_zero_order
+#' @noRd
+NULL
+
+#' @rdname laws
+#' @order 8
+bt_zero_order <- function(law) {
+  if (inherits(law, "bt_mixture")) return(min(vapply(law$laws, bt_zero_order, 0)))
+  if (inherits(law, "budget_law")) return(.budget_zero_order(law))
+  if (inherits(law, "structured_law")) return(Inf)
+  if (.law_improper(law)) return(0)
+  if (law$lower > 0 || law$upper < 0) return(Inf)
+  if (law$distribution %in% c("moment", "invmoment")) {
+    if (law$parameters$location != 0) return(1)
+    return(if (law$distribution == "moment") 2 * law$parameters$order + 1 else Inf)
+  }
+  if (law$lower < 0) return(1)
+  switch(law$distribution,
+    gamma = law$parameters$shape,
+    beta = , betaprime = law$parameters$alpha,
+    exponential = , uniform = , normal = , t = , cauchy = 1,
+    lognormal = , invgamma = , invchi = Inf,
+    if (is.finite(bt_log_density(law, 0))) 1 else Inf
+  )
+}
+
 # MODEL AND ESTIMAND: ask the maintainer before changing them.
 # Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Existence of absolute prior moments
@@ -1369,7 +1454,8 @@ bt_cdf <- function(law, x) {
 #' Identifies the orders that can be used in moment calculations.
 #'
 #' @section Model and estimand of the moment threshold:
-#' For a proper scalar law return \eqn{\sup\{k>0:E|X|^k<\infty\}}.
+#' For a proper law return \eqn{\sup\{k>0:E|X|^k<\infty\}}. With a
+#' negative or positive `side`, use only the values on that side of zero.
 #'
 #' @section Derivation:
 #' 1. A surviving tail with density asymptotic to \eqn{C|x|^{-1-a}}
@@ -1381,6 +1467,15 @@ bt_cdf <- function(law, x) {
 #' 3. Two finite bounds remove both tails. Other proper families have all
 #'    positive moments. A positive mixture has finite absolute moment only
 #'    if every component does, giving the minimum index.
+#' 4. A side with a finite bound has all moments.
+#' 5. An unbounded coordinate of `bt_total_budget()` is the total times a bounded
+#'    multiple that is independent of it, and has the index of the total. A unit
+#'    variance adds the factor \eqn{c(\psi)^{-1/2}}, which can be unbounded. The index
+#'    stays if \eqn{E\,c(\psi)^{-k/2}<\infty} for \eqn{k} up to it. The share is
+#'    bounded and has all moments.
+#' 6. `bt_light_tails()` identifies structured laws with only normal or bounded
+#'    parts, which have all moments. The index of another structured law is zero,
+#'    a flag for an index that is not known.
 #'
 #' @section What must not change:
 #' At a finite threshold the moment diverges. Zero for an improper kernel
@@ -1393,6 +1488,7 @@ bt_cdf <- function(law, x) {
 #' `tests/testthat/test-laws.R`
 #'
 #' @param law Scalar law or mixture.
+#' @param side Negative or positive values only, or both.
 #' @return A threshold, infinity, or zero for an improper law.
 #' @name bt_tail_index
 #' @noRd
@@ -1400,8 +1496,11 @@ NULL
 
 #' @rdname laws
 #' @order 6
-bt_tail_index <- function(law) {
-  if (inherits(law, "bt_mixture")) return(min(vapply(law$laws, bt_tail_index, 0)))
+bt_tail_index <- function(law, side = 0) {
+  if (inherits(law, "bt_mixture")) return(min(vapply(law$laws, bt_tail_index, 0, side = side)))
+  if ((side < 0 && law$lower > -Inf) || (side > 0 && law$upper < Inf)) return(Inf)
+  if (inherits(law, "budget_law")) return(if (all(is.finite(c(law$lower, law$upper)))) Inf else bt_tail_index(law$budget$total))
+  if (inherits(law, "structured_law")) return(if (bt_light_tails(law)) Inf else 0)
   .law_context(law)
   if (.law_improper(law)) return(0)
   heavy <- law$distribution %in% c("t", "cauchy", "invchi", "invgamma", "betaprime", "invmoment")
@@ -1452,6 +1551,7 @@ NULL
 #' @rdname laws
 #' @order 5
 bt_quantile <- function(law, p) {
+  if (inherits(law, "budget_law")) return(.budget_law_quantile(law, p))
   if (inherits(law,"bt_mixture")) return(.mixture_quantile(law,p))
   ctx <- .law_context(law)
   .law_values(p)

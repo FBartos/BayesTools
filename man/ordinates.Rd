@@ -43,14 +43,22 @@ bt_ordinate_plan(
   inverse = NULL,
   direct = FALSE,
   stratum = NULL,
-  normalization_chart = "tangent"
+  normalization_chart = "tangent",
+  proposal = TRUE
 )
 
 bt_density_control(method = "qCMDE", control = NULL)
 
 bt_linear_probability(model, weights, at, conditional = TRUE, event = NULL)
 
-bt_linear_density(model, weights, at, conditional = TRUE, event = NULL)
+bt_linear_density(
+  model,
+  weights,
+  at,
+  conditional = TRUE,
+  event = NULL,
+  tails = TRUE
+)
 
 bt_effect_probability(
   model,
@@ -132,7 +140,17 @@ row-kernel normalization and IWMDE proposal weighting. A \code{log_density} that
 not missing also replaces the kernel in other rows.}
 
 \item{stratum}{Optional per-draw stratum identifier vector used to group
-disjoint branch scales during numerical normalization and IWMDE proposal fitting.}
+disjoint branch scales during numerical normalization and IWMDE proposal fitting.
+At least 50 rows of each stratum are used, or all of its rows, also if
+\code{samples} is smaller, and every stratum has its share of all rows as weight.
+If the rows that are not \code{direct} have several strata, IWMDE uses the
+normalized conditional density, as in qCMDE, for the rows of a stratum and
+kind of support with fewer than 50 distinct values, because a proposal from
+so few values is not reliable.}
+
+\item{proposal}{Logical scalar or per-draw mask. \code{FALSE} indicates rows for which
+IWMDE uses the normalized conditional density, as in qCMDE, in place of a
+fitted proposal, because no simple proposal follows it.}
 
 \item{model}{A compiled model declaration.}
 
@@ -143,6 +161,9 @@ disjoint branch scales during numerical normalization and IWMDE proposal fitting
 \item{event}{Names of groups. A conditional prior then includes at least one of
 them. By default use contributing groups after combining aliases.
 An ungated constant alone does not open the event.}
+
+\item{tails}{Set to \code{FALSE} if only the density is needed. The probabilities of
+coordinates of a \code{\link[=bt_total_budget]{bt_total_budget()}} are then missing, which saves time.}
 
 \item{nodes}{Integer of at least four. The multiplier integral starts
 with 18 probability panels, splits at zero when needed and refines

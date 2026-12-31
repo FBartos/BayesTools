@@ -109,7 +109,7 @@ bt_model <- function(syntax, data, priors, nodes = names(priors), groups = names
 .compile_model <- function(syntax, data, priors, nodes, groups, nulls, derived, design,
                            scale = NULL, auxiliary = list(), modifiers = list(), component_scales = NULL, aliases = NULL,
                            likelihood_body = NULL, auxiliary_charts = NULL, replay_data = NULL,
-                           reduced = NULL, gate_prior = NULL, improper = NULL) {
+                           reduced = NULL, gate_prior = NULL, improper = NULL, budget = NULL) {
   if (!is.character(syntax) || length(syntax) != 1L || is.na(syntax) ||
       !grepl("^\\s*model\\s*\\{", syntax) || !grepl("\\}\\s*$", syntax)) {
     .model_stop("Supply one complete JAGS model block.")
@@ -153,7 +153,9 @@ bt_model <- function(syntax, data, priors, nodes = names(priors), groups = names
   # 'replay_data' accompanies a likelihood whose sampling program differs
   # from the observations given all parameters.
   observed_data <- if (is.null(replay_data)) data else replay_data
-  structured <- .structured_plan(design, priors, nulls, nodes, groups, scale, component_scales)
+  free <- !ids %in% budget$ids
+  structured <- .structured_plan(design, priors[free], nulls[setdiff(names(nulls), budget$ids)], nodes[free], groups[free], scale, component_scales)
+  if (!is.null(budget)) structured <- .budget_plan(structured, budget, stats::setNames(nodes, ids))
   gates <- structured$gates
   mass <- setNames(rep(1, length(keys)), keys)
   mass[names(structured$inclusion)] <- structured$inclusion
@@ -247,6 +249,7 @@ bt_model <- function(syntax, data, priors, nodes = names(priors), groups = names
       }
     }
   }
+  if (!is.null(budget$gate_prior)) gate_prior <- c(.gate_priors(list(gate_prior = gate_prior)), list(budget$gate_prior))
   joints <- .gate_priors(list(gate_prior = gate_prior))
   if (!is.list(joints) || !is.null(gate_prior) && !length(joints)) .model_stop("Supply joint priors from bt_gate_prior().", "BayesTools_gate_prior_error")
   if (anyDuplicated(unlist(lapply(joints, function(own) { .gate_check(own); own$gates })))) {
@@ -270,7 +273,7 @@ bt_model <- function(syntax, data, priors, nodes = names(priors), groups = names
   }
   bindings <- c(setNames(nodes, ids), derived)
   monitor <- c(unname(bindings), unname(gates), unname(logit_nodes),
-               unlist(branch_logits, use.names = FALSE), unlist(mixtures, use.names = FALSE))
+               unlist(branch_logits, use.names = FALSE), unlist(mixtures, use.names = FALSE), structured$choice)
   if (anyDuplicated(monitor) || any(monitor %in% names(data))) .model_stop("Duplicate model binding.")
   body <- sub("^\\s*model\\s*\\{", "", syntax)
   program <- paste(c("model {", code, body), collapse = "\n")
@@ -313,13 +316,15 @@ bt_model <- function(syntax, data, priors, nodes = names(priors), groups = names
     }
     physical_replay <- list(program = paste(c("model {", input, equations, "}"), collapse = "\n"), data = observed_data)
   }
-  bt_record("bt_model", list(program = program, modules = if (grepl("dbtbetalogit|btelement|dbtflat|dbtreciprocal|dbtgammashape", program)) "BayesTools", data = data, priors = priors, replay = replay,
+  fields <- list(program = program, modules = if (grepl("dbtbetalogit|btelement|dbtflat|dbtreciprocal|dbtgammashape", program)) "BayesTools", data = data, priors = priors, replay = replay,
     physical_replay = physical_replay,
     logit_nodes = logit_nodes, branch_logits = branch_logits, mixtures = mixtures,
     nulls = nulls, groups = setNames(groups, ids), gates = gates, inclusion = mass,
     bindings = bindings, monitor = monitor, design = design,
     scale = scale, auxiliary = auxiliary, structured = structured, modifiers = modifiers,
-    component_scales = component_scales, aliases = aliases, reduced = reduced, sites = sites, gate_prior = gate_prior, improper = improper))
+    component_scales = component_scales, aliases = aliases, reduced = reduced, sites = sites, gate_prior = gate_prior, improper = improper)
+  if (!is.null(budget$unit_variance)) fields$priors[[budget$id]] <- bt_total_budget_part(structure(fields, class = "bt_model"))
+  bt_record("bt_model", fields)
 }
 
 # MODEL AND ESTIMAND: ask the maintainer before changing them.
@@ -452,13 +457,18 @@ bt_refit <- function(fit, sample, adapt = 0L, cores = 1L, discard_previous = FAL
     if (length(x) != n || !all(x %in% 0:1)) .model_stop("A sampled inclusion gate has invalid states.")
     events[, key] <- x == 1
   }
+  if (!is.null(model$structured$budget)) events <- .budget_events(model$structured$budget, events)
   atoms <- matrix(NA, n, length(model$bindings), dimnames = list(NULL, names(model$bindings)))
   for (id in names(model$priors)) {
     on <- events[, model$groups[[id]]]
     atoms[on, id] <- if (id %in% model$structured$ids) model$structured$atom[[id]] else
       model$priors[[id]]$distribution == "point"
-    if (any(!on)) atoms[!on, id] <- model$nulls[[id]]$distribution == "point"
+    if (any(!on) && !id %in% model$structured$budget$ids) atoms[!on, id] <- model$nulls[[id]]$distribution == "point"
   }
+  # The coordinates of a divided total are points without their terms and,
+  # also those without a gate, without the total.
+  budget <- model$structured$budget
+  for (id in budget$ids) atoms[!events[, budget$id] | !events[, model$groups[[id]]], id] <- TRUE
   choices <- list()
   for (id in names(model$mixtures)) {
     active <- events[, model$groups[[id]]]
@@ -473,6 +483,10 @@ bt_refit <- function(fit, sample, adapt = 0L, cores = 1L, discard_previous = FAL
       choices[[id]][[state]] <- branch
     }
   }
+  # The component of a mixture as the prior of a divided total is not a state of
+  # the model, because its joint density sums over them.
+  node <- model$structured$choice
+  component <- if (!is.null(node)) as.integer(unlist(lapply(execution$chains, function(x) x[, node]), use.names = FALSE))
   if (length(model$structured$monitor)) {
     atoms[, names(model$structured$monitor)] <- .structured_masks(model$structured, events)
   }
@@ -482,7 +496,7 @@ bt_refit <- function(fit, sample, adapt = 0L, cores = 1L, discard_previous = FAL
   population <- bt_draws(chains, events = events, atoms = atoms, generation = generation)
   bt_record("bt_fit", list(schema = 1L, model = model, execution = execution,
                            generation = generation, source = source,
-                           population = population, events = events, choices = choices))
+                           population = population, events = events, choices = choices, total_component = component))
 }
 
 # MODEL AND ESTIMAND: ask the maintainer before changing them.
@@ -537,6 +551,7 @@ NULL
 #' @param event Optional group IDs. Conditional results then require the inclusion of at least one of these groups instead of a contributing term. Use the terms that a statement names when a change of units adds others to its contrast.
 #' @param at A point. The result is then the connected part of the support that contains it. By default, a disconnected support is refused.
 #' @param effects Whether the weights are those of the effects of the coefficients, as in [bt_effect_probability()].
+#' @param connected Without `at`, whether to refuse a disconnected support. Otherwise the result is the outer range of its parts.
 #' @param relation One of `"="`, `"<"` and `">"`.
 #' @param threshold A finite null value.
 #'

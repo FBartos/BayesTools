@@ -8,6 +8,8 @@
 \alias{bt_cdf}
 \alias{bt_quantile}
 \alias{bt_tail_index}
+\alias{bt_light_tails}
+\alias{bt_zero_order}
 \title{Evaluate a scalar prior and write JAGS code}
 \usage{
 bt_law_jags(law, node)
@@ -20,7 +22,11 @@ bt_cdf(law, x)
 
 bt_quantile(law, p)
 
-bt_tail_index(law)
+bt_tail_index(law, side = 0)
+
+bt_light_tails(law)
+
+bt_zero_order(law)
 }
 \arguments{
 \item{law}{A scalar law from \code{\link[=prior]{prior()}}, \code{\link[=prior_factor]{prior_factor()}} or \code{\link[=prior_jeffreys]{prior_jeffreys()}}.
@@ -34,6 +40,8 @@ indices, for example \code{"beta[2]"}.}
 \item{n}{Nonnegative integer number of draws.}
 
 \item{p}{Numeric probabilities between zero and one, inclusive.}
+
+\item{side}{\code{-1} or \code{1} for the negative or positive values only.}
 }
 \value{
 \code{bt_law_jags()} returns a character string, including the node name.
@@ -42,7 +50,10 @@ value or, for \code{bt_rng()}, one per requested draw. \code{bt_tail_index()}
 returns the order below which the absolute moments of the law are finite, \code{Inf} if
 all are. The mean needs an index above one and the variance an index above two.
 The index is zero for an improper prior and the minimum component index
-for a mixture.
+for a mixture. \code{bt_light_tails()} returns whether the law is normal or bounded.
+\code{bt_zero_order()} returns the power with which the probability within a small
+distance from zero vanishes, up to logarithms, and \code{Inf} if it vanishes faster. A
+point at zero returns one, and a mixture the smallest value of its components.
 }
 \description{
 Use the same distribution, parameters and effective support for JAGS code,

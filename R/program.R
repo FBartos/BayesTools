@@ -8,7 +8,8 @@
 # zero and one adds a gate, reported under 'label', that sets it to zero.
 # define() names a derived quantity. partition() divides one by a Dirichlet
 # distribution, with one Beta ratio fewer than parts, or with one Gamma
-# amount per part. Sparse distributions always use amounts.
+# amount per part. Sparse distributions always use amounts. The names of derived
+# quantities start with 'prefix'.
 # MODEL AND ESTIMAND: ask the maintainer before changing them.
 # Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Prior coordinates and Dirichlet shares
@@ -56,6 +57,7 @@
 #' * `tests/testthat/test-maths-allocation.R`
 #'
 #' @param priors Named existing laws.
+#' @param prefix Start of the names of derived quantities.
 #' @return An environment of coordinates, gates, expressions and constructors.
 #' @name bt_program
 #' @noRd
@@ -69,6 +71,7 @@ NULL
 #'
 #' @param priors prior laws of coordinates that exist already, named by the
 #'   coordinate.
+#' @param prefix start of the names of derived quantities.
 #' @param program a program, or a list with its `expressions`.
 #' @param draws matrix of draws with one column per coordinate.
 #' @param design optional [bt_design()] whose coefficients the
@@ -110,7 +113,7 @@ NULL
 #' bt_program_code(p)
 #' bt_program_values(p, cbind(tau = 1:2, part1 = .25))[[variance]]
 #' @rdname bt_program
-bt_program <- function(priors = list()) {
+bt_program <- function(priors = list(), prefix = "value") {
   p <- new.env(parent = emptyenv())
   p$priors <- priors
   p$nulls <- p$expressions <- list()
@@ -127,7 +130,7 @@ bt_program <- function(priors = list()) {
     name
   }
   p$define <- function(expression) {
-    name <- paste0("value", length(p$expressions) + 1L)
+    name <- paste0(prefix, length(p$expressions) + 1L)
     p$expressions[[name]] <- str2lang(expression)
     name
   }

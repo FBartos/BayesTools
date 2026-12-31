@@ -7,8 +7,8 @@ Builds the gates and partitions used by [`bt_variance_allocation()`](bt_variance
 | --- | --- |
 | Function | `bt_program()` in [R/program.R](../../R/program.R) |
 | Refers to | [`bt_gate_prior()`](bt_gate_prior.md), [`bt_r2_budget()`](bt_r2_budget.md), [`bt_variance_allocation()`](bt_variance_allocation.md) |
-| Referred to by | [`bt::orbit_proposal()`](bt__orbit_proposal.md), [`bt_correlation_factor()`](bt_correlation_factor.md), [`bt_covariance()`](bt_covariance.md), [`bt_variance_allocation()`](bt_variance_allocation.md) |
-| Name also occurs in | `bt_correlation_factor()`, `bt_gaussian_sampler()`, `bt_r2_budget()`, `bt_variance_allocation()`, `src/orbit.h` |
+| Referred to by | [`bt::orbit_proposal()`](bt__orbit_proposal.md), [`bt_correlation_factor()`](bt_correlation_factor.md), [`bt_covariance()`](bt_covariance.md), [`bt_total_budget()`](bt_total_budget.md), [`bt_variance_allocation()`](bt_variance_allocation.md) |
+| Name also occurs in | `.budget_plan()`, `bt_correlation_factor()`, `bt_gaussian_sampler()`, `bt_r2_budget()`, `bt_variance_allocation()`, `src/orbit.h` |
 
 ## Model and estimand of a gated coordinate and a partition
 

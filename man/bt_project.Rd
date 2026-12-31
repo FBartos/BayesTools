@@ -17,7 +17,8 @@ bt_continuous_support(
   conditional = FALSE,
   event = NULL,
   at = NULL,
-  effects = FALSE
+  effects = FALSE,
+  connected = TRUE
 )
 
 bt_test(
@@ -43,6 +44,8 @@ bt_test(
 \item{at}{A point. The result is then the connected part of the support that contains it. By default, a disconnected support is refused.}
 
 \item{effects}{Whether the weights are those of the effects of the coefficients, as in \code{\link[=bt_effect_probability]{bt_effect_probability()}}.}
+
+\item{connected}{Without \code{at}, whether to refuse a disconnected support. Otherwise the result is the outer range of its parts.}
 
 \item{relation}{One of \code{"="}, \code{"<"} and \code{">"}.}
 
