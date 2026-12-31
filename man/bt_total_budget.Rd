@@ -86,7 +86,8 @@ the share \eqn{R^2} of its variance, and the rest is the residual variance.
 \details{
 With the total \eqn{T}, the share \eqn{R^2} and the Dirichlet parts
 \eqn{\phi_j}{phi_j}, term \eqn{j} explains the variance \eqn{T^2 R^2 \phi_j}{T^2 R^2 phi_j}
-over the rows of the design and the residual variance is \eqn{T^2 (1 - R^2)}{T^2 (1 - R^2)}. The
+over the rows of the design, with equal weights of all levels of a factor with meandif or
+orthonormal contrasts as in a balanced design, and the residual variance is \eqn{T^2 (1 - R^2)}{T^2 (1 - R^2)}. The
 coefficients of a term have a uniform direction given this variance. The part of
 an excluded term belongs to the residual with \code{gate_action = "remove"} and
 to the included terms with \code{"redistribute"}.

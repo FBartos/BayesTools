@@ -57,8 +57,8 @@ share, so that the levels are exchangeable.
 
 ## What must not change
 
-Use the empirical probability denominator. The exact map requires
-full rank. Preserve off-diagonal entries. The prior of the levels of a factor with these
+Use the empirical probability denominator. Every column needs a positive
+variance in this metric, and the exact map requires full rank. Preserve off-diagonal entries. The prior of the levels of a factor with these
 contrasts depends on their number and never on the number of rows of each level.
 
 ## Decisions

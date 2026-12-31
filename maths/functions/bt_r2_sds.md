@@ -34,7 +34,8 @@ This allocates the diagonal contributions. Correlations can add cross terms.
 ## What must not change
 
 Random columns use mean squares, including any intercept. Columns with
-a common SD also share one draw of its allocation.
+a common SD also share one draw of its allocation. Only their sum has to be positive:
+a contrast of a level without rows can be zero in the data.
 
 ## Decisions
 

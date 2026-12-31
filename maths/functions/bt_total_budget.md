@@ -18,7 +18,7 @@ probability one minus `total_inclusion`. Independently, the share
 $`R\in(0,1)`$ has the prior `total` of [`prior_R2()`](prior_R2.md), and
 $`\phi\sim\mathrm{Dirichlet}(\alpha)`$ divides it between the terms
 $`j=1,\ldots,k`$. Let $`M_j`$ be the variance matrix of the columns of term
-$`j`$ over the rows of the design, with equal weights of all levels of a factor with
+$`j`$ over the rows of the design, but with equal weights of all levels of a factor with
 meandif or orthonormal contrasts ([`.r2_basis()`](dot-r2_basis.md)), $`u_j`$ a uniform
 direction on the unit sphere of its $`d_j`$ columns, and $`g_j`$ its
 inclusion. Under removal
@@ -29,7 +29,9 @@ V_j=T^2R\,g_j\phi_j,\qquad \beta_j=\sqrt{V_j}\,M_j^{-1/2}u_j,\qquad \tau^2=T^2-\
 
 Under redistribution $`g_j\phi_j/\sum_lg_l\phi_l`$ replaces $`g_j\phi_j`$
 if a term is open. So $`\beta_j^\top M_j\beta_j=V_j`$ exactly, and
-$`\tau`$ is the residual SD. The sum of $`V_j`$ leaves out the covariances
+$`\tau`$ is the residual SD. With unequal numbers of rows per level, the variance
+of such a term over the rows, as in [bt_explained_variance()], differs from $`V_j`$.
+The sum of $`V_j`$ leaves out the covariances
 between the terms. With a unit variance $`c(\psi)`$ of other parameters
 $`\psi`$ the residual variance is $`c(\psi)\tau^2=T^2-\sum_jV_j`$.
 At $`T=0`$ all coefficients and $`\tau`$ are zero.

@@ -322,7 +322,7 @@ NULL
 #'   its part of the variance, or each coefficient has a normal or Laplace prior with
 #'   a variance set by its part and its predictor variance (R2D2).
 #'   Terms with meandif or orthonormal contrasts have the exact kernel in every
-#'   budget, and smooth terms a common SD.
+#'   budget, and smooth terms a common SD, also in interactions.
 #' @param dilution Nonnegative exponent for determinant dilution of the
 #'   model prior. The default of zero leaves inclusion probabilities unmodified. The
 #'   weight of a model penalizes the overlap between its predictors. The terms of one
@@ -368,10 +368,11 @@ NULL
 #' scale is the square root of half that variance.
 #'
 #' The budget adds the variances assigned to its parts. Cross-products
-#' between different terms do not enter this sum. With mutually orthogonal
-#' ordinary fixed terms, equally frequent factor levels and the exact kernel, the variance of their sum
-#' matches the allocation in every draw. Correlated terms and unequal frequencies can give a
-#' different variance. Random effects and smooths contribute through their
+#' between different terms do not enter this sum. With the exact kernel, the variance of
+#' ordinary fixed terms in the data matches the allocation in every draw if the terms are uncorrelated
+#' and the data of factors with meandif or orthonormal contrasts are balanced: their levels are
+#' equally frequent and independent of the other predictors of an interaction. Otherwise it can
+#' differ. Random effects and smooths contribute through their
 #' assigned SDs. The block `weights` here are distinct from the observation
 #' weights passed to [bt_r2_budget()].
 #'

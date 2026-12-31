@@ -142,7 +142,8 @@ NULL
 #' @param before the number of coefficients in the designs of the preceding
 #'   predictors. A budget with a `prefix` has to state it.
 #' @param smooths the terms whose coefficients are a normal sample with one SD, such as
-#'   `smooth(s(x))`. Their share is that of the SD, as for random effects.
+#'   `smooth(s(x))`. Their share is that of the SD, as for random effects, also in an
+#'   interaction with a factor.
 #' @param gates the gates of the formula of the budget, by default all gates of the model.
 #'   A `dilution` needs all of them in the budget.
 #' @param weight optional function of further log weights of the configurations, as in
@@ -217,7 +218,9 @@ NULL
 #'
 #' The coefficients of a term in `smooths` are normal with one SD under every kernel. The
 #' share of the term is the expected variance of its contribution given this SD: the squared SD
-#' times the sum of the variances of its columns, which is `budget$basis[[term]]$size`.
+#' times the sum of the variances of its columns, which is `budget$basis[[term]]$size`. In an
+#' interaction of a smooth with a factor that has meandif or orthonormal contrasts, all levels have
+#' the same prior, and the share is this expected variance with every level counted equally.
 #'
 #' A `share` fixed at zero or one leaves one part of a term without variance.
 #' This part is excluded from the model.
@@ -649,8 +652,8 @@ bt_explained_variance <- function(design, coefficients, weights = NULL) {
 #'    share, so that the levels are exchangeable.
 #'
 #' @section What must not change:
-#' Use the empirical probability denominator. The exact map requires
-#' full rank. Preserve off-diagonal entries. The prior of the levels of a factor with these
+#' Use the empirical probability denominator. Every column needs a positive
+#' variance in this metric, and the exact map requires full rank. Preserve off-diagonal entries. The prior of the levels of a factor with these
 #' contrasts depends on their number and never on the number of rows of each level.
 #'
 #' @section Decisions:
@@ -673,7 +676,13 @@ bt_explained_variance <- function(design, coefficients, weights = NULL) {
   if (any(!is.finite(moment)) || !(if (length(factors)) any(varies) else all(varies))) {
     .r2_stop("The variance budget needs varying predictors for ", term, ".")
   }
-  if (length(factors)) moment[] <- .r2_balanced_moment(design, j, factors, weights)
+  if (length(factors)) {
+    moment[] <- .r2_balanced_moment(design, j, factors, weights)
+    # A level of another factor without rows, or a predictor without values other than zero in it
+    if (!all(diag(moment) > 0)) {
+      .r2_stop("The variance budget needs varying predictors for ", term, " at every level of its other factors. Drop the levels without such rows.")
+    }
+  }
   # The expected variance of a normal sample of coefficients is the squared SD
   # times this 'size'.
   if (kernel == "smooth") return(list(moment = moment, size = sum(diag(moment))))
@@ -735,14 +744,17 @@ bt_explained_variance <- function(design, coefficients, weights = NULL) {
 #'    Substitution cancels both triangular factors. `norm` adds one
 #'    inside the root for the zero vector via `.r2_zero()`, leaving
 #'    the zero numerator and avoiding division by zero.
-#'    A term with meandif or orthonormal contrasts has this law for every kernel.
+#'    A term with meandif or orthonormal contrasts has this law for every kernel,
+#'    unless it is a smooth.
 #' 2. For ordinary kernel cells set \eqn{v_j} to the adjusted budget variance
 #'    times cell `fractions`. Use \eqn{\beta_j=\sigma z_j\sqrt{v_j/M_{jj}}},
 #'    with independent standard normals or unit-variance Laplace draws
 #'    of density \eqn{e^{-\sqrt{2}|z|}/\sqrt{2}}. Cross terms average to zero
 #'    and \eqn{\sum v_j=v}.
 #' 3. A smooth uses independent normals times
-#'    \eqn{\sigma\sqrt{v/\mathrm{tr}(M)}}. `bt_r2_sampler()` records the
+#'    \eqn{\sigma\sqrt{v/\mathrm{tr}(M)}}, also in an interaction with a factor. With
+#'    exchangeable contrasts the curves of all levels then have the same law, because
+#'    \eqn{CC^\top} has equal diagonal and equal off-diagonal entries. `bt_r2_sampler()` records the
 #'    corresponding coefficient maps, gates, active halves and random
 #'    loading rows per partition cell for joint updates. It returns
 #'    `NULL` unless the total and each explicit split are ungated,
@@ -831,7 +843,8 @@ bt_r2_coefficients <- function(program, budget, term, scale = 1) {
 #'
 #' @section What must not change:
 #' Random columns use mean squares, including any intercept. Columns with
-#' a common SD also share one draw of its allocation.
+#' a common SD also share one draw of its allocation. Only their sum has to be positive:
+#' a contrast of a level without rows can be zero in the data.
 #'
 #' @section Decisions:
 #' None recorded
@@ -854,8 +867,9 @@ NULL
 bt_r2_sds <- function(program, budget, term, block, moments, owner = rep("sd", length(moments)), scale = 1, stem = NULL) {
   leaf <- which(budget$leaves$term == term & budget$leaves$block %in% block)
   if (length(leaf) != 1L) .r2_stop("The budget has no random effects of ", term, " in ", block, ".")
-  if (!is.numeric(moments) || !length(moments) || !all(is.finite(moments) & moments > 0) || length(owner) != length(moments) || anyNA(owner)) {
-    .r2_stop("Supply the positive mean square and the SD of every column.")
+  if (!is.numeric(moments) || !length(moments) || !all(is.finite(moments) & moments >= 0) || length(owner) != length(moments) || anyNA(owner) ||
+      any(rowsum(moments, owner) <= 0)) {
+    .r2_stop("Supply the mean square and the SD of every column, with a positive sum for each SD.")
   }
   owner <- match(owner, unique(owner))
   size <- max(owner)

@@ -95,6 +95,12 @@ test_that("the variance of a factor with exchangeable contrasts counts all level
       expect_equal(.r2_basis(design, term, weights, "exact")$moment, balanced(design, term, weights), ignore_attr = TRUE)
     }
   }
+  # The curves of a smooth for each level have one SD and its share on average.
+  design <- bt_design(~ s(x, k = 5) + g:smooth(s(x, k = 5)), d)
+  term <- setdiff(design$terms[grepl("g", design$terms)], "intercept")
+  basis <- .r2_basis(design, term, w, "smooth")
+  expect_equal(basis$moment, balanced(design, term, w), ignore_attr = TRUE)
+  expect_equal(basis$size, sum(diag(basis$moment)))
   # Other factors count their rows, also in the levels of the data.
   design <- bt_design(~ g, d, contrast = "treatment")
   expect_equal(.r2_basis(design, "g", NULL, "exact")$moment, stats::cov.wt(design$matrix[, 2:3], method = "ML")$cov, ignore_attr = TRUE)
@@ -103,6 +109,12 @@ test_that("the variance of a factor with exchangeable contrasts counts all level
   expect_equal(.r2_basis(design, "g", NULL, "exact")$moment, diag(3) / 3, ignore_attr = TRUE)
   d$g[] <- "a"
   expect_error(.r2_basis(bt_design(~ g, d), "g", NULL, "exact"), "varying predictors", class = "BayesTools_r2_error")
+  # A level of another factor without rows has no variance.
+  d <- expand.grid(g = factor(c("a", "b", "c")), t = factor(c("p", "q"), levels = c("p", "q", "never")), rep = 1:3)
+  design <- bt_design(~ g:t, d, contrast = c(g = "meandif", t = "treatment"))
+  for (kernel in c("exact", "normal", "smooth")) {
+    expect_error(.r2_basis(design, "g:t", NULL, kernel), "every level of its other factors", class = "BayesTools_r2_error")
+  }
 })
 
 test_that("a factor with exchangeable contrasts has one exact share with every kernel", {
@@ -490,6 +502,10 @@ test_that("the SDs of a block share the variance of its leaf", {
   }
   expect_error(compile("normal", 2, c("a", "b", "c")), "has 2 SDs", class = "BayesTools_r2_error")
   expect_error(compile("normal", 3, c("a", NA, "c")), "mean square", class = "BayesTools_r2_error")
+  # A contrast can be zero in the data, but not all contrasts of an SD.
+  moments <- c(0, .3, .5)
+  expect_equal(compile("exact", 2, c("a", "a", "b"))$sds$scale, 1 / sqrt(c(.3, .3, .5)))
+  expect_error(compile("exact", 3, c("a", "b", "c")), "mean square", class = "BayesTools_r2_error")
 })
 
 test_that("a lower bound of R-squared can leave a gap in the values of a coefficient", {

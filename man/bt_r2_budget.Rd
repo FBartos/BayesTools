@@ -103,7 +103,8 @@ belongs to, for all predictors of \code{\link[=bt_rows]{bt_rows()}} but the firs
 predictors. A budget with a \code{prefix} has to state it.}
 
 \item{smooths}{the terms whose coefficients are a normal sample with one SD, such as
-\code{smooth(s(x))}. Their share is that of the SD, as for random effects.}
+\code{smooth(s(x))}. Their share is that of the SD, as for random effects, also in an
+interaction with a factor.}
 
 \item{budget}{the result of \code{bt_r2_budget()}.}
 
@@ -241,7 +242,9 @@ keep their own gates. Its concentration is named \code{"s(x)"}.
 
 The coefficients of a term in \code{smooths} are normal with one SD under every kernel. The
 share of the term is the expected variance of its contribution given this SD: the squared SD
-times the sum of the variances of its columns, which is \code{budget$basis[[term]]$size}.
+times the sum of the variances of its columns, which is \code{budget$basis[[term]]$size}. In an
+interaction of a smooth with a factor that has meandif or orthonormal contrasts, all levels have
+the same prior, and the share is this expected variance with every level counted equally.
 
 A \code{share} fixed at zero or one leaves one part of a term without variance.
 This part is excluded from the model.

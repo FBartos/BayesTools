@@ -35,14 +35,16 @@
 #' \eqn{R\in(0,1)} has the prior `total` of `prior_R2()`, and
 #' \eqn{\phi\sim\mathrm{Dirichlet}(\alpha)} divides it between the terms
 #' \eqn{j=1,\ldots,k}. Let \eqn{M_j} be the variance matrix of the columns of term
-#' \eqn{j} over the rows of the design, with equal weights of all levels of a factor with
+#' \eqn{j} over the rows of the design, but with equal weights of all levels of a factor with
 #' meandif or orthonormal contrasts (`.r2_basis()`), \eqn{u_j} a uniform
 #' direction on the unit sphere of its \eqn{d_j} columns, and \eqn{g_j} its
 #' inclusion. Under removal
 #' \deqn{V_j=T^2R\,g_j\phi_j,\qquad \beta_j=\sqrt{V_j}\,M_j^{-1/2}u_j,\qquad \tau^2=T^2-\sum_jV_j.}
 #' Under redistribution \eqn{g_j\phi_j/\sum_lg_l\phi_l} replaces \eqn{g_j\phi_j}
 #' if a term is open. So \eqn{\beta_j^\top M_j\beta_j=V_j} exactly, and
-#' \eqn{\tau} is the residual SD. The sum of \eqn{V_j} leaves out the covariances
+#' \eqn{\tau} is the residual SD. With unequal numbers of rows per level, the variance
+#' of such a term over the rows, as in `bt_explained_variance()`, differs from \eqn{V_j}.
+#' The sum of \eqn{V_j} leaves out the covariances
 #' between the terms. With a unit variance \eqn{c(\psi)} of other parameters
 #' \eqn{\psi} the residual variance is \eqn{c(\psi)\tau^2=T^2-\sum_jV_j}.
 #' At \eqn{T=0} all coefficients and \eqn{\tau} are zero.
