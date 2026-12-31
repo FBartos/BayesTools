@@ -1,4 +1,4 @@
-# BayesTools 1.0.0.9017
+# BayesTools 1.0.0.9018
 
 - Refit analyses with the matching BayesTools and RoBMA releases.
 - Run parallel chains in threads instead of new R processes.
@@ -11,6 +11,7 @@
 - Declare the improper Jeffreys priors of a location, a scale and the shape of a gamma variable using `prior_jeffreys()`.
 - Match the groups of new data to the fitted groups using `bt_match_groups()`.
 - Return the factor levels of a design at new data using `bt_design_levels()`.
+- `random_new_levels()` and the argument `new_levels` of `prior_random()` and `random_block()` are removed.
 - Evaluate exact prior densities and probabilities for random-share ordered-level contrasts.
 - Fit Gaussian mixed models with integrated group effects using `bt_gaussian()`.
 - Fit random effects of related groups and of several memberships by the `members` of a random term in `bt_gaussian()`, `bt_latent_gaussian()` and `bt_rows()`.

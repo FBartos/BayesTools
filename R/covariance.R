@@ -30,11 +30,6 @@ random_monitor <- function(latent = TRUE, coefficients = FALSE, correlation = TR
   .random_record("bt_monitor", latent = latent, coefficients = coefficients,
                  correlation = correlation, lkj_primitives = lkj_primitives)
 }
-#' @rdname prior_random
-#' @order 8
-random_new_levels <- function(method = c("error", "zero", "sample")) {
-  .random_record("bt_new_levels", method = match.arg(method))
-}
 #' Declare an external random-effect standard deviation
 #'
 #' Use an existing model quantity as the standard deviation of a random
@@ -69,15 +64,14 @@ random_covariance <- function(structure = NULL, sd = NULL, cor = NULL, eta = NUL
 #' @rdname prior_random
 #' @order 2
 random_block <- function(sd = NULL, covariance = NULL, cor = NULL, monitor = NULL,
-                         new_levels = NULL, terms = NULL, contrasts = NULL,
-                         sd_source = NULL, parameterization = NULL) {
+                         terms = NULL, contrasts = NULL, sd_source = NULL, parameterization = NULL) {
   if (!is.null(sd_source) && (!is.null(sd) || !is.null(covariance$sd))) .model_stop("Duplicate SD source.")
   if (!is.null(covariance) && !inherits(covariance,"bt_random_covariance")) .model_stop("Expected random_covariance().")
   if (!is.null(cor) && !is.null(covariance$cor)) .model_stop("Duplicate correlation prior.")
   .proper_sd(sd)
   .proper_sd(terms)
   .random_record("bt_random_block", sd=sd, covariance=covariance, cor=cor, monitor=monitor,
-                 new_levels=new_levels, terms=terms, contrasts=contrasts, sd_source=sd_source,
+                 terms=terms, contrasts=contrasts, sd_source=sd_source,
                  parameterization=parameterization)
 }
 #' @rdname prior_random
@@ -122,7 +116,6 @@ random_variance_allocation <- function(name, terms = NULL, sd = NULL, weights = 
 #'   correlation matrix and a scalar prior for a single correlation.
 #'   Supply the block's correlation prior only once.
 #' @param monitor Monitoring requests from `random_monitor()`.
-#' @param new_levels Prediction policy from `random_new_levels()`.
 #' @param parameterization Requested representation of the latent effects.
 #'   `NULL` leaves the choice to the enclosing declaration or model.
 #' @param allocation A variance allocation or list of allocations. Supply
@@ -170,9 +163,6 @@ random_variance_allocation <- function(name, terms = NULL, sd = NULL, weights = 
 #'   group coefficients.
 #' @param correlation,lkj_primitives Request correlation matrices or
 #'   primitive LKJ coordinates.
-#' @param method How to handle new grouping levels. Request an error
-#'   (`"error"`), a zero contribution (`"zero"`) or a draw from the fitted
-#'   random-effect distribution (`"sample"`).
 #'
 #' @details
 #' These constructors store requests for the fitting package. For example,
@@ -201,7 +191,7 @@ random_variance_allocation <- function(name, terms = NULL, sd = NULL, weights = 
 #'
 #' @returns A list describing the requested priors (`bt_random`), block
 #' (`bt_random_block`), covariance (`bt_random_covariance`), LKJ law
-#' (`bt_lkj`), monitoring (`bt_monitor`), prediction (`bt_new_levels`),
+#' (`bt_lkj`), monitoring (`bt_monitor`),
 #' variance split (`bt_allocation`) or parent reference (`bt_allocation_ref`).
 #' @seealso [prior()], [random_sd_source()], [bt_variance_allocation()]
 #' @examples
@@ -278,7 +268,7 @@ random_variance_allocation <- function(name, terms = NULL, sd = NULL, weights = 
 #' @rdname prior_random
 #' @order 1
 prior_random <- function(..., sd = NULL, covariance = NULL, cor = NULL, monitor = random_monitor(),
-                          new_levels = random_new_levels(), allocation = NULL, parameterization = NULL) {
+                          allocation = NULL, parameterization = NULL) {
   blocks <- list(...)
   split <- vapply(blocks, inherits, logical(1), "bt_allocation")
   if (any(split)) {
@@ -291,7 +281,7 @@ prior_random <- function(..., sd = NULL, covariance = NULL, cor = NULL, monitor 
   }
   .proper_sd(sd)
   .random_record("bt_random", blocks=blocks, sd=sd, covariance=covariance, cor=cor, monitor=monitor,
-                 new_levels=new_levels, allocation=allocation, parameterization=parameterization)
+                 allocation=allocation, parameterization=parameterization)
 }
 
 # Each matrix in the sum has a fixed row layout. Its coefficient is a
