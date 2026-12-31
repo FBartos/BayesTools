@@ -1,0 +1,49 @@
+test_that("new data keep fitted groups and separate new ones", {
+  fitted <- data.frame(study = c("A", "A", "B"), estimate = c(1, 2, 1))
+  keys <- bt_group_key(fitted, c("study", "estimate"))
+  match <- function(data, ...) bt_match_groups(data, c("study", "estimate"), keys, ...)
+  expect_identical(match(fitted[c(3, 1), ]), c(3L, 1L))
+  # every row with a missing label has its own group, also without the column
+  expect_identical(match(data.frame(study = c("A", NA, NA), estimate = c(NA, 1, 1))), 4:6)
+  expect_identical(match(data.frame(study = c("A", "A"))), 4:5)
+  # labels in new_groups are shared by rows
+  new <- data.frame(study = c("C", "A", "C", "C", NA), estimate = c(1, 2, 1, 2, 1))
+  expect_identical(match(new, new_groups = "C"), c(4L, 2L, 4L, 5L, 6L))
+  expect_error(match(new), "no group study = \"C\", estimate = \"1\"", class = "BayesTools_unknown_group")
+  expect_error(match(data.frame(study = "B", estimate = 2)), class = "BayesTools_unknown_group")
+  expect_error(match(fitted, new_groups = "B"), "in 'new_groups' and in the fitted data", class = "BayesTools_invalid_group")
+  expect_error(match(fitted, new_groups = NA), class = "BayesTools_invalid_group")
+})
+
+test_that("group labels are compared as text without collisions", {
+  one <- function(x, fitted) bt_match_groups(data.frame(g = x), "g", bt_group_key(data.frame(g = fitted), "g"))
+  expect_identical(one(100000L, 1e5), 1L)
+  expect_identical(one("100000", 1e5), 1L)
+  expect_identical(one(factor("b", c("a", "b")), c("a", "b")), 2L)
+  expect_identical(one(as.difftime(2, units = "hours"), as.difftime(120, units = "mins")), 1L)
+  pairs <- data.frame(a = c("a", "a:b"), b = c("b:c", "c"))
+  expect_length(unique(bt_group_key(pairs, c("a", "b"))), 2L)
+  expect_error(bt_group_key(pairs, "d"), class = "BayesTools_invalid_group")
+})
+
+test_that("group labels do not depend on the display options and tables can be empty", {
+  labels <- c(1e-5, 1.5, 1e5, 1e15, NA)
+  text <- c("1e-05", "1.5", "100000", "1000000000000000", NA)
+  expect_identical(bt_group_text(labels), text)
+  withr::with_options(list(scipen = 999, digits = 3), expect_identical(bt_group_text(labels), text))
+  suppressWarnings(withr::with_options(list(OutDec = ","), expect_identical(bt_group_text(labels), text)))
+  expect_identical(bt_group_text(factor(c("b", NA))), c("b", NA))
+  # long IDs, which read.csv() returns as doubles
+  id <- 1234567890123450 + 1:3
+  expect_identical(bt_group_text(id), c("1234567890123451", "1234567890123452", "1234567890123453"))
+  expect_identical(bt_match_groups(data.frame(id = rev(id)), "id", bt_group_key(data.frame(id), "id")), 3:1)
+  # dates are the text of their factor
+  expect_identical(bt_group_text(as.Date(c("2024-01-14", NA))), c("2024-01-14", NA))
+  # setdiff() of numeric labels can be empty
+  expect_identical(bt_group_text(numeric()), character())
+  expect_identical(bt_match_groups(data.frame(id = 2:1), "id", bt_group_key(data.frame(id = c(1, 2)), "id"), new_groups = numeric()), 2:1)
+  empty <- data.frame(study = character())
+  expect_identical(bt_group_key(empty, "study"), character())
+  expect_identical(bt_match_groups(empty, "study", "1:A"), integer())
+  expect_identical(bt_match_groups(empty, c("study", "arm"), "1:A|1:B"), integer())
+})
