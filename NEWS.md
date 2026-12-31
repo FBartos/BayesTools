@@ -1,4 +1,4 @@
-# BayesTools 1.0.0.9014
+# BayesTools 1.0.0.9016
 
 - Refit analyses with the matching BayesTools and RoBMA releases.
 - Run parallel chains in threads instead of new R processes.
@@ -9,6 +9,7 @@
 - Estimate marginal likelihoods with built-in normal and Warp-III bridges, including product-space bridges for gated and mixture models, and a direct JAGS likelihood for eligible models.
 - Export `contr.orthonormal()`, `contr.meandif()`, `contr.independent()`, `contr.cumulative()`, and `contr.monotonic()` contrast helpers.
 - Declare the improper Jeffreys priors of a location, a scale and the shape of a gamma variable using `prior_jeffreys()`.
+- Match the groups of new data to the fitted groups using `bt_match_groups()`.
 - Evaluate exact prior densities and probabilities for random-share ordered-level contrasts.
 - Fit Gaussian mixed models with integrated group effects using `bt_gaussian()`.
 - Fit random effects of related groups and of several memberships by the `members` of a random term in `bt_gaussian()`, `bt_latent_gaussian()` and `bt_rows()`.
