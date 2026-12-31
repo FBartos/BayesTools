@@ -30,7 +30,7 @@ bt_total_budget_share(budget)
 
 bt_total_budget_fraction(law, shares)
 
-bt_total_budget_part(model, part = NULL, ids = character())
+bt_total_budget_part(model, multiple = NULL, ids = character())
 }
 \arguments{
 \item{design}{a \code{\link{bt_design}()}. All terms besides the intercept
@@ -71,9 +71,9 @@ coordinates. It returns the log posterior without the prior of the budget.}
 \item{shares}{list of independent priors between zero and one, or of draws of
 positive factors of the variance.}
 \item{model}{a compiled model of the budget, see \code{\link{bt_regression}()}.}
-\item{part}{function of a matrix of prior draws that returns a list with the \code{draws},
+\item{multiple}{function of a matrix of prior draws that returns a list with the \code{draws},
 which it may change, and the \code{log_factor}, the logarithm of a factor of the residual SD.}
-\item{ids}{names of the coordinates that \code{part} uses.}
+\item{ids}{names of the coordinates that \code{multiple} uses.}
 }
 \description{
 The usual residual SD, such as the heterogeneity of a meta-regression, has a
@@ -113,8 +113,9 @@ constant for effects below 1e-8 of the residual SD, because it can be zero or
 infinite at coefficients of zero.
 \code{bt_total_budget_line()} returns a matrix with the \code{center} and
 \code{scale} of the density along a line, missing if the total has no minimum
-above zero, and the \code{lower} and \code{upper} limits of the step, between
-which the residual SD, the total and the share stay in their ranges.
+above zero, the \code{lower} and \code{upper} limits of the step, between
+which the residual SD, the total and the share stay in their ranges, and the
+\code{speed}, the change of the total per step for long steps.
 \code{bt_total_budget_plan()} returns a \code{\link{bt_ordinate_plan}()} with the
 \code{limits} and the \code{display} of the quantity.
 \code{bt_total_budget_polar()} returns such a plan of the total, which scales all

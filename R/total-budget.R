@@ -188,16 +188,20 @@ bt_total_budget <- function(design, r2, total, inclusion = 1, total_inclusion = 
 }
 
 # The prior of the residual SD of a compiled model, or of this SD times a factor,
-# averages over the prior of the unit variance and the factor. 'part' is a function
+# averages over the prior of the unit variance and the factor. 'multiple' is a function
 # of prior draws of the coordinates 'ids' that may replace them, so that the
 # factor and the unit variance use the same values.
-bt_total_budget_part <- function(model, part = NULL, ids = character()) {
+bt_total_budget_part <- function(model, multiple = NULL, ids = character()) {
   budget <- if (inherits(model, "bt_model")) model$structured$budget
   if (!inherits(budget, "bt_total_budget")) .total_stop("Supply a model with a bt_total_budget().")
   used <- union(budget$unit_variance$ids, ids)
   log_scale <- bt_with_seed(1L, {
     draws <- if (length(used)) bt_prior_draws(model, 40000L, used)$values else matrix(0, 40000L, 0L)
-    factor <- if (is.null(part)) list(draws = draws, log_factor = 0) else part(draws)
+    factor <- if (is.null(multiple)) list(draws = draws, log_factor = 0) else multiple(draws)
+    if (!is.list(factor) || !identical(dim(factor$draws), dim(draws)) || !is.numeric(factor$log_factor) ||
+        !length(factor$log_factor) %in% c(1L, nrow(draws)) || anyNA(factor$log_factor) || any(factor$log_factor == Inf)) {
+      .total_stop("Return the draws and the finite logarithm of a factor for each of them.")
+    }
     factor$log_factor - .log_unit(budget, factor$draws)
   })
   # A heavy tail can exceed the largest number.
@@ -223,7 +227,7 @@ bt_total_budget_share <- function(budget) {
 bt_total_budget_fraction <- function(law, shares) {
   if (!inherits(law, "budget_law") || law$lower < 0) .total_stop("Supply the prior of a standard deviation in a bt_total_budget().")
   valid <- vapply(shares, function(share) {
-    if (is.numeric(share)) return(length(share) > 1L && all(is.finite(share)) && all(share >= 0))
+    if (is.numeric(share)) return(length(share) > 1L && all(is.finite(share)) && all(share > 0))
     inherits(share, "bt_law") && !inherits(share, c("structured_law", "bt_mixture")) && share$lower >= 0 && share$upper <= 1
   }, NA)
   if (!all(valid)) .total_stop("Supply laws between zero and one or draws for the shares.")
@@ -297,7 +301,7 @@ bt_total_budget_fraction <- function(law, shares) {
   parts <- lapply(first, function(i) .budget_share_density(budget, terms[states[i, ]]))
   function(r) {
     out <- 0
-    for (j in seq_along(parts)) out <- out + probability[j] * exp(parts[[j]](pmax(log(r), -700), log1p(-r)))
+    for (j in seq_along(parts)) out <- out + probability[j] * exp(parts[[j]](log(r), log1p(-r)))
     out
   }
 }
@@ -814,7 +818,8 @@ bt_total_budget_line <- function(budget, draws, direction, open = names(budget$t
   scale <- sqrt(least / total[, 3L])
   usable <- is.finite(center) & is.finite(scale) & least > 1e-24 * total[, 1L]
   cbind(center = ifelse(usable, center, NA_real_), scale = ifelse(usable, scale, NA_real_),
-        lower = apply(sides[, 1L, , drop = FALSE], 1L, max), upper = apply(sides[, 2L, , drop = FALSE], 1L, min))
+        lower = apply(sides[, 1L, , drop = FALSE], 1L, max), upper = apply(sides[, 2L, , drop = FALSE], 1L, min),
+        speed = sqrt(total[, 3L]))
 }
 
 # The bt_ordinate_plan() of a quantity 'x' of every draw that moves coordinates of
@@ -847,10 +852,7 @@ bt_total_budget_plan <- function(budget, x, draws, direction, open, log_kernel, 
   log_slope <- function(i, u) ifelse(smooth[i], log(scale[i]) + abs(u) + log1p(exp(-2 * abs(u))) - log(2), 0)
   # Values this far from the draw and the prior have no density. The search for
   # the tails would reach them on the stretched scale.
-  far <- 1e5 * pmax(scale, abs(x), vapply(.mixture_laws(budget$total), bt_quantile, 0, .5))
-  # Neither has a value with a negligible prior density, where the likelihood
-  # may not have a number.
-  now <- bt_total_budget_density(budget, draws, open)
+  far <- 1e5 * pmax(scale, abs(x), max(vapply(.mixture_laws(budget$total), bt_quantile, 0, .5)) / line[, "speed"])
   all <- seq_len(n)
   plan <- bt_ordinate_plan(
     x = to(all, x), gaussian = gaussian, nuisance = nuisance, lower = to(all, lower), upper = to(all, upper),
@@ -865,10 +867,7 @@ bt_total_budget_plan <- function(budget, x, draws, direction, open, log_kernel, 
       value <- value[use]
       states <- if (is.matrix(open)) open[i, , drop = FALSE] else open
       prior <- bt_total_budget_density(budget, draws[i, , drop = FALSE] + (value - x[i]) * direction[i, , drop = FALSE], states)
-      likely <- prior > now[i] - 1e4
-      prior[!likely] <- -Inf
-      if (any(likely)) prior[likely] <- prior[likely] + log_kernel(i[likely], value[likely]) + log_slope(i[likely], u[use][likely])
-      out[use] <- prior
+      out[use] <- prior + log_kernel(i, value) + log_slope(i, u[use])
       out
     },
     inverse = function(i, at) {
@@ -931,6 +930,8 @@ bt_total_budget_polar <- function(budget, part = c("total", "R2"), draws, open, 
   }
   plan <- bt_ordinate_plan(
     x = angle(now$R2), lower = angle(lower), upper = angle(budget$share$upper), nuisance = nuisance,
+    # The share has another prior in each of these states.
+    stratum = if (length(first) > 1L) state,
     log_kernel = function(i, u) log_kernel(i, u) + log(pmax(sin(2 * u), .Machine$double.xmin)),
     inverse = function(i, at) {
       inside <- at >= lower[i] & at <= budget$share$upper
@@ -963,10 +964,12 @@ bt_total_budget_polar <- function(budget, part = c("total", "R2"), draws, open, 
 
 # The log density of the share of the variance that belongs to the open terms,
 # as a function of the logarithms of the share and of the rest.
-# When the residual receives the shares of the closed ones, it is the share r of
-# all terms times a beta variable x, by double exponential quadrature over the
-# latter. Both factors and their complements have logarithms without rounding,
-# and the nodes reach far enough for the powers at both ends of the range.
+# When the residual receives the shares of the closed ones, it is the share of
+# all terms times a beta variable x, by quadrature over the latter. Both factors
+# and their complements have logarithms without rounding. For a small product
+# the integrand has its mass at one end of the range of log(x), at the other, or
+# between them, so that the nodes have almost equal steps in the logit up to 40,
+# which resolve the narrower factor, and reach far enough for the powers at both ends.
 .budget_share_density <- function(budget, open) {
   closed <- setdiff(names(budget$terms), open)
   share <- budget$share
@@ -980,25 +983,45 @@ bt_total_budget_polar <- function(budget, part = c("total", "R2"), draws, open, 
   a <- sum(budget$alpha[open])
   b <- sum(budget$alpha[closed])
   slowest <- min(1, b, if (share$distribution == "beta") unlist(share$parameters))
-  ends <- asinh(max(105, 40 / slowest) / pi)
-  step <- .04
+  spread <- diff(stats::qlogis(bt_quantile(share, c(.25, .75)))) / 1.35
+  step <- min(.3, .4 / sqrt(1 / spread^2 + (a + b) / 4)) / 40
+  ends <- asinh(max(105, 40 + 40 / slowest) / 40)
   t <- seq(-ends, ends + step, by = step)
-  node <- pi * sinh(t)
+  node <- 40 * sinh(t)
   log_p <- stats::plogis(node, log.p = TRUE)
   log_q <- stats::plogis(-node, log.p = TRUE)
-  log_weight <- log(pi * step * cosh(t)) + log_p + log_q
+  log_weight <- log(40 * step * cosh(t)) + log_p + log_q
   # Logarithms of c + width * exp(end), by row and node
   add <- function(c, width, end) {
     x <- outer(log(width), end, "+")
     y <- matrix(log(c), length(c), length(end))
     pmax(x, y) + log1p(exp(-abs(x - y)))
   }
-  # The density is a power of a small share, with the smaller order of the factors.
-  order <- if (share$lower > 0) a else min(a, bt_zero_order(share))
-  tail <- function(density) function(log_r, log_rest) {
-    kept <- pmax(log_r, -40)
-    ifelse(log_r == -Inf, -Inf, density(kept, ifelse(log_r < kept, 0, log_rest)) + (order - 1) * (log_r - kept))
+  # The density of a small share is a sum of two powers, one for each factor. Two
+  # values, at the logarithms -40 and -30, determine their coefficients.
+  orders <- c(a, if (share$lower > 0) Inf else bt_zero_order(share))
+  order <- min(orders)
+  gap <- min(10, abs(diff(orders)))
+  relative <- function(log_r) if (gap > 0) expm1(gap * (log_r + 40)) / gap else log_r + 40
+  tail <- function(density) {
+    known <- density(c(-40, -30), c(0, 0))
+    change <- 1 - exp(known[2L] - known[1L] - (order - 1) * 10)
+    function(log_r, log_rest) {
+      out <- numeric(length(log_r))
+      small <- log_r < -40
+      if (any(small)) {
+        x <- log_r[small]
+        out[small] <- known[1L] + (if (order == 1) 0 else (order - 1) * (x + 40)) + log1p(-change * relative(x) / relative(-30))
+      }
+      # The other end has the sum of the orders of the complements.
+      one <- log_rest == -Inf
+      if (any(one)) out[one] <- if (share$upper < 1) -Inf else c(Inf, density(-1e-13, log(1e-13)), -Inf)[2 + sign(b + last - 1)]
+      rest <- !small & !one
+      if (any(rest)) out[rest] <- density(log_r[rest], log_rest[rest])
+      out
+    }
   }
+  last <- if (share$distribution == "beta") share$parameters$beta else 1
   exact <- function(r) {
     out <- rep(-Inf, length(r))
     use <- which(r > 0 & r < share$upper)
@@ -1017,10 +1040,11 @@ bt_total_budget_polar <- function(budget, part = c("total", "R2"), draws, open, 
     out
   }
   if (share$lower > 0 || share$upper < 1) {
-    return(tail(function(log_r, log_rest) unlist(lapply(split(exp(log_r), ceiling(seq_along(log_r) / 5000)), exact), use.names = FALSE)))
+    return(tail(function(log_r, log_rest) unlist(lapply(split(exp(log_r), ceiling(seq_along(log_r) * length(node) / 1e6)), exact), use.names = FALSE)))
   }
   grid <- seq(-40, 30, by = .1)
-  smooth <- stats::splinefun(grid, exact(stats::plogis(grid)), method = "natural")
+  value <- unlist(lapply(split(stats::plogis(grid), ceiling(seq_along(grid) * length(node) / 1e6)), exact), use.names = FALSE)
+  smooth <- stats::splinefun(grid, value, method = "natural")
   tail(function(log_r, log_rest) smooth(log_r - log_rest))
 }
 
@@ -1029,5 +1053,7 @@ bt_total_budget_polar <- function(budget, part = c("total", "R2"), draws, open, 
   if (law$distribution != "beta") return(matrix(bt_log_density(law, pmin(law$upper, pmax(law$lower, as.vector(exp(log_r))))), nrow(log_r)))
   power <- unlist(law$parameters[c("alpha", "beta")]) - 1
   middle <- bt_quantile(law, .5)
-  bt_log_density(law, middle) + power[[1L]] * (log_r - log(middle)) + power[[2L]] * (log_rest - log1p(-middle))
+  # A power of zero is constant up to the end of the range.
+  part <- function(power, x) if (power == 0) 0 * is.finite(x) else power * x
+  bt_log_density(law, middle) + part(power[[1L]], log_r - log(middle)) + part(power[[2L]], log_rest - log1p(-middle))
 }

@@ -196,7 +196,9 @@ test_that("the density of an explained share is a product of beta variables at a
   for (concentration in c(.5, 1, 2)) {
     own <- density(prior("beta", list(1, 1), list(.2, .7)), concentration, c(0, .1, .5, .7, .9, 1))
     expect_true(all(is.finite(own[2:3])))
-    expect_identical(own[c(1, 4:6)], rep(-Inf, 4))
+    expect_identical(own[4:6], rep(-Inf, 3))
+    # At zero it is the mean of the inverse share for a uniform part.
+    expect_equal(own[1], c(Inf, log(log(3.5) / .5), -Inf)[match(concentration, c(.5, 1, 2))])
   }
 })
 
@@ -780,6 +782,16 @@ test_that("the density of a realized share keeps its power near zero", {
   expect_equal(at(0), c(3, 3), tolerance = 1e-3)
   expect_equal(at(1e-6), c(3, 3), tolerance = 1e-3)
   expect_equal(at(.4), rep(3 * .36, 2), tolerance = 1e-3)
+
+  # Either term alone has the share times a uniform variable, and both have the share.
+  at <- c(0, 1e-300, 1e-18, .01, .3, .9, 1)
+  for (shape in list(c(50, 50), c(20, 10), c(1.05, 2), c(3, 1))) {
+    law <- bt_total_budget_share(bt_total_budget(design, prior_R2(prior("beta", as.list(shape)), inclusion = .5), prior("normal", list(0, .5), list(0, Inf))))
+    exact <- 2 / 3 * (sum(shape) - 1) / (shape[1] - 1) * stats::pbeta(at, shape[1] - 1, shape[2], lower.tail = FALSE) + stats::dbeta(at, shape[1], shape[2]) / 3
+    expect_lt(max(abs(exp(bt_log_density(law, at)) - exact)), 1e-5)
+  }
+  law <- bt_total_budget_share(bt_total_budget(design, prior_R2(inclusion = .5), prior("normal", list(0, .5), list(0, Inf))))
+  expect_equal(exp(bt_log_density(law, 1)), 1 / 3)
 })
 
 test_that("a part of the residual uses the same draws as its unit variance", {
@@ -809,5 +821,6 @@ test_that("a part of the residual uses the same draws as its unit variance", {
   wide <- bt_total_budget_part(model, function(draws) list(draws = draws, log_factor = 3 * stats::qcauchy(draws[, "g"])), "g")
   p <- c(.01, .025, .5, .975, .99)
   expect_equal(bt_cdf(wide, bt_quantile(wide, p)), p, tolerance = 1e-5)
-  expect_error(bt_total_budget_fraction(budget$priors$tau, list(c(1, Inf))), class = "BayesTools_total_budget_error")
+  for (share in list(c(1, Inf), c(0, 1))) expect_error(bt_total_budget_fraction(budget$priors$tau, list(share)), class = "BayesTools_total_budget_error")
+  for (result in list(1, list(draws = 1, log_factor = 0))) expect_error(bt_total_budget_part(model, function(draws) result, "g"), class = "BayesTools_total_budget_error")
 })
