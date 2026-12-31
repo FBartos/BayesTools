@@ -19,7 +19,8 @@
 #' * With `NA` in a grouping variable, or without its column, the row has a new
 #'   group of its own.
 #' * Rows with the same label from `new_groups` share one new group. In nested
-#'   groups, one new label makes the combination new.
+#'   groups, one new label makes the combination new. A label in `new_groups` is
+#'   new in every grouping variable, so do not use a label of a fitted group.
 #' * Any other label is an error, because it can be a typing mistake.
 #'
 #' Labels are compared as text. Numbers have up to 15 digits, so `100` and
@@ -39,6 +40,7 @@ bt_group_key <- function(data, columns) {
   if (!all(columns %in% names(data))) {
     .model_stop(sprintf("Unknown grouping variable '%s'.", setdiff(columns, names(data))[1L]), "BayesTools_invalid_group")
   }
+  if (!nrow(data)) return(character())
   parts <- lapply(columns, function(name) bt_group_text(data[[name]]))
   key <- do.call(paste, c(lapply(parts, function(x) paste0(nchar(x), ":", x)), list(sep = "|")))
   key[Reduce(`|`, lapply(parts, is.na))] <- NA_character_
@@ -52,7 +54,9 @@ bt_group_text <- function(x) {
   if (!is.atomic(x) || !is.null(dim(x))) .model_stop("Supply a vector of group labels.", "BayesTools_invalid_group")
   if (inherits(x, "difftime")) x <- as.numeric(x, units = "secs")
   if (inherits(x, "POSIXct")) x <- as.numeric(x)
-  text <- as.character(x)
+  # The options scipen and OutDec change as.character().
+  text <- if (is.double(x)) sprintf("%.15g", x) else as.character(x)
+  text[is.na(x)] <- NA_character_
   power <- grep("^-?[0-9]+([.][0-9]+)?e[+-][0-9]+$", text)
   number <- as.numeric(text[power])
   text[power] <- sprintf(c("%.15g", "%.0f")[1L + (number == trunc(number))], number)
@@ -67,6 +71,7 @@ bt_match_groups <- function(data, columns, fitted, new_groups = NULL) {
   }
   new_groups <- if (is.null(new_groups)) character() else bt_group_text(new_groups)
   if (anyNA(new_groups)) .model_stop("'new_groups' lists labels. Use NA in the data for a new group per row.", "BayesTools_invalid_group")
+  if (!nrow(data)) return(integer())
   data[setdiff(columns, names(data))] <- NA
   key <- bt_group_key(data, columns)
   labels <- vapply(columns, function(name) bt_group_text(data[[name]]), character(nrow(data)))

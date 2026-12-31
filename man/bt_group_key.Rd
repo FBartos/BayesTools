@@ -42,7 +42,8 @@ Each row of \code{data} follows one rule:
 \item With \code{NA} in a grouping variable, or without its column, the row has a new
 group of its own.
 \item Rows with the same label from \code{new_groups} share one new group. In nested
-groups, one new label makes the combination new.
+groups, one new label makes the combination new. A label in \code{new_groups} is
+new in every grouping variable, so do not use a label of a fitted group.
 \item Any other label is an error, because it can be a typing mistake.
 }
 

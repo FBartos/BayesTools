@@ -25,3 +25,16 @@ test_that("group labels are compared as text without collisions", {
   expect_length(unique(bt_group_key(pairs, c("a", "b"))), 2L)
   expect_error(bt_group_key(pairs, "d"), class = "BayesTools_invalid_group")
 })
+
+test_that("group labels do not depend on the display options and tables can be empty", {
+  labels <- c(1e-5, 1.5, 1e5, 1e15, NA)
+  text <- c("1e-05", "1.5", "100000", "1000000000000000", NA)
+  expect_identical(bt_group_text(labels), text)
+  withr::with_options(list(scipen = 999, digits = 3), expect_identical(bt_group_text(labels), text))
+  suppressWarnings(withr::with_options(list(OutDec = ","), expect_identical(bt_group_text(labels), text)))
+  expect_identical(bt_group_text(factor(c("b", NA))), c("b", NA))
+  empty <- data.frame(study = character())
+  expect_identical(bt_group_key(empty, "study"), character())
+  expect_identical(bt_match_groups(empty, "study", "1:A"), integer())
+  expect_identical(bt_match_groups(empty, c("study", "arm"), "1:A|1:B"), integer())
+})
