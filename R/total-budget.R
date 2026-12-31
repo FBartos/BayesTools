@@ -769,6 +769,9 @@ bt_total_budget_plan <- function(budget, x, draws, direction, open, log_kernel, 
     ifelse(smooth[i], asinh(z), z)
   }
   log_slope <- function(i, u) ifelse(smooth[i], log(scale[i]) + abs(u) + log1p(exp(-2 * abs(u))) - log(2), 0)
+  # Values this far from the draw and the prior have no density. The search for
+  # the tails would reach them on the stretched scale.
+  far <- 1e5 * pmax(scale, abs(x), vapply(.mixture_laws(budget$total), bt_quantile, 0, .5))
   all <- seq_len(n)
   plan <- bt_ordinate_plan(
     x = to(all, x), gaussian = gaussian, nuisance = nuisance, lower = to(all, lower), upper = to(all, upper),
@@ -777,8 +780,7 @@ bt_total_budget_plan <- function(budget, x, draws, direction, open, log_kernel, 
     log_kernel = function(i, u) {
       value <- pmin(pmax(ifelse(smooth[i], center[i] + scale[i] * sinh(u), u), lower[i]), upper[i])
       out <- rep(-Inf, length(i))
-      # steps so large that their squares are not finite have no density
-      use <- !smooth[i] | abs(value) < 1e100
+      use <- !smooth[i] | abs(value) <= far[i]
       if (!any(use)) return(out)
       i <- i[use]
       value <- value[use]
