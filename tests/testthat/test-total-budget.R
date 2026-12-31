@@ -447,3 +447,22 @@ test_that("constants that cancel leave a point at zero", {
                          list(intercept = prior("point", list(.1)), u = prior("point", list(.3))))
   expect_equal(bt_linear_probability(model, c(mu_x = 1, mu_intercept = 3, u = -1), 0, FALSE)$atom, .6, tolerance = .02)
 })
+
+test_that("a contrast of the effect and 13 optional terms has a support and an event", {
+  set.seed(1)
+  data <- as.data.frame(matrix(stats::rnorm(520), 40, 13))
+  design <- bt_design(stats::reformulate(names(data)), data)
+  terms <- stats::setNames(rep(.5, 13), names(data))
+  null <- prior("point", list(0), prior_weights = .5)
+  budget <- bt_total_budget(design, prior_R2(), prior("normal", list(0, .5), list(0, Inf)), terms, .5)
+  model <- bt_regression(design, "y ~ dnorm(eta[1],1)", list(y = 0), list(intercept = prior("normal", list(0, 1), prior_weights = .5)),
+                         list(intercept = null), budget = budget)
+  weights <- stats::setNames(rep(1, 14), design$ids)
+  expect_equal(bt_continuous_support(model, weights, TRUE, at = .1), c(-Inf, Inf))
+  expect_equal(bt_continuous_support(model, weights, connected = FALSE), c(-Inf, Inf))
+  # The intercept is excluded with an open total and any term
+  some <- .5 * (1 - .5^13)
+  atom <- bt_linear_probability(model, weights[1L], 0, TRUE, event = c("intercept", names(data)))$atom
+  expect_equal(atom, .5 * some / (.5 + .5 * some))
+  expect_error(bt_linear_law(model, weights), class = "BayesTools_linear_target_unavailable")
+})

@@ -41,7 +41,8 @@
     active <- union(active, intersect(c(names(budget$terms), budget$id), names(model$gates)))
   }
   gated <- intersect(active, names(model$gates))
-  if (length(gated) > 14L) .model_stop("This request requires more than 16384 component laws.")
+  # The total closes its terms and thus adds one state.
+  if (length(setdiff(gated, budget$id)) > 14L) .model_stop("This request requires more than 16384 component laws.")
   components <- seq_len(2^length(gated))
   open <- matrix(TRUE, length(components), length(active), dimnames = list(NULL, active))
   for (i in seq_along(gated)) open[, gated[i]] <- bitwAnd(components - 1L, bitwShiftL(1L, i - 1L)) != 0L
@@ -52,6 +53,13 @@
   if (!any(keep)) .model_stop("The contrast has no eligible prior population.")
   open <- open[keep, , drop = FALSE]
   probability <- probability[keep] / sum(probability[keep])
+  if (!is.null(budget) && budget$id %in% gated) {
+    # All states with a closed total are alike.
+    key <- drop(open %*% 2^(seq_len(ncol(open)) - 1))
+    first <- !duplicated(key)
+    probability <- as.vector(rowsum(probability, match(key, key[first])))
+    open <- open[first, , drop = FALSE]
+  }
   list(weights = weights, groups = groups, open = open, probability = probability)
 }
 
@@ -154,6 +162,9 @@ bt_linear_law <- function(model, weights, conditional = TRUE, event = NULL) {
   groups <- parts$groups
   open <- parts$open
   probability <- parts$probability
+  if (any(names(weights) %in% model$structured$budget$ids)) {
+    .model_stop("This linear law requires point or untruncated Normal coefficients.", "BayesTools_linear_target_unavailable")
+  }
   pieces <- lapply(seq_len(nrow(open)),function(row) {
     laws <- lapply(names(weights),function(id) {
       if (open[row,groups[[id]]]) model$priors[[id]] else model$nulls[[id]]
