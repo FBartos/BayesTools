@@ -14,9 +14,8 @@
 
 # The prior inclusion probability of a gate. Each gate draws its own
 # probability from a law, so that only the mean of the law matters.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Marginal inclusion probability
 #'
 #' Integrates the probability declaration of `bt_gate()` for one gate.
@@ -46,7 +45,6 @@
 #'
 #' @param probability Fixed probability or prior on the unit interval.
 #' @return The marginal probability.
-#' @name bt_gate_mean
 #' @noRd
 NULL
 
@@ -71,9 +69,8 @@ bt_gate_mean <- function(probability) {
   stats::integrate(function(p) bt_quantile(probability, p), 0, 1, rel.tol = 1e-8)$value
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Prior for an optional term
 #'
 #' Pairs an active law with the inclusion declaration used by `prior_spike_and_slab()`.
@@ -103,7 +100,6 @@ bt_gate_mean <- function(probability) {
 #' @param law Active prior.
 #' @param probability Inclusion number or law.
 #' @return A gate declaration.
-#' @name bt_gate
 #' @noRd
 NULL
 
@@ -121,9 +117,8 @@ bt_gate <- function(law, probability = .5) {
 # The prior of 'multiplier' times a quantity that is centred at the location of
 # its prior. Truncation bounds and points stay, except the limits of a uniform
 # law.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Change the scale of a prior
 #'
 #' Rescales coefficient and SD declarations, including the active law of a gate.
@@ -145,6 +140,9 @@ bt_gate <- function(law, probability = .5) {
 #' 3. Apply the operation componentwise to mixtures and to the total of
 #'    an ordered term. A regularized term changes its multiplier, or
 #'    both its shared scale and marginal declaration for `prior_factor()`.
+#' 4. Dirichlet and mapped correlation laws are rejected even at one.
+#'    A unit multiplier preserves other declarations. Nonunit scaling
+#'    requires a supported family and excludes Beta.
 #'
 #' @section What must not change:
 #' Recompute retained probability at evaluation. Scaling an already
@@ -159,7 +157,6 @@ bt_gate <- function(law, probability = .5) {
 #' @param law Coefficient or SD prior.
 #' @param multiplier Positive factor.
 #' @return Rescaled prior declaration.
-#' @name bt_rescale
 #' @noRd
 NULL
 
@@ -202,9 +199,8 @@ bt_rescale <- function(law, multiplier) {
   law
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Prior allocation of explained variance
 #'
 #' Records the model for `bt_r2_budget()`, which binds it to a design.
@@ -222,19 +218,39 @@ bt_rescale <- function(law, multiplier) {
 #'    assigns \eqn{VD_jS_j} to the fixed part and
 #'    \eqn{VD_j(1-S_j)B_{jk}} to random block \eqn{k}, with Dirichlet
 #'    proportions \eqn{B_j} from `weights`. A sole part takes the whole.
+#'    A point share at zero or one excludes the zero part. A paired spline
+#'    instead splits one unit uniformly between separately gated linear
+#'    and smooth parts, independently of `share`.
 #' 2. Normal and Laplace kernels allocate directly to coefficients and
 #'    random SDs. An allocated coefficient variance \eqn{v} in standardized
 #'    units sets the normal SD to \eqn{\sqrt v} or the Laplace scale to
 #'    \eqn{\sqrt{v/2}}. Exact ordinary terms instead constrain contribution
-#'    variance. A smooth uses its expected contribution variance.
-#' 3. `remove` zeros excluded allocations. For `redistribute` restrict
+#'    variance. Under every kernel a smooth has one Gaussian SD and
+#'    expected contribution variance equal to its square times the sum
+#'    of column variances.
+#' 3. Multiple SDs in a random leaf divide its variance by a symmetric
+#'    Dirichlet with shape one for `exact` or the leaf concentration
+#'    otherwise. For allocation \eqn{v} and column mean squares \eqn{m_i},
+#'    the relative SD is \eqn{\sqrt{v/\sum_i m_i}}.
+#' 4. `remove` zeros excluded allocations. For `redistribute` restrict
 #'    each division to participating parts and divide their shares by
 #'    their sum. With no included part the contribution is zero.
-#'    `total_inclusion` can switch off the entire budget.
-#' 4. For a model \eqn{M}, dilution multiplies the baseline configuration
-#'    weight by \eqn{\det(Q_M^\top Q_M)^\delta}, where \eqn{\delta} is
-#'    `dilution` and the compiler constructs orthonormalized predictor
-#'    groups in \eqn{Q_M}. Zero dilution leaves the weights unchanged.
+#' 5. Fixed leaves take probabilities from `terms` in `bt_r2_budget()`.
+#'    Named inclusion laws give independent Bernoulli rates before
+#'    conditioning. Integrating a shared untruncated \eqn{\mathrm{Beta}(a,b)}
+#'    rate gives each configuration with \eqn{k} of \eqn{n} gates open
+#'    probability \eqn{B(a+k,b+n-k)/B(a,b)}.
+#'    With a total gate, term gates and no compulsory leaf,
+#'    `bt_r2_gate_prior()` conditions on a nonempty selection.
+#'    The total opens with probability given by `bt_gate_mean()`
+#'    applied to `total_inclusion`.
+#'    A closed total makes all leaves ineffective.
+#' 6. For positive `dilution` \eqn{\delta}, multiply open-budget weights by
+#'    \eqn{\det(Q_M^\top Q_M)^\delta} and renormalize within the open
+#'    budget, preserving its probability. Count each regression term with
+#'    any included leaf once. To form \eqn{Q_M}, project out common columns,
+#'    group terms by predictor set and remove included strict subsets
+#'    before orthonormalizing each group.
 #'
 #' @section What must not change:
 #' Keep allocation, inclusion and coefficient kernel separate. A point at
@@ -257,7 +273,6 @@ bt_rescale <- function(law, multiplier) {
 #' @param dilution Determinant exponent.
 #' @param weights Random block concentrations.
 #' @return An unbound variance budget.
-#' @name prior_R2
 #' @noRd
 NULL
 

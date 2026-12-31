@@ -103,9 +103,8 @@ prior_informed_medicine_names <- dimnames(.medicine)[[1L]]
 
 .informed_key <- function(x) gsub("[.,;/_ -]", "", tolower(x))
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Calibrated effect and heterogeneity priors
 #'
 #' Retrieves the scalar calibration named in the informed prior help.
@@ -130,8 +129,9 @@ prior_informed_medicine_names <- dimnames(.medicine)[[1L]]
 #'    `provenance`. The lookup does not estimate parameters from new data.
 #'
 #' @section What must not change:
-#' Use the requested metric in its original units. Missing calibrations
-#' cannot be replaced by pooled estimates.
+#' Medicine uses the requested metric and role. A psychology name fixes
+#' both the SMD metric and the role, overriding `type` and `parameter`.
+#' Missing calibrations cannot be replaced by pooled estimates.
 #'
 #' @section Decisions:
 #' None recorded
@@ -143,7 +143,6 @@ prior_informed_medicine_names <- dimnames(.medicine)[[1L]]
 #' @param parameter Effect or heterogeneity for medicine.
 #' @param type Medical effect measure.
 #' @return A scalar law with calibration provenance.
-#' @name prior_informed
 #' @noRd
 NULL
 
