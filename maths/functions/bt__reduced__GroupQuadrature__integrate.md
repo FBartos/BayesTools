@@ -45,8 +45,27 @@ $`w=(a+1)/(as^2+e^2)`$. Use this positive conditional mean
 precision in place of observed curvature, which can be negative.
 
 **Step 3.** Starting at zero, `find_mode` solves $`H\Delta=g`$, halving
-steps until height does not fall. The last center $`b`$ need
-not be a mode for Student data. `factor` stores the lower factor
+steps until height does not fall. The last center is $`b`$.
+For Student data $`h`$ can have several modes. $`\ell_i`$ is
+concave only for $`|e_i|<s\sqrt{a}`$. `centers` starts another
+search from every center $`b_k`$ found and every row, at the point
+closest to $`b_k`$ that gives the row a zero residual $`e_i`$:
+
+```math
+b_k+\frac{Mf_ie_i}{f_i^\top Mf_i},\qquad M\in\{I,H_k^{-1}\}
+```
+
+with $`f_i`$ the loadings of the row. The metric $`H_k`$ keeps rows
+that $`b_k`$ explains in other directions in place, so that the
+searches reach combinations of the solutions of different effects,
+also of correlated predictors. It leaves out a
+start whose predictors are all within $`s\sqrt{a}/2`$ of an earlier
+start or its center, ends a search that comes as close to a known
+center, does not continue from a center with
+$`m_k`$ of step 5 below $`e^{-20}`$ of the largest, and drops
+those below $`e^{-16}`$. A center is a stationary point, which can
+be a saddle point between two maxima.
+`factor` stores the lower factor
 $`H=AA^\top`$. Set `C_` $`=A^{-\top}`$ by back substitution.
 
 **Step 4.** Substitute $`z=b+Ct`$. The Jacobian is
@@ -63,7 +82,19 @@ factors exponentials across axes and multiplies terms with equal
 powers before taking logs. `top` scales the sum. The fallback
 evaluates the same expression directly with `height`.
 
-**Step 5.** The rule integrates polynomials through degree $`2m-1`$ per
+**Step 5.** With several centers $`b_k`$, let $`q_k`$ be the normal density
+with mean $`b_k`$ and covariance $`C_kC_k^\top`$, and
+$`m_k=|\det C_k|\exp[h(b_k)]`$. For every $`z`$
+
+```math
+e^{h(z)}=\sum_k m_kq_k(z)\,\frac{e^{h(z)}}{\sum_j m_jq_j(z)}.
+```
+
+`divide` integrates each part with the rule of its own $`q_k`$.
+One center gives step 4. The identity holds for any choice of
+centers, but the error of the finite rules depends on them.
+
+**Step 6.** The rule integrates polynomials through degree $`2m-1`$ per
 axis under standard normal weight. The remaining integrand is
 generally nonpolynomial. For ranks one to four [`bt_group_loglik()`](bt_group_loglik.md)
 uses $`m=15,11,7,5`$, respectively. It reports the maximum
@@ -75,7 +106,8 @@ for term factors $`L_b`$. The sets can overlap. Higher ranks are refused.
 ## What must not change
 
 Keep the joint product inside the integral. The refinement measures
-change only. Both rules can miss mass, especially at separated modes.
+change only. Both rules use the same centers and can miss mass at a mode
+that no search finds.
 
 ## Decisions
 
