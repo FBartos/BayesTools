@@ -70,5 +70,5 @@ None recorded
 ## Checks
 
 `maths/checks/ordered-contrast.wl` checks the stick Jacobian and projected
-moment. `tests/testthat/test-maths-t9.R` checks the projection laws
+moment. `tests/testthat/test-maths-contrasts.R` checks the projection laws
 through specialized product integrals that bypass this helper.

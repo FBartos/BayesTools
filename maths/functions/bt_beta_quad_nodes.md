@@ -54,4 +54,4 @@ None recorded
 
 ## Checks
 
-`tests/testthat/test-phase-ab-contracts.R` and `tests/testthat/test-maths-t9.R`.
+`tests/testthat/test-phase-ab-contracts.R` and `tests/testthat/test-maths-contrasts.R`.

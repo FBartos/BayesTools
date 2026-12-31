@@ -130,7 +130,7 @@ bt_allocation_tree <- function(allocations, blocks) {
 #'
 #' @section Checks:
 #' * `tests/testthat/test-allocation.R`
-#' * `tests/testthat/test-maths-t3.R`
+#' * `tests/testthat/test-maths-allocation.R`
 #'
 #' @param program Destination for the primitive and derived quantities.
 #' @param allocations One or more splits.

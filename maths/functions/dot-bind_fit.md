@@ -40,4 +40,4 @@ None recorded
 
 ## Checks
 
-`tests/testthat/test-joint-design.R` and `tests/testthat/test-maths-t11.R`
+`tests/testthat/test-joint-design.R` and `tests/testthat/test-maths-regression.R`

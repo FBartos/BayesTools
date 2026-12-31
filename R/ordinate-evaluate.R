@@ -181,7 +181,7 @@ bt_ordinate_plan <- function(x, log_kernel = NULL, gaussian = NULL, nuisance = N
 #'
 #' @section Checks:
 #' * `maths/checks/conditional-ordinates.wl`
-#' * `tests/testthat/test-maths-t10.R`
+#' * `tests/testthat/test-maths-draws.R`
 #' * `tests/testthat/test-phase-ab-contracts.R`
 #'
 #' @param x Focal draws or a plan.

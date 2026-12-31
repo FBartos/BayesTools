@@ -59,4 +59,4 @@ None recorded
 ## Checks
 
 `tests/testthat/test-jeffreys.R`, `tests/testthat/test-product-space-bridge.R`
-and `tests/testthat/test-maths-t11.R`
+and `tests/testthat/test-maths-regression.R`

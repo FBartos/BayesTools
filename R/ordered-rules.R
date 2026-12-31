@@ -55,7 +55,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-maths-t9.R` and `tests/testthat/test-ordinates.R`.
+#' `tests/testthat/test-maths-contrasts.R` and `tests/testthat/test-ordinates.R`.
 #'
 #' @param x Points at which to evaluate the density.
 #' @param n Number of independent uniforms.
@@ -365,7 +365,7 @@ bt_gl_rule <- function(n) {
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-phase-ab-contracts.R` and `tests/testthat/test-maths-t9.R`.
+#' `tests/testthat/test-phase-ab-contracts.R` and `tests/testthat/test-maths-contrasts.R`.
 #'
 #' @param A,B Beta shapes.
 #' @param extra Additional interior knots.

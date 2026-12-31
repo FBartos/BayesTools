@@ -141,7 +141,7 @@ inline double chain_mean_mcse(std::span<const double> x, std::span<const std::in
 //'
 //' @section Checks:
 //' * `maths/checks/bridge-identities.wl`
-//' * `tests/testthat/test-maths-t7.R`
+//' * `tests/testthat/test-maths-evidence.R`
 //' * `tests/testthat/test-bridge-native.R`
 //' * `tests/testthat/test-product-space-bridge.R`
 //'

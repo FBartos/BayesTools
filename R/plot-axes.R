@@ -359,7 +359,7 @@ bt_pretty_axes <- function(range, n = 5L, support = c(-Inf, Inf), include_zero =
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-plotting-core.R`, `maths/checks/scalar-laws.wl`, `tests/testthat/test-maths-t1.R`
+#' `tests/testthat/test-plotting-core.R`, `maths/checks/scalar-laws.wl`, `tests/testthat/test-maths-laws.R`
 #'
 #' @param support Source endpoints.
 #' @param transform Monotone display map.
@@ -719,7 +719,7 @@ bt_transform_support <- function(support, transform = "identity") {
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-plotting-core.R`, `tests/testthat/test-maths-t1-identities.R`
+#' `tests/testthat/test-plotting-core.R`, `tests/testthat/test-maths-laws-identities.R`
 #'
 #' @param df Curve coordinates.
 #' @param probs Requested levels.
@@ -852,7 +852,7 @@ bt_transform_support <- function(support, transform = "identity") {
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-plotting-core.R`, `tests/testthat/test-maths-t1.R`
+#' `tests/testthat/test-plotting-core.R`, `tests/testthat/test-maths-laws.R`
 #'
 #' @param q_fn Optional quantile function.
 #' @param draws Optional empirical values.
@@ -1021,7 +1021,7 @@ bt_law_range <- function(law, coverage = 0.999, tail_iqr = 4) {
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-plotting-core.R`, `tests/testthat/test-maths-t1.R`
+#' `tests/testthat/test-plotting-core.R`, `tests/testthat/test-maths-laws.R`
 #'
 #' @param x,y Ordered grid and heights.
 #' @param h Cap height.

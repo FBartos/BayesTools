@@ -81,4 +81,4 @@ None recorded
 ## Checks
 
 `tests/testthat/test-gate-prior.R`, `tests/testthat/test-jeffreys.R`
-and `tests/testthat/test-maths-t11.R`
+and `tests/testthat/test-maths-regression.R`

@@ -59,4 +59,4 @@ None recorded
 
 ## Checks
 
-`maths/checks/conditional-ordinates.wl` and `tests/testthat/test-maths-t10.R`
+`maths/checks/conditional-ordinates.wl` and `tests/testthat/test-maths-draws.R`

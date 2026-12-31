@@ -138,11 +138,13 @@ bridge sampling for a single model or across discrete model states.
 Evaluate a fully fixed model exactly.
 }
 \details{
-For an ungated, untruncated beta prior with either shape below one half,
-the compiler monitors one \code{dbtbetalogit} node. Its inverse logit gives
-the probability, which can round to one while the logit remains finite.
-Ordered simplex coordinates use log ratios of the original shares and
-remaining sums.
+For an untruncated beta coordinate with either shape below one half,
+the model samples and monitors the logit directly, also on the
+corresponding side of a gate. The reported probability can round to
+one without losing its logit. Sparse beta components inside scalar
+mixtures lack these monitors and cannot be bridged. Ordered simplex
+coordinates use the log odds of successive fractions of the remaining
+allocation, using monitored logits for sparse allocations.
 For a custom likelihood that depends on a tail smaller than floating
 point resolution, expose the logit as a coordinate of \code{bt_bridge_draws}
 and evaluate the tail on its log scale.

@@ -95,7 +95,7 @@ extern "C" SEXP bt_row_values(SEXP data_, SEXP linear, SEXP scalar) {
 //'
 //' @section Checks:
 //' * `tests/testthat/test-rows.R`
-//' * `tests/testthat/test-maths-t6.R`
+//' * `tests/testthat/test-maths-likelihood-kernels.R`
 //'
 //' @param data_ Packed response and links.
 //' @param linear,scalar Stacked predictors and encoded scalars.

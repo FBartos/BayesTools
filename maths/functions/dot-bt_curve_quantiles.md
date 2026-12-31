@@ -35,4 +35,4 @@ None recorded
 
 ## Checks
 
-`tests/testthat/test-plotting-core.R`, `tests/testthat/test-maths-t1-identities.R`
+`tests/testthat/test-plotting-core.R`, `tests/testthat/test-maths-laws-identities.R`

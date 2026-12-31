@@ -118,7 +118,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-plotting-core.R`, `tests/testthat/test-maths-t1.R`
+#' `tests/testthat/test-plotting-core.R`, `tests/testthat/test-maths-laws.R`
 #'
 #' @param law Prior declaration.
 #' @param digits Label precision.
@@ -579,7 +579,7 @@ print.bt_law <- function(x, digits = 2L, silent = FALSE, ...) {
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-plotting-core.R`, `tests/testthat/test-maths-t1.R`, `maths/checks/scalar-laws.wl`
+#' `tests/testthat/test-plotting-core.R`, `tests/testthat/test-maths-laws.R`, `maths/checks/scalar-laws.wl`
 #'
 #' @param law Scalar prior.
 #' @param transform Display map.
@@ -662,7 +662,7 @@ bt_transform_poles <- function(law, transform = "identity") {
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-plotting-core.R`, `tests/testthat/test-maths-t1.R`
+#' `tests/testthat/test-plotting-core.R`, `tests/testthat/test-maths-laws.R`
 #'
 #' @param object Scalar law.
 #' @param kind Prior display.

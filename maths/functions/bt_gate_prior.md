@@ -72,6 +72,6 @@ None recorded
 ## Checks
 
 * `tests/testthat/test-gate-prior.R`
-* `tests/testthat/test-maths-t3.R`
-* `tests/testthat/test-maths-t3-gates.R`
+* `tests/testthat/test-maths-allocation.R`
+* `tests/testthat/test-maths-allocation-gates.R`
 * `maths/checks/gate-retained.wl`

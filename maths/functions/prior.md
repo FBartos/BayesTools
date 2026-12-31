@@ -142,4 +142,4 @@ None recorded
 
 ## Checks
 
-`tests/testthat/test-laws.R`, `tests/testthat/test-nonlocal-laws.R`, `tests/testthat/test-maths-t1.R`, `maths/checks/scalar-laws.wl`
+`tests/testthat/test-laws.R`, `tests/testthat/test-nonlocal-laws.R`, `tests/testthat/test-maths-laws.R`, `maths/checks/scalar-laws.wl`

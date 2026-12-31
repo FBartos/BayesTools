@@ -82,4 +82,4 @@ None recorded
 
 ## Checks
 
-`tests/testthat/test-maths-t10.R` and `tests/testthat/test-gaussian-ordinate.R`
+`tests/testthat/test-maths-draws.R` and `tests/testthat/test-gaussian-ordinate.R`

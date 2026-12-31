@@ -54,7 +54,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `maths/checks/ordered-contrast.wl`, `tests/testthat/test-maths-t9.R`
+#' `maths/checks/ordered-contrast.wl`, `tests/testthat/test-maths-contrasts.R`
 #' and `tests/testthat/test-ordinates.R`.
 #'
 #' @param law_T Continuous total law.
@@ -516,7 +516,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-ordinates.R` and `tests/testthat/test-maths-t9.R`.
+#' `tests/testthat/test-ordinates.R` and `tests/testthat/test-maths-contrasts.R`.
 #'
 #' @param y_raw Evaluation point minus fixed offset.
 #' @param s_lo,s_hi Active interval.

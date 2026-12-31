@@ -49,4 +49,4 @@ None recorded
 ## Checks
 
 * `tests/testthat/test-gate-prior.R`
-* `tests/testthat/test-maths-t3.R`
+* `tests/testthat/test-maths-allocation.R`

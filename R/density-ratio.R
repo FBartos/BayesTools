@@ -34,7 +34,7 @@
 #'
 #' @section Checks:
 #' * `tests/testthat/test-density-ratio.R`
-#' * `tests/testthat/test-maths-t8.R`
+#' * `tests/testthat/test-maths-hypotheses.R`
 #'
 #' @param x Continuous draws.
 #' @param at Evaluation point.
@@ -137,7 +137,7 @@ bt_draws_log_density <- function(x, at, method = "KDE", bounds = c(-Inf, Inf)) {
 #'
 #' @section Checks:
 #' * `tests/testthat/test-density-ratio.R`
-#' * `tests/testthat/test-maths-t8.R`
+#' * `tests/testthat/test-maths-hypotheses.R`
 #'
 #' @param x Posterior draws.
 #' @param at Null value.

@@ -41,4 +41,4 @@ None recorded
 
 * `tests/testthat/test-evidence-api.R`
 * `tests/testthat/test-jeffreys.R`
-* `tests/testthat/test-maths-t7.R`
+* `tests/testthat/test-maths-evidence.R`

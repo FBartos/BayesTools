@@ -292,7 +292,7 @@ bt_on_bounds <- function(points, bounds) {
 #'
 #' @section Checks:
 #' * `tests/testthat/test-hypothesis.R`
-#' * `tests/testthat/test-maths-t8.R`
+#' * `tests/testthat/test-maths-hypotheses.R`
 #'
 #' @param source Model callbacks.
 #' @param lhs One hypothesis.
@@ -509,7 +509,7 @@ bt_on_bounds <- function(points, bounds) {
 #'
 #' @section Checks:
 #' * `tests/testthat/test-hypothesis.R`
-#' * `tests/testthat/test-maths-t8.R`
+#' * `tests/testthat/test-maths-hypotheses.R`
 #'
 #' @param pieces Evaluated constraints.
 #' @param pairwise Include all pairs.
@@ -766,7 +766,7 @@ bt_on_bounds <- function(points, bounds) {
 #'
 #' @section Checks:
 #' * `tests/testthat/test-hypothesis.R`
-#' * `tests/testthat/test-maths-t8.R`
+#' * `tests/testthat/test-maths-hypotheses.R`
 #'
 #' @param statement One hypothesis or comparison.
 #' @param source Model callbacks and chain labels.

@@ -44,4 +44,4 @@ None recorded
 ## Checks
 
 * `tests/testthat/test-hypothesis.R`
-* `tests/testthat/test-maths-t8.R`
+* `tests/testthat/test-maths-hypotheses.R`

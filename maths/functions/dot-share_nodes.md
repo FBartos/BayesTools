@@ -69,4 +69,4 @@ None recorded
 ## Checks
 
 * `tests/testthat/test-r2-law.R`
-* `tests/testthat/test-maths-t3.R`
+* `tests/testthat/test-maths-allocation.R`

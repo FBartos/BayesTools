@@ -74,4 +74,4 @@ None recorded
 
 ## Checks
 
-`maths/checks/scalar-laws.wl`, `tests/testthat/test-maths-t1.R`, `tests/testthat/test-nonlocal-laws.R`
+`maths/checks/scalar-laws.wl`, `tests/testthat/test-maths-laws.R`, `tests/testthat/test-nonlocal-laws.R`

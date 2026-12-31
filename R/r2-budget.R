@@ -96,7 +96,7 @@
 #' @section Checks:
 #' * `tests/testthat/test-r2-budget.R`
 #' * `tests/testthat/test-r2-sampler.R`
-#' * `tests/testthat/test-maths-t3.R`
+#' * `tests/testthat/test-maths-allocation.R`
 #'
 #' @param program,r2,design Destination, budget declaration and predictor design.
 #' @param terms,blocks Fixed inclusion probabilities and random leaves with SD counts.
@@ -559,7 +559,7 @@ bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list()
 #'
 #' @section Checks:
 #' * `tests/testthat/test-r2-budget.R`
-#' * `tests/testthat/test-maths-t3.R`
+#' * `tests/testthat/test-maths-allocation.R`
 #'
 #' @param term,X Term label and training columns.
 #' @param weights,kernel Observation weights and coefficient construction.
@@ -635,7 +635,7 @@ bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list()
 #' @section Checks:
 #' * `tests/testthat/test-r2-budget.R`
 #' * `tests/testthat/test-r2-sampler.R`
-#' * `tests/testthat/test-maths-t3.R`
+#' * `tests/testthat/test-maths-allocation.R`
 #'
 #' @param program,budget Destination and compiled budget.
 #' @param term,scale Fixed term and residual SD or its node.
@@ -713,7 +713,7 @@ bt_r2_coefficients <- function(program, budget, term, scale = 1) {
 #'
 #' @section Checks:
 #' * `tests/testthat/test-r2-budget.R`
-#' * `tests/testthat/test-maths-t3.R`
+#' * `tests/testthat/test-maths-allocation.R`
 #'
 #' @param program,budget Destination and compiled budget.
 #' @param term,block Random term and block.
@@ -969,7 +969,7 @@ bt_r2_states <- function(budget, events) {
 #'
 #' @section Checks:
 #' * `tests/testthat/test-r2-budget.R`
-#' * `tests/testthat/test-maths-t3.R`
+#' * `tests/testthat/test-maths-allocation.R`
 #'
 #' @param budget,values,events Compiled plan, evaluated quantities and aligned switch rows.
 #' @return Realized totals, leaf variances, term shares, indicators and within-term ratios.
@@ -1117,7 +1117,7 @@ bt_r2_draws <- function(budget, values, events) {
 #' @section Checks:
 #' * `tests/testthat/test-r2-budget.R`
 #' * `tests/testthat/test-r2-law.R`
-#' * `tests/testthat/test-maths-t3.R`
+#' * `tests/testthat/test-maths-allocation.R`
 #'
 #' @param model,budget Bound prior laws and compiled budget.
 #' @param leaves,quantity,conditional Selected rows, target and inclusion conditioning.

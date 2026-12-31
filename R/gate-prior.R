@@ -69,8 +69,8 @@
 #'
 #' @section Checks:
 #' * `tests/testthat/test-gate-prior.R`
-#' * `tests/testthat/test-maths-t3.R`
-#' * `tests/testthat/test-maths-t3-gates.R`
+#' * `tests/testthat/test-maths-allocation.R`
+#' * `tests/testthat/test-maths-allocation-gates.R`
 #' * `maths/checks/gate-retained.wl`
 #'
 #' @param probability Named reference probabilities.
@@ -344,7 +344,7 @@ bt_gate_prior <- function(probability, rate = NULL, total = NULL, required = FAL
 #'
 #' @section Checks:
 #' * `tests/testthat/test-gate-prior.R`
-#' * `tests/testthat/test-maths-t3.R`
+#' * `tests/testthat/test-maths-allocation.R`
 #'
 #' @param prior Joint law.
 #' @param open Matrix of zeros, ones and missing states.
@@ -722,8 +722,8 @@ bt_gate_heredity <- function(lower, type = "strong") {
 #'
 #' @section Checks:
 #' * `tests/testthat/test-gate-prior.R`
-#' * `tests/testthat/test-maths-t3.R`
-#' * `tests/testthat/test-maths-t3-gates.R`
+#' * `tests/testthat/test-maths-allocation.R`
+#' * `tests/testthat/test-maths-allocation-gates.R`
 #' * `maths/checks/gate-retained.wl`
 #'
 #' @param X,groups Weighted design and term of each column.

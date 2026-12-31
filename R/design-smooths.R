@@ -100,7 +100,7 @@ bt_expand_smooths <- function(formula) {
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-design-smooths.R` and `tests/testthat/test-maths-t2.R`.
+#' `tests/testthat/test-design-smooths.R` and `tests/testthat/test-maths-factor-maps.R`.
 #'
 #' @param values Numeric training predictors.
 #' @param settings Constant basis settings.

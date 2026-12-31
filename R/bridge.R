@@ -258,7 +258,7 @@
 #'
 #' @section Checks:
 #' `tests/testthat/test-jeffreys.R`, `tests/testthat/test-product-space-bridge.R`
-#' and `tests/testthat/test-maths-t11.R`
+#' and `tests/testthat/test-maths-regression.R`
 #' @name bt_bridge
 #' @noRd
 NULL
@@ -317,11 +317,13 @@ NULL
 #'   value. The audit adds it separately.
 #'
 #' @details
-#' For an ungated, untruncated beta prior with either shape below one half,
-#' the compiler monitors one `dbtbetalogit` node. Its inverse logit gives
-#' the probability, which can round to one while the logit remains finite.
-#' Ordered simplex coordinates use log ratios of the original shares and
-#' remaining sums.
+#' For an untruncated beta coordinate with either shape below one half,
+#' the model samples and monitors the logit directly, also on the
+#' corresponding side of a gate. The reported probability can round to
+#' one without losing its logit. Sparse beta components inside scalar
+#' mixtures lack these monitors and cannot be bridged. Ordered simplex
+#' coordinates use the log odds of successive fractions of the remaining
+#' allocation, using monitored logits for sparse allocations.
 #' For a custom likelihood that depends on a tail smaller than floating
 #' point resolution, expose the logit as a coordinate of `bt_bridge_draws`
 #' and evaluate the tail on its log scale.
@@ -479,7 +481,7 @@ bt_bridge <- function(fit, log_likelihood = NULL, ..., method = "normal", repeti
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-bridge-native.R` and `tests/testthat/test-maths-t11.R`
+#' `tests/testthat/test-bridge-native.R` and `tests/testthat/test-maths-regression.R`
 #' @name bt_bridge_draws
 #' @noRd
 NULL
@@ -630,7 +632,7 @@ bt_bridge_draws <- function(draws, log_target, ..., lower = NULL, upper = NULL,
 #' None recorded
 #'
 #' @section Checks:
-#' `maths/checks/bridge-identities.wl` and `tests/testthat/test-maths-t11.R`
+#' `maths/checks/bridge-identities.wl` and `tests/testthat/test-maths-regression.R`
 #' @noRd
 .bridge_estimate <- function(plan, chain, source, log_likelihood, arguments, method,
                              repetitions, maxiter, cores, silent, seed, integrated_auxiliary) {

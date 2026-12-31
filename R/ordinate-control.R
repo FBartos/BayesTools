@@ -120,7 +120,7 @@ bt_density_control <- function(method = "qCMDE", control = NULL) {
 #' None recorded
 #'
 #' @section Checks:
-#' `maths/checks/conditional-ordinates.wl` and `tests/testthat/test-maths-t10.R`
+#' `maths/checks/conditional-ordinates.wl` and `tests/testthat/test-maths-draws.R`
 #'
 #' @param x Continuous focal draws.
 #' @param nuisance Invariant predictors in draw order.
@@ -265,7 +265,7 @@ bt_density_control <- function(method = "qCMDE", control = NULL) {
 #' None recorded
 #'
 #' @section Checks:
-#' `maths/checks/conditional-ordinates.wl` and `tests/testthat/test-maths-t10.R`
+#' `maths/checks/conditional-ordinates.wl` and `tests/testthat/test-maths-draws.R`
 #'
 #' @param log_q Paired row and candidate log kernels.
 #' @param rows Source indices.

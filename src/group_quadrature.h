@@ -350,7 +350,7 @@ public:
   //'
   //' @section Checks:
   //' * `tests/testthat/test-group-loglik.R`
-  //' * `tests/testthat/test-maths-t6.R`
+  //' * `tests/testthat/test-maths-likelihood-kernels.R`
   //' * `maths/checks/row-identities.wl`
   //'
   //' @param d,rows Row data and indices of this group.

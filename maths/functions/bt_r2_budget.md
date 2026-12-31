@@ -82,4 +82,4 @@ None recorded
 
 * `tests/testthat/test-r2-budget.R`
 * `tests/testthat/test-r2-sampler.R`
-* `tests/testthat/test-maths-t3.R`
+* `tests/testthat/test-maths-allocation.R`

@@ -72,5 +72,5 @@ None recorded
 ## Checks
 
 * `maths/checks/contrast-identities.wl`
-* `tests/testthat/test-maths-t8.R`
+* `tests/testthat/test-maths-hypotheses.R`
 * `tests/testthat/test-ordinates.R`

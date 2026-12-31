@@ -37,7 +37,7 @@ bt_record <- function(type, fields) {
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-projection.R` and `tests/testthat/test-maths-t11.R`
+#' `tests/testthat/test-projection.R` and `tests/testthat/test-maths-regression.R`
 #' @noRd
 bt_model <- function(syntax, data, priors, nodes = names(priors), groups = names(priors),
                      nulls = list(), derived = character()) {
@@ -104,7 +104,7 @@ bt_model <- function(syntax, data, priors, nodes = names(priors), groups = names
 #'
 #' @section Checks:
 #' `tests/testthat/test-gate-prior.R`, `tests/testthat/test-jeffreys.R`
-#' and `tests/testthat/test-maths-t11.R`
+#' and `tests/testthat/test-maths-regression.R`
 #' @noRd
 .compile_model <- function(syntax, data, priors, nodes, groups, nulls, derived, design,
                            scale = NULL, auxiliary = list(), modifiers = list(), component_scales = NULL, aliases = NULL,
@@ -436,7 +436,7 @@ bt_refit <- function(fit, sample, adapt = 0L, cores = 1L, discard_previous = FAL
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-joint-design.R` and `tests/testthat/test-maths-t11.R`
+#' `tests/testthat/test-joint-design.R` and `tests/testthat/test-maths-regression.R`
 #' @noRd
 .bind_fit <- function(model, execution, generation) {
   chains <- lapply(execution$chains, function(chain) {
@@ -522,7 +522,7 @@ bt_refit <- function(fit, sample, adapt = 0L, cores = 1L, discard_previous = FAL
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-projection.R` and `tests/testthat/test-maths-t11.R`
+#' `tests/testthat/test-projection.R` and `tests/testthat/test-maths-regression.R`
 #' @name bt_project
 #' @noRd
 NULL

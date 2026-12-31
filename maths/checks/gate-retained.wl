@@ -1,4 +1,4 @@
-(* Exact targets for test-maths-t3-gates.R. The intercept changes the
+(* Exact targets for test-maths-allocation-gates.R. The intercept changes the
    Gram determinant, and the two nonempty model sizes have unequal mass. *)
 x = {-1, 0, 1, 1, 2, 3};
 z = {-2, 0, -1, 2, 1, 0};

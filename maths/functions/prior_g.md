@@ -64,4 +64,4 @@ None recorded
 
 ## Checks
 
-`tests/testthat/test-shared-g.R` and `tests/testthat/test-maths-t2.R`.
+`tests/testthat/test-shared-g.R` and `tests/testthat/test-maths-factor-maps.R`.

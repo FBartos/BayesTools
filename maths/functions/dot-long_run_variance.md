@@ -52,4 +52,4 @@ None recorded
 ## Checks
 
 * `tests/testthat/test-mcse.R`
-* `tests/testthat/test-maths-t7.R`
+* `tests/testthat/test-maths-evidence.R`

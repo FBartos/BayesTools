@@ -50,5 +50,5 @@ None recorded
 ## Checks
 
 * `tests/testthat/test-covariance.R`
-* `tests/testthat/test-maths-t3.R`
+* `tests/testthat/test-maths-allocation.R`
 * `maths/checks/covariance-orbit.wl`

@@ -53,4 +53,4 @@ None recorded
 
 ## Checks
 
-`tests/testthat/test-design-R.R` and `tests/testthat/test-maths-t2.R`.
+`tests/testthat/test-design-R.R` and `tests/testthat/test-maths-factor-maps.R`.

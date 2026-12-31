@@ -93,7 +93,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `maths/checks/ordered-contrast.wl`, `tests/testthat/test-maths-t9.R`
+#' `maths/checks/ordered-contrast.wl`, `tests/testthat/test-maths-contrasts.R`
 #' and `tests/testthat/test-ordinates.R`.
 #'
 #' @param law_T Continuous total law.

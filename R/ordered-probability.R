@@ -26,7 +26,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-ordinates.R` and `tests/testthat/test-maths-t9.R`.
+#' `tests/testthat/test-ordinates.R` and `tests/testthat/test-maths-contrasts.R`.
 #'
 #' @param model Declared model, already represented by the plan and states.
 #' @param states Eligible gate rows and normalized probabilities.
@@ -100,7 +100,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-ordinates.R` and `tests/testthat/test-maths-t9.R`.
+#' `tests/testthat/test-ordinates.R` and `tests/testthat/test-maths-contrasts.R`.
 #'
 #' @param model Declared model.
 #' @param states Eligible gate rows and normalized probabilities.
@@ -267,7 +267,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-ordinates.R` and `tests/testthat/test-maths-t9.R`.
+#' `tests/testthat/test-ordinates.R` and `tests/testthat/test-maths-contrasts.R`.
 #'
 #' @param model Model with declared coefficient priors.
 #' @param weights Named contrast weights.

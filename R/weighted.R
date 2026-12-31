@@ -25,7 +25,7 @@
 #'
 #' @section Checks:
 #' * `tests/testthat/test-backend-portability.R`
-#' * `tests/testthat/test-maths-t7.R`
+#' * `tests/testthat/test-maths-evidence.R`
 #'
 #' @param logml Natural log evidences.
 #' @param prior_weight Nonnegative prior masses.
@@ -137,7 +137,7 @@ bt_model_weights <- function(logml, prior_weight, status) {
 #'
 #' @section Checks:
 #' * `tests/testthat/test-backend-portability.R`
-#' * `tests/testthat/test-maths-t7.R`
+#' * `tests/testthat/test-maths-evidence.R`
 #'
 #' @param draws Numeric or logical vector or matrix.
 #' @param probs Requested probabilities.
@@ -196,7 +196,7 @@ bt_quantiles <- function(draws, probs = c(.025, .5, .975)) {
 #' @section Checks:
 #' * `tests/testthat/test-backend-portability.R`
 #' * `tests/testthat/test-numerical-ownership.R`
-#' * `tests/testthat/test-maths-t7.R`
+#' * `tests/testthat/test-maths-evidence.R`
 #'
 #' @param draws Matrix, source, ensemble or sample projection.
 #' @param probs Requested probabilities.

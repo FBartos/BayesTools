@@ -27,7 +27,7 @@
 #'
 #' @section Checks:
 #' * `tests/testthat/test-density-ratio.R`
-#' * `tests/testthat/test-maths-t8.R`
+#' * `tests/testthat/test-maths-hypotheses.R`
 #'
 #' @param x Draws.
 #' @param eval_x Evaluation points.
@@ -103,7 +103,7 @@ bt_reflect_kde <- function(x, eval_x, bounds = c(-Inf, Inf), bw = NULL) {
 #'
 #' @section Checks:
 #' * `tests/testthat/test-astra-final-fixes.R`
-#' * `tests/testthat/test-maths-t8.R`
+#' * `tests/testthat/test-maths-hypotheses.R`
 #'
 #' @param alpha,beta Shape vectors.
 #' @param u Points in the requested units.

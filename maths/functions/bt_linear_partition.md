@@ -41,4 +41,4 @@ None recorded
 ## Checks
 
 * `tests/testthat/test-ordinates.R`
-* `tests/testthat/test-maths-t8.R`
+* `tests/testthat/test-maths-hypotheses.R`

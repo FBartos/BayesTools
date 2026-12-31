@@ -33,4 +33,4 @@ None recorded
 
 ## Checks
 
-`tests/testthat/test-component-law.R`, `tests/testthat/test-maths-t1.R`
+`tests/testthat/test-component-law.R`, `tests/testthat/test-maths-laws.R`

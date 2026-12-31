@@ -55,4 +55,4 @@ None recorded
 
 ## Checks
 
-`tests/testthat/test-ordinates.R` and `tests/testthat/test-maths-t9.R`.
+`tests/testthat/test-ordinates.R` and `tests/testthat/test-maths-contrasts.R`.

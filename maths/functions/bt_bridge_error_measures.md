@@ -32,5 +32,5 @@ None recorded
 
 ## Checks
 
-* `tests/testthat/test-maths-t7.R`
+* `tests/testthat/test-maths-evidence.R`
 * `tests/testthat/test-bridge-native.R`

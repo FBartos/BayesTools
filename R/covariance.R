@@ -368,7 +368,7 @@ prior_random <- function(..., sd = NULL, covariance = NULL, cor = NULL, monitor 
 #' @section Checks:
 #' * `tests/testthat/test-covariance.R`
 #' * `tests/testthat/test-exchangeable.R`
-#' * `tests/testthat/test-maths-t3.R`
+#' * `tests/testthat/test-maths-allocation.R`
 #' * `maths/checks/covariance-orbit.wl`
 #'
 #' @param Z,groups Coefficient design and row covariance of group memberships.
@@ -673,7 +673,7 @@ bt_covariance <- function(Z, groups, structure, correlation = NULL, labels = col
 #'
 #' @section Checks:
 #' * `tests/testthat/test-covariance.R`
-#' * `tests/testthat/test-maths-t3.R`
+#' * `tests/testthat/test-maths-allocation.R`
 #' * `maths/checks/covariance-orbit.wl`
 #'
 #' @param structure,p,index Family, dimension and time coordinates.
@@ -736,7 +736,7 @@ bt_covariance <- function(Z, groups, structure, correlation = NULL, labels = col
 #'
 #' @section Checks:
 #' * `tests/testthat/test-covariance.R`
-#' * `tests/testthat/test-maths-t3.R`
+#' * `tests/testthat/test-maths-allocation.R`
 #'
 #' @param program,plan Destination and resolved covariance plan.
 #' @param prefix,label Coordinate prefix and optional gate label.

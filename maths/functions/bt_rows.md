@@ -57,4 +57,4 @@ None recorded
 ## Checks
 
 * `tests/testthat/test-rows.R`
-* `tests/testthat/test-maths-t6.R`
+* `tests/testthat/test-maths-likelihood-kernels.R`

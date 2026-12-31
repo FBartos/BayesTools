@@ -71,4 +71,4 @@ None recorded
 
 ## Checks
 
-`maths/checks/structured-t2.wl` and `tests/testthat/test-structured-laws.R`.
+`maths/checks/factor-maps-structured.wl` and `tests/testthat/test-structured-laws.R`.

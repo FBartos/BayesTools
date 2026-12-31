@@ -163,5 +163,5 @@ None recorded
 ## Checks
 
 * `maths/checks/conditional-ordinates.wl`
-* `tests/testthat/test-maths-t10.R`
+* `tests/testthat/test-maths-draws.R`
 * `tests/testthat/test-phase-ab-contracts.R`

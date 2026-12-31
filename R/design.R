@@ -127,7 +127,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-design.R` and `tests/testthat/test-maths-t2.R`.
+#' `tests/testthat/test-design.R` and `tests/testthat/test-maths-factor-maps.R`.
 #'
 #' @param levels Ordered list of labels.
 #' @param contrast Coding for this axis.
@@ -344,7 +344,7 @@ bt_term_label <- function(id) {
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-design-R.R` and `tests/testthat/test-maths-t2.R`.
+#' `tests/testthat/test-design-R.R` and `tests/testthat/test-maths-factor-maps.R`.
 #'
 #' @param design Fitted basis or training fields.
 #' @param data Rows to evaluate.
@@ -437,7 +437,7 @@ bt_term_label <- function(id) {
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-maths-t2.R`.
+#' `tests/testthat/test-maths-factor-maps.R`.
 #'
 #' @param x Numeric training columns.
 #' @param weights Optional row frequencies.
@@ -544,7 +544,7 @@ bt_term_label <- function(id) {
 #'
 #' @section Checks:
 #' `tests/testthat/test-design.R`, `tests/testthat/test-design-R.R` and
-#' `tests/testthat/test-maths-t2.R`.
+#' `tests/testthat/test-maths-factor-maps.R`.
 #'
 #' @param formula One-sided predictor formula.
 #' @param data Training rows.
@@ -1052,7 +1052,7 @@ bt_grid <- function(design, term) {
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-design.R` and `tests/testthat/test-maths-t2.R`.
+#' `tests/testthat/test-design.R` and `tests/testthat/test-maths-factor-maps.R`.
 #'
 #' @param design Fitted predictor basis.
 #' @return Matrix mapping fitted coefficients to coefficients in original units.
@@ -1205,7 +1205,7 @@ bt_reference_zero <- function(design) {
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-design.R` and `tests/testthat/test-maths-t2.R`.
+#' `tests/testthat/test-design.R` and `tests/testthat/test-maths-factor-maps.R`.
 #'
 #' @param design Fitted design.
 #' @param data Its training rows.

@@ -214,7 +214,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-design-R.R` and `tests/testthat/test-maths-t2.R`.
+#' `tests/testthat/test-design-R.R` and `tests/testthat/test-maths-factor-maps.R`.
 #'
 #' @param design Destination design.
 #' @param target Named positions of the product to express.

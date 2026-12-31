@@ -97,7 +97,7 @@
 #'
 #' @section Checks:
 #' `maths/checks/ordered-contrast.wl` checks the stick Jacobian and projected
-#' moment. `tests/testthat/test-maths-t9.R` checks the projection laws
+#' moment. `tests/testthat/test-maths-contrasts.R` checks the projection laws
 #' through specialized product integrals that bypass this helper.
 #'
 #' @param c_vec,alpha Increment weights and matching concentrations.
@@ -179,7 +179,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-ordinates.R` and `tests/testthat/test-maths-t9.R`.
+#' `tests/testthat/test-ordinates.R` and `tests/testthat/test-maths-contrasts.R`.
 #'
 #' @param model Declared model.
 #' @param weights Named coefficients of the contrast.
@@ -503,7 +503,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-ordinates.R` and `tests/testthat/test-maths-t9.R`.
+#' `tests/testthat/test-ordinates.R` and `tests/testthat/test-maths-contrasts.R`.
 #'
 #' @param law_T Continuous total law.
 #' @param v1,h,n_ih Lowest weight, spacing and number of spacings.

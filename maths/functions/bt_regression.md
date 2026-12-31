@@ -101,5 +101,5 @@ None recorded
 
 ## Checks
 
-`tests/testthat/test-maths-t11.R`, `tests/testthat/test-gaussian-reduced.R`,
+`tests/testthat/test-maths-regression.R`, `tests/testthat/test-gaussian-reduced.R`,
 `tests/testthat/test-latent-sampler.R` and `tests/testthat/test-rows.R`

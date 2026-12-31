@@ -41,7 +41,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `maths/checks/conditional-ordinates.wl` and `tests/testthat/test-maths-t10.R`
+#' `maths/checks/conditional-ordinates.wl` and `tests/testthat/test-maths-draws.R`
 #'
 #' @param law Untruncated coefficient prior.
 #' @param x Values of the coefficient.
@@ -674,7 +674,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-maths-t10.R` and `tests/testthat/test-gaussian-ordinate.R`
+#' `tests/testthat/test-maths-draws.R` and `tests/testthat/test-gaussian-ordinate.R`
 #'
 #' @param fit,likelihood Regression fit and its likelihood record.
 #' @param weights,at Named contrast and evaluation points.
@@ -928,7 +928,7 @@ bt_gaussian_ordinate <- function(fit, likelihood, weights, at, conditional = TRU
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-maths-t10.R` and `tests/testthat/test-gaussian-ordinate.R`
+#' `tests/testthat/test-maths-draws.R` and `tests/testthat/test-gaussian-ordinate.R`
 #'
 #' @param fit,likelihood Regression fit and its likelihood record.
 #' @param sd,loadings Residual units and covariance factors.

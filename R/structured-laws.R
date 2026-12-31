@@ -83,7 +83,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-structured-laws.R` and `maths/checks/structured-t2.wl`.
+#' `tests/testthat/test-structured-laws.R` and `maths/checks/factor-maps-structured.wl`.
 #'
 #' @param total Law of the signed total.
 #' @param allocation Fractions or Dirichlet concentrations, optionally by axis.
@@ -287,7 +287,7 @@ prior_ordered <- function(total, allocation = NULL, contrast = "cumulative", id 
 #' None recorded
 #'
 #' @section Checks:
-#' `maths/checks/structured-t2.wl` and `tests/testthat/test-structured-laws.R`.
+#' `maths/checks/factor-maps-structured.wl` and `tests/testthat/test-structured-laws.R`.
 #'
 #' @param family Ridge, lasso or horseshoe.
 #' @param scale Global SD parameter or its positive law.
@@ -436,7 +436,7 @@ prior_regularized <- function(family, scale, terms = NULL, slab_scale = NULL, sl
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-shared-g.R` and `tests/testthat/test-maths-t2.R`.
+#' `tests/testthat/test-shared-g.R` and `tests/testthat/test-maths-factor-maps.R`.
 #'
 #' @param g Positive fixed value or continuous prior.
 #' @param terms Terms sharing the draw.

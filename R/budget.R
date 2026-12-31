@@ -41,7 +41,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-r2-budget.R`, `tests/testthat/test-maths-t1.R`, `maths/checks/scalar-laws.wl`
+#' `tests/testthat/test-r2-budget.R`, `tests/testthat/test-maths-laws.R`, `maths/checks/scalar-laws.wl`
 #'
 #' @param probability Fixed probability or prior on the unit interval.
 #' @return The marginal probability.

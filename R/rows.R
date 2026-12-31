@@ -146,7 +146,7 @@
 #'
 #' @section Checks:
 #' * `tests/testthat/test-rows.R`
-#' * `tests/testthat/test-maths-t6.R`
+#' * `tests/testthat/test-maths-likelihood-kernels.R`
 #'
 #' @param y Responses in observation order.
 #' @param family Name of the row law.
@@ -571,7 +571,7 @@ bt_rows <- function(y, family, predictors, size = NULL, max_work = Inf, average 
 #'
 #' @section Checks:
 #' * `tests/testthat/test-rows.R`
-#' * `tests/testthat/test-maths-t6.R`
+#' * `tests/testthat/test-maths-likelihood-kernels.R`
 #'
 #' @param likelihood Record from `bt_rows()`.
 #' @param parameters Predictor matrices and natural scalar values by draw.

@@ -72,4 +72,4 @@ None recorded
 * `tests/testthat/test-product-space-bridge.R`
 * `tests/testthat/test-gate-prior.R`
 * `tests/testthat/test-astra-final-fixes.R`
-* `tests/testthat/test-maths-t7.R`
+* `tests/testthat/test-maths-evidence.R`

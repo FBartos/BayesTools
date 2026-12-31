@@ -57,4 +57,4 @@ None recorded
 
 ## Checks
 
-`tests/testthat/test-plotting-core.R`, `tests/testthat/test-maths-t1.R`, `maths/checks/scalar-laws.wl`
+`tests/testthat/test-plotting-core.R`, `tests/testthat/test-maths-laws.R`, `maths/checks/scalar-laws.wl`

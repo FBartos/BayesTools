@@ -153,7 +153,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' * `tests/testthat/test-maths-t8.R`
+#' * `tests/testthat/test-maths-hypotheses.R`
 #' * `tests/testthat/test-ordinates.R`
 #' * `tests/testthat/test-shared-g.R`
 #'
@@ -233,7 +233,7 @@ bt_linear_probability <- function(model, weights, at, conditional = TRUE, event 
 #'
 #' @section Checks:
 #' * `tests/testthat/test-hypothesis.R`
-#' * `tests/testthat/test-maths-t8.R`
+#' * `tests/testthat/test-maths-hypotheses.R`
 #'
 #' @param below,above,atom Strict tails and equality mass at increasing thresholds.
 #' @return Ordered vector of cell probabilities.
@@ -311,7 +311,7 @@ bt_partition_cells <- function(below, above, atom) {
 #'
 #' @section Checks:
 #' * `tests/testthat/test-ordinates.R`
-#' * `tests/testthat/test-maths-t8.R`
+#' * `tests/testthat/test-maths-hypotheses.R`
 #'
 #' @param model Compiled model.
 #' @param weights Named contrast weights.

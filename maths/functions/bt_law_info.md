@@ -45,4 +45,4 @@ None recorded
 
 ## Checks
 
-`tests/testthat/test-plotting-core.R`, `tests/testthat/test-maths-t1.R`
+`tests/testthat/test-plotting-core.R`, `tests/testthat/test-maths-laws.R`

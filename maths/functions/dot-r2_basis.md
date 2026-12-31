@@ -38,4 +38,4 @@ None recorded
 ## Checks
 
 * `tests/testthat/test-r2-budget.R`
-* `tests/testthat/test-maths-t3.R`
+* `tests/testthat/test-maths-allocation.R`

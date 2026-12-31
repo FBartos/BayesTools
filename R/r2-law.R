@@ -95,7 +95,7 @@
 #'
 #' @section Checks:
 #' * `tests/testthat/test-r2-law.R`
-#' * `tests/testthat/test-maths-t3.R`
+#' * `tests/testthat/test-maths-allocation.R`
 #'
 #' @param factor,step Prepared law and grid spacing.
 #' @param from,to,width Integration limits and interval lengths.
@@ -239,7 +239,7 @@
 #'
 #' @section Checks:
 #' * `tests/testthat/test-r2-law.R`
-#' * `tests/testthat/test-maths-t3.R`
+#' * `tests/testthat/test-maths-allocation.R`
 #'
 #' @param total,shares Prepared total and independent factors.
 #' @param at,step Positive thresholds and quadrature spacing.
@@ -520,8 +520,8 @@
 #'
 #' @section Checks:
 #' * `tests/testthat/test-r2-law.R`
-#' * `tests/testthat/test-maths-t3.R`
-#' * `tests/testthat/test-maths-t3-gates.R`
+#' * `tests/testthat/test-maths-allocation.R`
+#' * `tests/testthat/test-maths-allocation-gates.R`
 #' * `maths/checks/gate-retained.wl`
 #'
 #' @param total,at Full fraction law and thresholds.
@@ -708,7 +708,7 @@ bt_r2_probability <- function(total, at, shares = list(), quantity = "sd", scale
 #'
 #' @section Checks:
 #' * `tests/testthat/test-r2-law.R`
-#' * `tests/testthat/test-maths-t3.R`
+#' * `tests/testthat/test-maths-allocation.R`
 #'
 #' @param total,at Total prior and thresholds.
 #' @param share,retained Draws of original selected and retained fractions.

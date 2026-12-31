@@ -96,7 +96,7 @@ struct Data {
   //'
   //' @section Checks:
   //' * `tests/testthat/test-rows.R`
-  //' * `tests/testthat/test-maths-t6.R`
+  //' * `tests/testthat/test-maths-likelihood-kernels.R`
   //'
   //' @param eta,length Stacked predictors and their length.
   //' @param scalar,scalars Encoded constants and their number.
@@ -297,7 +297,7 @@ inline double log_interval(double low, double high, bool logit) {
 //'
 //' @section Checks:
 //' * `tests/testthat/test-rows.R`
-//' * `tests/testthat/test-maths-t6.R`
+//' * `tests/testthat/test-maths-likelihood-kernels.R`
 //'
 //' @param d Response data, family and links.
 //' @param i Zero-based row.

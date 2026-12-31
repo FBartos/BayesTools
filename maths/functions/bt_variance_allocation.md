@@ -53,4 +53,4 @@ None recorded
 ## Checks
 
 * `tests/testthat/test-allocation.R`
-* `tests/testthat/test-maths-t3.R`
+* `tests/testthat/test-maths-allocation.R`

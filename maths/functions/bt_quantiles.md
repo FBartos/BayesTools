@@ -38,4 +38,4 @@ None recorded
 ## Checks
 
 * `tests/testthat/test-backend-portability.R`
-* `tests/testthat/test-maths-t7.R`
+* `tests/testthat/test-maths-evidence.R`

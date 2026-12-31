@@ -129,7 +129,7 @@ bridge_sampler.bt_bridge_result <- function(samples, ...) {
 #'
 #' @section Checks:
 #' * `tests/testthat/test-evidence-api.R`
-#' * `tests/testthat/test-maths-t7.R`
+#' * `tests/testthat/test-maths-evidence.R`
 #'
 #' @param x Bridge record or vector of natural log evidences.
 #' @param ... No extra arguments.
@@ -171,7 +171,7 @@ logml.numeric <- logml.bt_bridge_result
 #' None recorded
 #'
 #' @section Checks:
-#' * `tests/testthat/test-maths-t7.R`
+#' * `tests/testthat/test-maths-evidence.R`
 #' * `tests/testthat/test-bridge-native.R`
 #'
 #' @param x Completed bridge record.
@@ -272,7 +272,7 @@ print.bt_bridge_result <- function(x, digits = NULL, ...) {
 #' @section Checks:
 #' * `tests/testthat/test-evidence-api.R`
 #' * `tests/testthat/test-jeffreys.R`
-#' * `tests/testthat/test-maths-t7.R`
+#' * `tests/testthat/test-maths-evidence.R`
 #'
 #' @param x1,x2 Bridge records or numeric log estimates in numerator, denominator order.
 #' @param log Whether to return natural logarithms.
@@ -585,7 +585,7 @@ print.bt_bf_repetitions <- function(x, digits = NULL, scientific = TRUE, ...) {
 #'
 #' @section Checks:
 #' * `tests/testthat/test-evidence-api.R`
-#' * `tests/testthat/test-maths-t7.R`
+#' * `tests/testthat/test-maths-evidence.R`
 #'
 #' @param x,... Records or numeric log evidences.
 #' @param prior_prob Prior weights, equal by default.
@@ -663,7 +663,7 @@ as.data.frame.bt_bf <- function(x, row.names=NULL, optional=FALSE, stringsAsFact
 #'
 #' @section Checks:
 #' * `tests/testthat/test-evidence-api.R`
-#' * `tests/testthat/test-maths-t7.R`
+#' * `tests/testthat/test-maths-evidence.R`
 #'
 #' @param x Repeated comparison.
 #' @param row.names,optional,stringsAsFactors Data frame conversion options.

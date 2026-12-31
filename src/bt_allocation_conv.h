@@ -345,7 +345,7 @@ struct LogPhiSpline {
 //'
 //' @section Checks:
 //' * `maths/checks/contrast-identities.wl`
-//' * `tests/testthat/test-maths-t8.R`
+//' * `tests/testthat/test-maths-hypotheses.R`
 //' * `tests/testthat/test-astra-final-fixes.R`
 //'
 //' @param alpha,beta Positive shape vectors.

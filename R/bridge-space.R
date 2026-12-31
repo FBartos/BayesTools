@@ -34,7 +34,7 @@
 #' @section Checks:
 #' * `maths/checks/bridge-identities.wl`
 #' * `tests/testthat/test-bridge-native.R`
-#' * `tests/testthat/test-maths-t7.R`
+#' * `tests/testthat/test-maths-evidence.R`
 #'
 #' @param x Matrix of free coordinates, one draw per row.
 #' @param lower,upper Coordinate endpoints in column order.
@@ -175,7 +175,7 @@
 #'
 #' @section Checks:
 #' * `tests/testthat/test-bridge-native.R`
-#' * `tests/testthat/test-maths-t7.R`
+#' * `tests/testthat/test-maths-evidence.R`
 #'
 #' @param x Training matrix in the original coordinates.
 #' @param lower,upper Coordinate endpoints.

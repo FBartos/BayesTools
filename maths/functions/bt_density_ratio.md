@@ -53,4 +53,4 @@ None recorded
 ## Checks
 
 * `tests/testthat/test-density-ratio.R`
-* `tests/testthat/test-maths-t8.R`
+* `tests/testthat/test-maths-hypotheses.R`

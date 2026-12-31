@@ -35,7 +35,7 @@
 #'
 #' @section Checks:
 #' * `tests/testthat/test-mcse.R`
-#' * `tests/testthat/test-maths-t7.R`
+#' * `tests/testthat/test-maths-evidence.R`
 #'
 #' @param x Ordered scores from one chain.
 #' @return An estimate of the variance coefficient, before division by chain length.
@@ -112,7 +112,7 @@
 #'
 #' @section Checks:
 #' * `tests/testthat/test-mcse.R`
-#' * `tests/testthat/test-maths-t7.R`
+#' * `tests/testthat/test-maths-evidence.R`
 #'
 #' @param x Finite scores in draw order.
 #' @param chain Chain identifiers, defaulting to one chain.

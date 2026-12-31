@@ -51,7 +51,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-joint-design.R` and `tests/testthat/test-maths-t11.R`
+#' `tests/testthat/test-joint-design.R` and `tests/testthat/test-maths-regression.R`
 #' @noRd
 bt_contributions <- function(model, draws) {
   if (!inherits(model, "bt_model") || is.null(model$design)) .model_stop("Supply a fitted regression specification.")
@@ -200,7 +200,7 @@ bt_basis_inputs <- function(model, draws) {
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-maths-t11.R`, `tests/testthat/test-gaussian-reduced.R`,
+#' `tests/testthat/test-maths-regression.R`, `tests/testthat/test-gaussian-reduced.R`,
 #' `tests/testthat/test-latent-sampler.R` and `tests/testthat/test-rows.R`
 #' @noRd
 bt_regression <- function(design, likelihood, data, priors, nulls = list(), derived = character(),
@@ -386,7 +386,7 @@ bt_regression <- function(design, likelihood, data, priors, nulls = list(), deri
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-joint-design.R` and `tests/testthat/test-maths-t11.R`
+#' `tests/testthat/test-joint-design.R` and `tests/testthat/test-maths-regression.R`
 #' @noRd
 bt_formula_at <- function(fit, newdata = NULL, coefficients = NULL) {
   .require_fit(fit)

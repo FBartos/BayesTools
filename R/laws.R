@@ -121,7 +121,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `maths/checks/scalar-laws.wl`, `tests/testthat/test-maths-t1.R`, `tests/testthat/test-nonlocal-laws.R`
+#' `maths/checks/scalar-laws.wl`, `tests/testthat/test-maths-laws.R`, `tests/testthat/test-nonlocal-laws.R`
 #'
 #' @param x Physical values.
 #' @param location Center.
@@ -496,7 +496,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-laws.R`, `tests/testthat/test-maths-t1.R`
+#' `tests/testthat/test-laws.R`, `tests/testthat/test-maths-laws.R`
 #'
 #' @param law Scalar declaration.
 #' @return Bounds, parameters and log probabilities or a mapped context.
@@ -632,7 +632,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-laws.R`, `tests/testthat/test-nonlocal-laws.R`, `tests/testthat/test-maths-t1.R`, `maths/checks/scalar-laws.wl`
+#' `tests/testthat/test-laws.R`, `tests/testthat/test-nonlocal-laws.R`, `tests/testthat/test-maths-laws.R`, `maths/checks/scalar-laws.wl`
 #'
 #' @param distribution Family name.
 #' @param parameters Family parameters in named or positional order.
@@ -1169,7 +1169,7 @@ bt_law_jags <- function(law, node) {
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-laws.R`, `tests/testthat/test-component-law.R`, `tests/testthat/test-maths-t1.R`
+#' `tests/testthat/test-laws.R`, `tests/testthat/test-component-law.R`, `tests/testthat/test-maths-laws.R`
 #'
 #' @param law Prior law.
 #' @param x Evaluation values.
@@ -1267,7 +1267,7 @@ bt_log_density <- function(law, x) {
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-laws.R`, `tests/testthat/test-maths-t1.R`
+#' `tests/testthat/test-laws.R`, `tests/testthat/test-maths-laws.R`
 #'
 #' @param law Proper scalar law or mixture.
 #' @param x Evaluation values.
@@ -1440,7 +1440,7 @@ bt_tail_index <- function(law) {
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-laws.R`, `tests/testthat/test-nonlocal-laws.R`, `tests/testthat/test-maths-t1.R`
+#' `tests/testthat/test-laws.R`, `tests/testthat/test-nonlocal-laws.R`, `tests/testthat/test-maths-laws.R`
 #'
 #' @param law Proper prior.
 #' @param p Requested probabilities.
@@ -1672,7 +1672,7 @@ bt_rng <- function(law, n) {
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-maths-t1.R`
+#' `tests/testthat/test-maths-laws.R`
 #'
 #' @param law Prior declaration.
 #' @return A positive width or `NULL`.

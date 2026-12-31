@@ -61,4 +61,4 @@ None recorded
 * `maths/checks/bridge-identities.wl`
 * `tests/testthat/test-bridge.R`
 * `tests/testthat/test-structured-bridge.R`
-* `tests/testthat/test-maths-t7.R`
+* `tests/testthat/test-maths-evidence.R`

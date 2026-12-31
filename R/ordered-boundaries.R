@@ -106,7 +106,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-ordinates.R` and `tests/testthat/test-maths-t9.R`.
+#' `tests/testthat/test-ordinates.R` and `tests/testthat/test-maths-contrasts.R`.
 #'
 #' @param law Normalized total law with a finite integral on this side.
 #' @param sign_dir Select positive or negative values.

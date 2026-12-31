@@ -34,7 +34,7 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-component-law.R`, `tests/testthat/test-maths-t1.R`
+#' `tests/testthat/test-component-law.R`, `tests/testthat/test-maths-laws.R`
 #'
 #' @param laws At least two proper scalar component laws.
 #' @return A mixture with normalized probabilities and total weight.
@@ -121,7 +121,7 @@ bt_mixture <- function(laws) {
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-structured-laws.R`, `tests/testthat/test-maths-t1.R`
+#' `tests/testthat/test-structured-laws.R`, `tests/testthat/test-maths-laws.R`
 #'
 #' @param law Prior declaration.
 #' @return A gate or the original declaration.
@@ -179,7 +179,7 @@ bt_spike_gate <- function(law) {
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-component-law.R`, `tests/testthat/test-maths-t1.R`
+#' `tests/testthat/test-component-law.R`, `tests/testthat/test-maths-laws.R`
 #'
 #' @param laws Active independent priors.
 #' @return Cases with selected laws and product probabilities.
@@ -304,7 +304,7 @@ bt_components <- function(laws) {
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-component-law.R`, `tests/testthat/test-maths-t1.R`
+#' `tests/testthat/test-component-law.R`, `tests/testthat/test-maths-laws.R`
 #'
 #' @param law Mixture.
 #' @param x Evaluation values.
@@ -367,7 +367,7 @@ bt_components <- function(laws) {
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-maths-t1.R`, `tests/testthat/test-component-law.R`
+#' `tests/testthat/test-maths-laws.R`, `tests/testthat/test-component-law.R`
 #'
 #' @param law Mixture.
 #' @param x Candidate quantile.
@@ -443,7 +443,7 @@ bt_components <- function(laws) {
 #' None recorded
 #'
 #' @section Checks:
-#' `tests/testthat/test-component-law.R`, `tests/testthat/test-maths-t1.R`
+#' `tests/testthat/test-component-law.R`, `tests/testthat/test-maths-laws.R`
 #'
 #' @param law Mixture.
 #' @param p Probability levels.

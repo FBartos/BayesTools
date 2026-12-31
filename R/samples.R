@@ -89,7 +89,7 @@
 #'
 #' @section Checks:
 #' * `tests/testthat/test-samples.R`
-#' * `tests/testthat/test-maths-t7.R`
+#' * `tests/testthat/test-maths-evidence.R`
 #'
 #' @param chains Matrix or list of chain matrices.
 #' @param events,atoms,defined Row events and coordinate membership masks.
@@ -304,7 +304,7 @@ bt_draws <- function(chains, events = NULL, atoms = NULL, defined = NULL,
 #'
 #' @section Checks:
 #' * `tests/testthat/test-samples.R`
-#' * `tests/testthat/test-maths-t7.R`
+#' * `tests/testthat/test-maths-evidence.R`
 #'
 #' @param sources Draw sources in model order.
 #' @param log_mass One log mass per model.
@@ -367,7 +367,7 @@ bt_ensemble <- function(sources, log_mass) {
 #'
 #' @section Checks:
 #' * `tests/testthat/test-samples.R`
-#' * `tests/testthat/test-maths-t7.R`
+#' * `tests/testthat/test-maths-evidence.R`
 #'
 #' @param plan Original model masses, source blocks and current rows.
 #' @param event Declared name, aligned logical mask or no condition.
@@ -481,7 +481,7 @@ bt_ensemble <- function(sources, log_mass) {
 #'
 #' @section Checks:
 #' * `tests/testthat/test-samples.R`
-#' * `tests/testthat/test-maths-t7.R`
+#' * `tests/testthat/test-maths-evidence.R`
 #'
 #' @param source Original population or earlier projection.
 #' @param quantities Optional coordinate selection.

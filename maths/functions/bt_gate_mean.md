@@ -41,4 +41,4 @@ None recorded
 
 ## Checks
 
-`tests/testthat/test-r2-budget.R`, `tests/testthat/test-maths-t1.R`, `maths/checks/scalar-laws.wl`
+`tests/testthat/test-r2-budget.R`, `tests/testthat/test-maths-laws.R`, `maths/checks/scalar-laws.wl`

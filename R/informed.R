@@ -18,6 +18,7 @@
 #' @references
 #' \insertAllCited{}
 #' @keywords datasets
+NULL
 
 # Literal empirical calibration data from BayesTools c076dc2c. A row is
 # one Cochrane field. Four columns per metric come in this order:

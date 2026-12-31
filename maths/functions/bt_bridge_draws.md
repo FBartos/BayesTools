@@ -28,4 +28,4 @@ None recorded
 
 ## Checks
 
-`tests/testthat/test-bridge-native.R` and `tests/testthat/test-maths-t11.R`
+`tests/testthat/test-bridge-native.R` and `tests/testthat/test-maths-regression.R`

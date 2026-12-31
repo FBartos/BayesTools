@@ -69,4 +69,4 @@ None recorded
 
 ## Checks
 
-`maths/checks/bridge-identities.wl` and `tests/testthat/test-maths-t11.R`
+`maths/checks/bridge-identities.wl` and `tests/testthat/test-maths-regression.R`

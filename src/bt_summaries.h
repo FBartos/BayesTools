@@ -70,7 +70,7 @@ inline void pairwise_prefix(std::vector<double>& w) {
 //'
 //' @section Checks:
 //' * `tests/testthat/test-numerical-ownership.R`
-//' * `tests/testthat/test-maths-t7.R`
+//' * `tests/testthat/test-maths-evidence.R`
 //'
 //' @param draws Defined values by row and quantity.
 //' @param log_weights Log masses for the selected rows.

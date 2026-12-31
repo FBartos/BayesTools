@@ -62,6 +62,6 @@ None recorded
 ## Checks
 
 * `tests/testthat/test-r2-law.R`
-* `tests/testthat/test-maths-t3.R`
-* `tests/testthat/test-maths-t3-gates.R`
+* `tests/testthat/test-maths-allocation.R`
+* `tests/testthat/test-maths-allocation-gates.R`
 * `maths/checks/gate-retained.wl`

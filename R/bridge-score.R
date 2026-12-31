@@ -85,7 +85,7 @@
 #' * `maths/checks/bridge-identities.wl`
 #' * `tests/testthat/test-bridge.R`
 #' * `tests/testthat/test-structured-bridge.R`
-#' * `tests/testthat/test-maths-t7.R`
+#' * `tests/testthat/test-maths-evidence.R`
 #'
 #' @param theta Matrix of free coordinates, in `target$ids` order.
 #' @param target Prior blocks, reconstruction rules and scalar or batch callback.
@@ -185,7 +185,7 @@
 #' @section Checks:
 #' * `maths/checks/bridge-identities.wl`
 #' * `tests/testthat/test-bridge-native.R`
-#' * `tests/testthat/test-maths-t7.R`
+#' * `tests/testthat/test-maths-evidence.R`
 #'
 #' @param w,z Whitened and corresponding unconstrained rows.
 #' @param x Original free coordinates, or `NULL` for proposals.

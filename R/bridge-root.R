@@ -55,7 +55,7 @@
 #'
 #' @section Checks:
 #' * `tests/testthat/test-bridge-native.R`
-#' * `tests/testthat/test-maths-t7.R`
+#' * `tests/testthat/test-maths-evidence.R`
 #'
 #' @param posterior,proposal Log density ratios on the two samples.
 #' @param chain Chain of each posterior row.
