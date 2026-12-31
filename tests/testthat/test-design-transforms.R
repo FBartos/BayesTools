@@ -173,11 +173,15 @@ test_that("integer and double values of a column have the same levels", {
     }
     expect_identical(bt_design(~ factor(platelets, levels = c(100000L, 200000L), labels = c("low", "high")), d)$levels[[1L]], c("low", "high"))
     old <- options(scipen = -5)
-    design <- bt_design(~ factor(platelets == "100000") + factor(platelets == other) + ifelse(platelets == 200000, "top", platelets),
-                        transform(d, other = rep(c("100000", "100000", "200000"), 8)))
-    options(old)
-    levels <- bt_design_levels(design, data.frame(platelets = c(100000, 200000), other = "200000"))
-    expect_identical(unname(lapply(levels, as.character)), list(c("TRUE", "FALSE"), c("FALSE", "TRUE"), c("100000", "top")))
+    design <- tryCatch(bt_design(~ factor(platelets == "100000") + factor(platelets != other) + ifelse(platelets == 200000, "top", platelets) +
+                                   ifelse(platelets != 200000, platelets, "top") + factor(platelets, labels = c(100000, 300000)) +
+                                   factor(platelets, levels = c(200000, 100000), labels = c("high", "low")) +
+                                   factor(ifelse(dose == 1, "control", platelets), levels = c("control", 100000, 200000)),
+                                 transform(d, other = rep(c("100000", "100000", "200000"), 8))), finally = options(old))
+    new <- data.frame(platelets = c(100000, 200000), dose = 4, other = "200000")
+    expected <- list(c("TRUE", "FALSE"), c("TRUE", "FALSE"), c("100000", "top"), c("100000", "top"), c("100000", "300000"), c("low", "high"), c("100000", "200000"))
+    expect_identical(unname(lapply(bt_design_levels(design, new), as.character)), expected)
+    expect_identical(unname(lapply(bt_design_levels(design, new[1L, ]), as.character)), lapply(expected, `[`, 1L))
     # .Machine$integer.max is about 2.1e9.
     sizes <- data.frame(n1 = c(11, 25, 400, 1500), n2 = c(12, 20, 380, 1200))
     storage.mode(sizes$n1) <- storage.mode(sizes$n2) <- type

@@ -22,7 +22,7 @@
     get(names[i], envir = if (names[i] %in% .transform_splines) asNamespace("splines") else if (in_stats[i]) asNamespace("stats") else baseenv())
   })
   own <- list(factor = .transform_factor, as.factor = function(x) if (is.numeric(x)) .transform_factor(x) else as.factor(x),
-              ifelse = .transform_ifelse, "==" = .transform_compare(`==`), "!=" = .transform_compare(`!=`), typed = .transform_typed, smooth_part = .smooth_part)
+              ifelse = .transform_ifelse, c = .transform_c, "==" = .transform_compare(`==`), "!=" = .transform_compare(`!=`), typed = .transform_typed, smooth_part = .smooth_part)
   list2env(utils::modifyList(stats::setNames(out, names), own), parent = emptyenv())
 }
 
@@ -34,9 +34,8 @@
 # See `.transform_text()` for the levels of numbers.
 .transform_factor <- function(x, ...) {
   arguments <- list(x = x, ...)
-  if (is.numeric(x)) {
-    if (is.null(arguments$levels)) arguments$levels <- sort(unique(x))
-    arguments$levels <- unique(.transform_text(arguments$levels))
+  if (is.numeric(x) || is.numeric(arguments$levels)) {
+    arguments$levels <- if (is.null(arguments$levels)) unique(.transform_text(sort(unique(x)))) else .transform_text(arguments$levels)
     arguments$x <- .transform_text(x)
   }
   if (is.numeric(arguments$labels)) arguments$labels <- .transform_text(arguments$labels)
@@ -54,19 +53,27 @@
   }
 }
 
-# ifelse() returns text if a row selects a branch with text.
-# See `.transform_text()` for the numbers of the other branch.
+# See `.transform_text()` for numbers next to text, as in c("control", 100000).
+.transform_c <- function(...) {
+  values <- list(...)
+  if (any(vapply(values, is.character, NA))) values <- lapply(values, function(x) if (is.numeric(x)) .transform_text(x) else x)
+  do.call(c, values)
+}
+
+# ifelse() evaluates a branch only if a row selects it.
+# See `.transform_text()` for numbers in one branch and text in the other.
 .transform_ifelse <- function(test, yes, no) {
-  selected <- as.logical(test)
-  if (is.character(yes) && is.numeric(no) && any(selected, na.rm = TRUE)) no <- .transform_text(no)
-  if (is.character(no) && is.numeric(yes) && any(!selected, na.rm = TRUE)) yes <- .transform_text(yes)
+  if (length(unique(stats::na.omit(as.logical(test)))) == 2L) {
+    if (is.character(yes) && is.numeric(no)) no <- .transform_text(no)
+    if (is.character(no) && is.numeric(yes)) yes <- .transform_text(yes)
+  }
   ifelse(test, yes, no)
 }
 
 # ifelse() has the type of the branches that the rows select. Its values take
 # the type that they have in the training data.
 .transform_typed <- function(value, type) {
-  if (type == "character") return(if (is.numeric(value)) .transform_text(value) else as.character(value))
+  if (type == "character") return(.transform_text(value))
   if (is.character(value) || type == "logical" && !is.logical(value)) {
     stop("ifelse() has ", type, " values in the training data and other values in the new data.", call. = FALSE)
   }
