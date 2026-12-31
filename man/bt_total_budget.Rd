@@ -10,7 +10,7 @@
 \title{Divide a total SD between the terms of a regression and the residual}
 \usage{
 bt_total_budget(design, r2, total, inclusion = 1, total_inclusion = 1,
-  weights = NULL, id = "tau")
+  weights = NULL, id = "tau", unit_variance = NULL)
 
 bt_total_budget_draws(budget, draws)
 
@@ -46,6 +46,11 @@ is zero and leaves no effect of any term.}
 \item{weights}{optional weights of the rows of the design in the variance that a
 term explains.}
 \item{id}{name of the residual SD among the coordinates of the model.}
+\item{unit_variance}{optional list for a residual variance that is the square of
+the coordinate \code{id} times a function of other parameters, such as the mean variance of
+random effects with separate SDs. It has the names \code{ids} of these
+parameters, the \code{node} of the model code with the value of the function, and the
+function \code{value} of a matrix of draws.}
 \item{budget}{the declaration that \code{bt_total_budget()} returns.}
 \item{draws}{matrix of draws with the coefficients and the residual SD as columns.}
 \item{open}{names of the included terms, or a logical matrix with one row per
@@ -60,7 +65,8 @@ returns the log posterior up to a constant and without the prior of the budget.}
 \item{log_likelihood}{function of the numbers of draws and a matrix with their new
 coordinates. It returns the log posterior without the prior of the budget.}
 \item{law}{the prior of an SD in a budget, such as \code{budget$priors$tau}.}
-\item{shares}{list of independent priors between zero and one.}
+\item{shares}{list of independent priors between zero and one, or of draws of
+positive factors of the variance.}
 }
 \description{
 The usual residual SD, such as the heterogeneity of a meta-regression, has a

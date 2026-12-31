@@ -20,8 +20,9 @@
 
 # 'inclusion' is the inclusion probability of the terms for which the
 # declaration states none, and 'total_inclusion' that of the total. 'id' names the
-# residual SD.
-bt_total_budget <- function(design, r2, total, inclusion = 1, total_inclusion = 1, weights = NULL, id = "tau") {
+# residual SD. The residual variance is the square of this SD times the unit
+# variance, which can depend on other parameters of the model.
+bt_total_budget <- function(design, r2, total, inclusion = 1, total_inclusion = 1, weights = NULL, id = "tau", unit_variance = NULL) {
   .design_check(design)
   if (!inherits(r2, "bt_r2")) .total_stop("Supply a prior_R2() declaration.")
   own <- setdiff(unique(design$terms), "intercept")
@@ -54,6 +55,14 @@ bt_total_budget <- function(design, r2, total, inclusion = 1, total_inclusion = 
                  weights = weights,
                  redistribute = r2$gate_action == "redistribute" && any(terms < 1), columns = columns, basis = basis,
                  ids = c(unlist(columns, use.names = FALSE), id)), class = "bt_total_budget")
+  if (!is.null(unit_variance)) {
+    fields <- c("ids", "node", "value")
+    if (!is.list(unit_variance) || !setequal(names(unit_variance), fields) || !is.function(unit_variance$value) || !is.character(unit_variance$ids) ||
+        !is.character(unit_variance$node) || length(unit_variance$node) != 1L || any(unit_variance$ids %in% budget$ids)) {
+      .total_stop("Supply 'unit_variance' as a list of 'ids', 'node' and 'value'.")
+    }
+    budget$unit_variance <- unit_variance
+  }
   budget$gate_prior <- .budget_gate_prior(budget, design, r2)
   budget$priors <- .budget_laws(budget)
   excluded <- Filter(function(law) law$weight < 1, budget$priors)
@@ -147,8 +156,35 @@ bt_total_budget <- function(design, r2, total, inclusion = 1, total_inclusion = 
     id <- budget$columns[[term]][j]
     out[[id]] <- law(term, .budget_range(budget, stats::setNames(1, id), stats::setNames(c(TRUE, TRUE), c(term, budget$id))), budget$terms[[term]], id)
   }
-  out[[budget$id]] <- law(budget$id, .budget_range(budget, stats::setNames(1, budget$id), stats::setNames(TRUE, budget$id)), budget$total_inclusion)
+  range <- if (is.null(budget$unit_variance)) .budget_range(budget, stats::setNames(1, budget$id), stats::setNames(TRUE, budget$id)) else c(0, Inf)
+  out[[budget$id]] <- law(budget$id, range, budget$total_inclusion)
   out
+}
+
+# The residual SD for a unit variance of one, from draws of all parameters
+.unit_sd <- function(budget, draws) {
+  if (is.null(budget$unit_variance)) return(rep(1, nrow(draws)))
+  if (!all(budget$unit_variance$ids %in% colnames(draws))) .total_stop("Supply draws of the parameters of the unit variance.")
+  out <- sqrt(budget$unit_variance$value(draws))
+  if (!is.numeric(out) || length(out) != nrow(draws) || anyNA(out) || any(out <= 0 | out == Inf)) .total_stop("The unit variance has to be positive.")
+  out
+}
+
+# The same budget and coordinates with a unit variance of one
+.unit_budget <- function(budget, draws, unit = .unit_sd(budget, draws)) {
+  force(unit)
+  budget$unit_variance <- NULL
+  draws[, budget$id] <- draws[, budget$id] * unit
+  list(budget = budget, draws = draws)
+}
+
+# The prior of the residual SD of a compiled model averages over the prior of
+# the unit variance.
+.unit_law <- function(model, draws = 40000L) {
+  budget <- model$structured$budget
+  law <- model$priors[[budget$id]]
+  unit <- bt_with_seed(1L, .unit_sd(budget, bt_prior_draws(model, draws, budget$unit_variance$ids)$values))
+  bt_total_budget_fraction(law, list(1 / unit^2))
 }
 
 # The prior of the realized share of all terms, given that the total and at least
@@ -169,8 +205,13 @@ bt_total_budget_share <- function(budget) {
 # roots of independent shares
 bt_total_budget_fraction <- function(law, shares) {
   if (!inherits(law, "budget_law") || law$lower < 0) .total_stop("Supply the prior of a standard deviation in a bt_total_budget().")
-  valid <- vapply(shares, function(share) inherits(share, "bt_law") && !inherits(share, c("structured_law", "bt_mixture")) && share$lower >= 0 && share$upper <= 1, NA)
-  if (!all(valid)) .total_stop("Supply laws between zero and one for the shares.")
+  valid <- vapply(shares, function(share) {
+    if (is.numeric(share)) return(length(share) > 1L && all(is.finite(share) & share >= 0))
+    inherits(share, "bt_law") && !inherits(share, c("structured_law", "bt_mixture")) && share$lower >= 0 && share$upper <= 1
+  }, NA)
+  if (!all(valid)) .total_stop("Supply laws between zero and one or draws for the shares.")
+  # Draws become a few groups with the range of all SDs.
+  shares <- lapply(shares, function(share) if (is.numeric(share)) c(.group_multiples(sqrt(share)), list(lower = 0, upper = Inf)) else share)
   law$fractions <- c(law$fractions, shares)
   for (side in c("lower", "upper")) law[[side]] <- law[[side]] * prod(sqrt(vapply(shares, `[[`, 0, side)))
   law
@@ -199,7 +240,11 @@ bt_total_budget_fraction <- function(law, shares) {
       if (!all(keep)) states <- states[which(keep)[sample.int(sum(keep), draws, replace = TRUE)], , drop = FALSE]
       simulation <- .budget_simulation(budget, draws, states)
       multiple <- if (law$part == "R2") simulation$part else simulation$multiple[, law$id]
-      for (share in law$fractions) multiple <- multiple * sqrt(.stratified_rng(share, draws)$value)
+      for (share in law$fractions) {
+        multiple <- multiple * if (inherits(share, "bt_law")) sqrt(.stratified_rng(share, draws)$value) else {
+          share$multiple[sample.int(length(share$multiple), draws, replace = TRUE, prob = share$weight)]
+        }
+      }
       .group_multiples(multiple)
     })
     .budget_factors$key <- key
@@ -273,7 +318,7 @@ bt_total_budget_fraction <- function(law, shares) {
 .budget_zero_order <- function(law) min(unlist(.budget_zero_orders(law)))
 
 .budget_zero_orders <- function(law) {
-  c(.budget_factor_orders(law), 2 * vapply(law$fractions, bt_zero_order, 0))
+  c(.budget_factor_orders(law), 2 * vapply(Filter(function(share) inherits(share, "bt_law"), law$fractions), bt_zero_order, 0))
 }
 
 .budget_factor_orders <- function(law) {
@@ -311,7 +356,8 @@ bt_total_budget_fraction <- function(law, shares) {
     rest <- sprintf("(1 - %s) + %s * (%s)", share, share, closed)
   }
   names(fraction) <- names(open)
-  value <- c(stats::setNames(p$define(sprintf("%s * sqrt(%s)", scale, rest)), budget$id))
+  unit <- if (is.null(budget$unit_variance)) "" else sprintf(" / sqrt(%s)", budget$unit_variance$node)
+  value <- c(stats::setNames(p$define(sprintf("%s * sqrt(%s)%s", scale, rest, unit)), budget$id))
   directions <- character()
   for (term in names(budget$columns)) {
     ids <- budget$columns[[term]]
@@ -543,6 +589,7 @@ bt_total_budget_fraction <- function(law, shares) {
 bt_total_budget_draws <- function(budget, draws) {
   if (!inherits(budget, "bt_total_budget")) .total_stop("Supply a bt_total_budget() declaration.")
   if (!is.matrix(draws) || !is.numeric(draws) || !all(budget$ids %in% colnames(draws))) .total_stop("Supply draws of all coordinates of the budget.")
+  draws <- .unit_budget(budget, draws)$draws
   explained <- vapply(names(budget$columns), function(term) .budget_variance(budget, term, draws), numeric(nrow(draws)))
   dim(explained) <- c(nrow(draws), length(budget$columns))
   colnames(explained) <- names(budget$columns)
@@ -577,6 +624,12 @@ bt_total_budget_draws <- function(budget, draws) {
 bt_total_budget_density <- function(budget, draws, open = names(budget$terms)) {
   if (!inherits(budget, "bt_total_budget")) .total_stop("Supply a bt_total_budget() declaration.")
   .check_open(budget, draws, open)
+  if (!is.null(budget$unit_variance)) {
+    unit <- .unit_sd(budget, draws)
+    scaled <- .unit_budget(budget, draws, unit)
+    present <- if (is.matrix(open)) open[, budget$id] else TRUE
+    return(bt_total_budget_density(scaled$budget, scaled$draws, open) + ifelse(present, log(unit), 0))
+  }
   if (is.matrix(open)) {
     out <- numeric(nrow(draws))
     key <- do.call(paste0, unname(as.data.frame(open + 0L)))
@@ -643,6 +696,12 @@ bt_total_budget_line <- function(budget, draws, direction, open = names(budget$t
   if (!valid(draws) || !valid(direction) || nrow(draws) != nrow(direction)) {
     .total_stop("Supply draws and directions of all coordinates of the budget without missing values.")
   }
+  if (!is.null(budget$unit_variance)) {
+    unit <- .unit_sd(budget, draws)
+    direction[, budget$id] <- direction[, budget$id] * unit
+    scaled <- .unit_budget(budget, draws, unit)
+    return(bt_total_budget_line(scaled$budget, scaled$draws, direction, open))
+  }
   draws <- draws[, ids, drop = FALSE]
   direction <- direction[, ids, drop = FALSE]
   .check_open(budget, draws, open)
@@ -687,6 +746,12 @@ bt_total_budget_line <- function(budget, draws, direction, open = names(budget$t
 # posterior besides the prior of the budget. The density is smooth in
 # u = asinh((x - center) / scale) of each draw, see bt_total_budget_line().
 bt_total_budget_plan <- function(budget, x, draws, direction, open, log_kernel, gaussian = NULL, nuisance = NULL, lower = -Inf, upper = Inf) {
+  if (!is.null(budget$unit_variance)) {
+    unit <- .unit_sd(budget, draws)
+    direction[, budget$id] <- direction[, budget$id] * unit
+    scaled <- .unit_budget(budget, draws, unit)
+    return(bt_total_budget_plan(scaled$budget, x, scaled$draws, direction, open, log_kernel, gaussian, nuisance, lower, upper))
+  }
   line <- bt_total_budget_line(budget, draws, direction, open)
   n <- length(x)
   if (nrow(line) != n) .total_stop("Supply one draw of the coordinates for every value.")
@@ -741,6 +806,14 @@ bt_total_budget_plan <- function(budget, x, draws, direction, open, log_kernel, 
 bt_total_budget_polar <- function(budget, part = c("total", "R2"), draws, open, log_likelihood, nuisance = NULL) {
   part <- match.arg(part)
   .check_open(budget, draws, open)
+  if (!is.null(budget$unit_variance)) {
+    unit <- .unit_sd(budget, draws)
+    scaled <- .unit_budget(budget, draws, unit)
+    return(bt_total_budget_polar(scaled$budget, part, scaled$draws, open, nuisance = nuisance, log_likelihood = function(i, moved) {
+      moved[, budget$id] <- moved[, budget$id] / unit[i]
+      log_likelihood(i, moved)
+    }))
+  }
   draws <- draws[, budget$ids, drop = FALSE]
   now <- bt_total_budget_draws(budget, draws)
   if (any(now$total <= 0)) .total_stop("Supply draws with a positive total.")

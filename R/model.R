@@ -233,13 +233,15 @@ bt_model <- function(syntax, data, priors, nodes = names(priors), groups = names
     }
     physical_replay <- list(program = paste(c("model {", input, equations, "}"), collapse = "\n"), data = observed_data)
   }
-  bt_record("bt_model", list(program = program, modules = if (grepl("dbtbetalogit|btelement|dbtflat|dbtreciprocal|dbtgammashape", program)) "BayesTools", data = data, priors = priors, replay = replay,
+  fields <- list(program = program, modules = if (grepl("dbtbetalogit|btelement|dbtflat|dbtreciprocal|dbtgammashape", program)) "BayesTools", data = data, priors = priors, replay = replay,
     physical_replay = physical_replay,
     logit_nodes = logit_nodes, branch_logits = branch_logits, mixtures = mixtures,
     nulls = nulls, groups = setNames(groups, ids), gates = gates, inclusion = mass,
     bindings = bindings, monitor = monitor, design = design,
     scale = scale, auxiliary = auxiliary, structured = structured, modifiers = modifiers,
-    component_scales = component_scales, aliases = aliases, reduced = reduced, sites = sites, gate_prior = gate_prior, improper = improper))
+    component_scales = component_scales, aliases = aliases, reduced = reduced, sites = sites, gate_prior = gate_prior, improper = improper)
+  if (!is.null(budget$unit_variance)) fields$priors[[budget$id]] <- .unit_law(structure(fields, class = "bt_model"))
+  bt_record("bt_model", fields)
 }
 
 bt_fit <- function(model, ..., samplers = NULL) {

@@ -643,3 +643,51 @@ test_that("the posterior densities of the total and of the share agree with inte
     expect_equal(bt_ordinate(plan, at)$values, exact, tolerance = .06)
   }
 })
+
+test_that("the residual variance can depend on other parameters", {
+  # Two groups with SDs tau and tau * exp(g), whose mean variance divides the total
+  data <- split_data
+  late <- rep(c(0, 1), length.out = 13)
+  design <- bt_design(~ x, data)
+  value <- function(draws) mean(1 - late) + mean(late) * exp(2 * draws[, "g"])
+  half <- prior("normal", list(0, .5), list(0, Inf))
+  budget <- bt_total_budget(design, prior_R2(), half, unit_variance = list(ids = "g", node = "unitVariance", value = value))
+  model <- bt_regression(design, c("unitVariance <- (1 - meanLate) + meanLate * exp(2 * g)",
+                                   "for(i in 1:N){ y[i] ~ dnorm(eta[i], 1 / (v[i] + pow(tau * exp(g * late[i]), 2))) }"),
+                         list(y = data$y, v = data$v, late = late, meanLate = mean(late)), list(intercept = prior("normal", list(0, 1)), g = prior("normal", list(0, .5))),
+                         budget = budget)
+  fit <- bt_fit(model, chains = 4, burnin = 500, sample = 4000, adapt = 500, seed = 1, silent = TRUE)
+  draws <- as.matrix(bt_samples(fit$population))
+  x <- design$matrix[, 2L]
+  id <- design$ids[2L]
+  loglik <- function(b, tau, g) {
+    w <- 1 / (outer(tau^2 * exp(2 * g), late) + outer(tau^2, 1 - late) + rep(data$v, each = length(tau)))
+    r <- matrix(data$y, length(tau), 13L, byrow = TRUE) - outer(b, x)
+    precision <- rowSums(w) + 1
+    .5 * (rowSums(log(w)) - log(precision) - rowSums(w * r^2) + rowSums(w * r)^2 / precision) - 13 / 2 * log(2 * pi)
+  }
+  grid <- expand.grid(total = stats::qnorm(.5 + split_grid(60) / 2) * .5, share = split_grid(60), g = stats::qnorm(split_grid(60)) * .5, sign = c(-1, 1))
+  b <- grid$sign * grid$total * sqrt(grid$share / mean(x^2))
+  tau <- grid$total * sqrt((1 - grid$share) / value(cbind(g = grid$g)))
+  weight <- exp(loglik(b, tau, grid$g))
+  exact <- vapply(list(b, tau, grid$g, grid$total, grid$share), stats::weighted.mean, 0, w = weight)
+  own <- bt_total_budget_draws(budget, draws)
+  sampled <- cbind(draws[, id], draws[, "tau"], draws[, "g"], own$total, own$R2)
+  expect_lt(max(abs(colMeans(sampled) - exact) / apply(sampled, 2, stats::sd)), .06)
+
+  evidence <- bt_bridge(fit, function(theta) {
+    sum(stats::dnorm(data$y, theta[["mu_intercept"]] + theta[[id]] * x, sqrt(data$v + (theta[["tau"]] * exp(theta[["g"]] * late))^2), log = TRUE))
+  })
+  expect_lt(abs(evidence$logml - log(mean(weight))), .03)
+
+  # The prior of tau averages over that of the other parameter.
+  set.seed(1)
+  n <- 2e5
+  whole <- .5 * abs(stats::rnorm(n))
+  share <- stats::runif(n)
+  exact <- whole * sqrt((1 - share) / value(cbind(g = .5 * stats::rnorm(n))))
+  p <- c(.1, .5, .9)
+  expect_lt(max(abs(bt_cdf(model$priors$tau, stats::quantile(exact, p)) - p)), .01)
+  expect_equal(bt_linear_probability(model, stats::setNames(c(1, 1), c(id, "tau")), .3)$above,
+               mean(sample(c(-1, 1), n, TRUE) * whole * sqrt(share / mean(x^2)) + exact > .3), tolerance = .02)
+})

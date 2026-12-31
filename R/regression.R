@@ -89,7 +89,9 @@ bt_regression <- function(design, likelihood, data, priors, nulls = list(), deri
   if (!is.null(budget)) {
     if (!inherits(budget, "bt_total_budget") || !all(setdiff(budget$ids, budget$id) %in% design$ids)) .total_stop("Supply a bt_total_budget() of this design.")
     if (!.budget_matches(budget, design)) .total_stop("The division of the total SD belongs to another design. Declare it with the design of the regression.")
-    if (!is.null(scale) || length(component_scales) || !is.null(gaussian)) .total_unavailable("The residual of a divided total SD is one SD of the likelihood.")
+    if (!is.null(scale) && is.null(budget$unit_variance) || length(component_scales) || !is.null(gaussian)) {
+      .total_unavailable("The residual of a divided total SD is one SD of the likelihood.")
+    }
     own <- function(laws, declared) all(vapply(intersect(names(laws), budget$ids), function(id) identical(laws[[id]], declared[[id]]), NA))
     if (!own(priors, budget$priors) || !own(nulls, budget$nulls)) {
       .total_stop("The coordinates of a divided total SD have no priors of their own.")
@@ -196,8 +198,8 @@ bt_regression <- function(design, likelihood, data, priors, nulls = list(), deri
       groups <- c(groups, paste0("scale:", scale$terms[slopes]))
       terms <- paste(sprintf("%s * XS[i,%d]", scale_nodes, seq_along(slopes)), collapse = " + ")
     }
-    # The prior of tau may depend on the relative SDs, but not on tau itself.
-    code <- c(code, if ("tau" %in% names(improper)) sprintf("for(i in 1:N){ relative[i] <- exp(%s); spread[i] <- tau * relative[i] }", terms) else
+    # tau may depend on the relative SDs, but not on their product.
+    code <- c(code, if ("tau" %in% names(improper) || !is.null(budget)) sprintf("for(i in 1:N){ relative[i] <- exp(%s); spread[i] <- tau * relative[i] }", terms) else
       sprintf("for(i in 1:N){ spread[i] <- tau * exp(%s) }", terms))
   }
   for (j in seq_along(component_scales)) {

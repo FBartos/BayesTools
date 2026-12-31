@@ -27,6 +27,9 @@ bt_prior_draws <- function(model, draws, ids = names(model$priors)) .prior_draws
   # An alias has the draws of its owner.
   owners <- ifelse(ids %in% names(model$aliases), unname(model$aliases[ids]), ids)
   own <- unique(owners)
+  unit <- model$structured$budget$unit_variance
+  if (!model$structured$budget$id %in% own) unit <- NULL
+  own <- union(own, unit$ids)
   laws <- c(model$priors[own], model$nulls[intersect(own, names(model$nulls))])
   budget <- model$structured$budget
   if (!any(own %in% budget$ids)) budget <- NULL
@@ -59,6 +62,12 @@ bt_prior_draws <- function(model, draws, ids = names(model$priors)) .prior_draws
       values[side$rows, id] <- x$value
       points[side$rows, id] <- x$point
     }
+  }
+  if (!is.null(unit)) {
+    id <- model$structured$budget$id
+    size <- .unit_sd(model$structured$budget, values)
+    values[, id] <- values[, id] / size
+    budget$multiple[, id] <- budget$multiple[, id] / size
   }
   take <- function(x) matrix(x[, owners], draws, dimnames = list(NULL, ids))
   list(values = take(values), gates = gates, points = take(points), budget = budget)

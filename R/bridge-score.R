@@ -58,7 +58,10 @@
     density <- .law_log_density(block$context, as.numeric(theta[, block$ids, drop = FALSE]))
     prior <- prior + rowSums(matrix(density, nrow = n))
   }
-  if (!is.null(target$budget)) prior <- prior + bt_total_budget_density(target$budget$budget, theta, target$budget$open)
+  if (!is.null(target$budget)) {
+    values <- if (is.null(target$budget$budget$unit_variance)) theta else .bridge_values(theta, target)
+    prior <- prior + bt_total_budget_density(target$budget$budget, values, target$budget$open)
+  }
   if (anyNA(prior) || any(prior == Inf)) .bridge_error("The bridge log prior cannot be represented.")
   keep <- is.finite(prior)
   if (any(keep)) {
