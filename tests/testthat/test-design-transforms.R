@@ -166,12 +166,29 @@ test_that("integer and double values of a column have the same levels", {
     # in any rows
     new <- bt_design_levels(design, data.frame(platelets = c(100000, 100000.5), dose = 4))
     expect_identical(as.character(new[["factor(platelets)"]]), c("100000", NA))
+    # as numbers or as text in the formula
+    for (formula in list(~ factor(platelets, levels = c(200000, 100000)), ~ factor(platelets, levels = c("200000", "100000")),
+                         ~ factor(platelets, levels = c(200000L, 100000L)))) {
+      expect_identical(bt_design(formula, d)$levels[[1L]], c("200000", "100000"))
+    }
+    expect_identical(bt_design(~ factor(platelets, levels = c(100000L, 200000L), labels = c("low", "high")), d)$levels[[1L]], c("low", "high"))
+    old <- options(scipen = -5)
+    design <- bt_design(~ factor(platelets == "100000") + factor(platelets == other) + ifelse(platelets == 200000, "top", platelets),
+                        transform(d, other = rep(c("100000", "100000", "200000"), 8)))
+    options(old)
+    levels <- bt_design_levels(design, data.frame(platelets = c(100000, 200000), other = "200000"))
+    expect_identical(unname(lapply(levels, as.character)), list(c("TRUE", "FALSE"), c("FALSE", "TRUE"), c("100000", "top")))
     # .Machine$integer.max is about 2.1e9.
     sizes <- data.frame(n1 = c(11, 25, 400, 1500), n2 = c(12, 20, 380, 1200))
     storage.mode(sizes$n1) <- storage.mode(sizes$n2) <- type
     design <- bt_design(~ sqrt((n1 + n2) / (n1 * n2)), sizes, scale = FALSE, center = FALSE)
     expect_equal(bt_design_at(design, data.frame(n1 = 1e6, n2 = 1e6))[[2L]], sqrt(2e-6))
   }
+  sizes <- data.frame(n1 = c(11L, 25L, 400L, 150000L), n2 = c(12L, 20L, 380L, 120000L))
+  design <- bt_design(~ I(n1 * n2), sizes, scale = FALSE, center = FALSE)
+  expect_equal(design$matrix[[4L, 2L]], 1.8e10)
+  expect_equal(bt_design_at(design, data.frame(n1 = 1000000L, n2 = 1000000L))[[2L]], 1e12)
+  expect_identical(bt_design(~ factor(x, labels = c("a", "b")), data.frame(x = c(.3, .1 + .2, .5)))$levels[[1L]], c("a", "b"))
 })
 
 test_that("a numeric predictor is crossed with the factor that reads its column", {

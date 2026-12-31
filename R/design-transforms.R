@@ -21,13 +21,52 @@
   out <- lapply(seq_along(names), function(i) {
     get(names[i], envir = if (names[i] %in% .transform_splines) asNamespace("splines") else if (in_stats[i]) asNamespace("stats") else baseenv())
   })
-  list2env(c(stats::setNames(out, names), typed = .transform_typed, smooth_part = .smooth_part), parent = emptyenv())
+  own <- list(factor = .transform_factor, as.factor = function(x) if (is.numeric(x)) .transform_factor(x) else as.factor(x),
+              ifelse = .transform_ifelse, "==" = .transform_compare(`==`), "!=" = .transform_compare(`!=`), typed = .transform_typed, smooth_part = .smooth_part)
+  list2env(utils::modifyList(stats::setNames(out, names), own), parent = emptyenv())
+}
+
+# The text of numbers in a call. as.character() writes 1e+05 for a double and
+# 100000 for an integer, and depends on options(scipen).
+# See `bt_group_text()` for the digits.
+.transform_text <- function(x) bt_group_text(if (is.numeric(x)) as.double(x) + 0 else as.character(x))
+
+# See `.transform_text()` for the levels of numbers.
+.transform_factor <- function(x, ...) {
+  arguments <- list(x = x, ...)
+  if (is.numeric(x)) {
+    if (is.null(arguments$levels)) arguments$levels <- sort(unique(x))
+    arguments$levels <- unique(.transform_text(arguments$levels))
+    arguments$x <- .transform_text(x)
+  }
+  if (is.numeric(arguments$labels)) arguments$labels <- .transform_text(arguments$labels)
+  do.call(factor, arguments)
+}
+
+# See `.transform_text()` for the comparison of a number with text.
+.transform_compare <- function(compare) {
+  function(e1, e2) {
+    if (is.numeric(e1) != is.numeric(e2) && !is.logical(e1) && !is.logical(e2)) {
+      e1 <- .transform_text(e1)
+      e2 <- .transform_text(e2)
+    }
+    compare(e1, e2)
+  }
+}
+
+# ifelse() returns text if a row selects a branch with text.
+# See `.transform_text()` for the numbers of the other branch.
+.transform_ifelse <- function(test, yes, no) {
+  selected <- as.logical(test)
+  if (is.character(yes) && is.numeric(no) && any(selected, na.rm = TRUE)) no <- .transform_text(no)
+  if (is.character(no) && is.numeric(yes) && any(!selected, na.rm = TRUE)) yes <- .transform_text(yes)
+  ifelse(test, yes, no)
 }
 
 # ifelse() has the type of the branches that the rows select. Its values take
 # the type that they have in the training data.
 .transform_typed <- function(value, type) {
-  if (type == "character") return(as.character(value))
+  if (type == "character") return(if (is.numeric(value)) .transform_text(value) else as.character(value))
   if (is.character(value) || type == "logical" && !is.logical(value)) {
     stop("ifelse() has ", type, " values in the training data and other values in the new data.", call. = FALSE)
   }
@@ -214,20 +253,7 @@
     } else if (name %in% c("factor", "as.factor") && is.null(node$levels)) {
       labels <- node$labels
       node$labels <- NULL
-      levels <- levels(evaluate(node))
-      values <- evaluate(node$x)
-      if (is.numeric(values)) {
-        # the numbers, so that 1e+05 is written as 100000
-        values <- sort(unique(as.double(values))) + 0
-        values <- values[!duplicated(as.character(values))]
-        if (is.null(labels)) {
-          whole <- values == round(values) & abs(values) < 1e15
-          labels <- as.character(values)
-          labels[whole] <- sprintf("%.0f", values[whole])
-        }
-        levels <- values
-      }
-      node <- call("factor", node$x, levels = levels)
+      node <- call("factor", node$x, levels = levels(evaluate(node)))
       node$labels <- labels
     }
     list(call = node, rows = TRUE)
@@ -258,8 +284,7 @@
         if (type == "numeric") "numeric" else "categorical", " values of ", name, ".")
     }
     levels <- transform$levels[[name]]
-    # A product of integers can overflow, and as.character() writes 100000 in
-    # another way than the integer.
+    # A product of integers can overflow.
     if (is.null(levels)) return(if (now == "numeric") as.double(x) else x)
     x <- as.character(x)
     if (!all(x %in% levels)) .design_stop(paste("Missing or unknown factor level for", name), "BayesTools_design_level")
