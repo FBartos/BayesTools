@@ -159,7 +159,7 @@ predictor that is a call, within the range of the training data.
 For categorical calls on numeric inputs it uses observed examples of
 the resulting levels, for several inputs from the same row. Factors that
 share a column with such a call take it from the same row as well. A term
-is refused if no values of its columns give a combination of its levels. A
+is refused if these settings do not give every combination of its levels. A
 numeric grid requires distinct finite settings.
 
 \code{bt_formula_axes()} returns a list with one element per predictor of

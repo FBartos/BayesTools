@@ -528,7 +528,7 @@ bt_term_label <- function(id) {
 
   reads <- .design_reads(names(Filter(.design_categorical, input)), transforms)
   lapply(.design_joint(reads), function(set) {
-    levels <- as.data.frame(lapply(input[set], factor), optional = TRUE)
+    levels <- as.data.frame(lapply(input[set], as.character), optional = TRUE)
     rows <- !duplicated(levels)
     list(levels = levels[rows, , drop = FALSE], data = data[rows, unique(unlist(reads[set])), drop = FALSE])
   })
@@ -772,7 +772,7 @@ NULL
 #' For categorical calls on numeric inputs it uses observed examples of
 #' the resulting levels, for several inputs from the same row. Factors that
 #' share a column with such a call take it from the same row as well. A term
-#' is refused if no values of its columns give a combination of its levels. A
+#' is refused if these settings do not give every combination of its levels. A
 #' numeric grid requires distinct finite settings.
 #'
 #' `bt_formula_axes()` returns a list with one element per predictor of
@@ -991,9 +991,11 @@ bt_design_levels <- function(design, newdata) {
 #'    call on several inputs takes them together from one observed row per
 #'    level, because other combinations may give no fitted level. Categorical
 #'    predictors that share an input with it take one row for each combination
-#'    of their levels, observed if possible. Inputs that a numeric predictor
-#'    of the term reads as well are crossed. The grid is refused if a row has
-#'    no fitted level or a combination of levels is missing.
+#'    of their levels, observed if possible. A level that the data do not have
+#'    is kept if the settings give it in every combination. Inputs that a
+#'    numeric predictor of the term reads as well are crossed over their
+#'    values in these rows. The grid is refused if a row has no fitted level
+#'    or a combination of observed levels is missing.
 #' 3. `expand.grid()` crosses `settings` once per input, including a shared
 #'    source only once. An intercept-only formula gives one empty row.
 #'
@@ -1024,7 +1026,9 @@ bt_grid <- function(design, term) {
   }
   if (!length(design$variables)) return(data.frame(row.names = 1L))
   axes <- design$variables[design$columns[match(term, design$terms), ] > 0L]
+  shared <- list()
   settings <- function(v) {
+    if (length(shared[[v]])) return(shared[[v]])
     vary <- v %in% design$sources[[term]]
     reference <- design$references[[v]]
     # A categorical predictor such as cut(x, breaks) varies over its levels.
@@ -1048,6 +1052,11 @@ bt_grid <- function(design, term) {
   }
   cross <- function(columns) expand.grid(lapply(stats::setNames(nm = columns), settings), KEEP.OUT.ATTRS = FALSE, stringsAsFactors = FALSE)
   complete <- function(levels) nrow(unique(levels)) == prod(vapply(levels, function(x) length(unique(x)), 1L))
+  observed <- function(set) {
+    x <- Filter(function(x) all(set %in% names(x$levels)), design$combinations)[[1L]]
+    rows <- !duplicated(x$levels[set])
+    x$data[rows, unique(unlist(reads[set])), drop = FALSE]
+  }
   refuse <- function(set) {
     .design_stop(paste0("Cannot construct reference settings for '", term, "'. The columns of ", paste(set, collapse = " and "),
                         " do not give every combination of its predictors."))
@@ -1061,22 +1070,23 @@ bt_grid <- function(design, term) {
   sets <- .design_joint(reads[factors])
   crossed <- vapply(sets, function(set) any(unlist(reads[set]) %in% numeric), NA)
   combinations <- lapply(sets[!crossed], function(set) {
-    columns <- unique(unlist(reads[set]))
-    observed <- Filter(function(x) all(set %in% names(x$levels)), design$combinations)[[1L]]
-    levels <- observed$levels[set]
-    data <- observed$data[columns]
-    if (!complete(levels)) {
-      # Columns that were not observed together can also give a combination of levels.
-      other <- cross(columns)
-      known <- .design_levels(design, other, set)
-      keep <- stats::complete.cases(known)
-      levels <- rbind(levels, known[keep, , drop = FALSE])
-      data <- rbind(data, other[keep, , drop = FALSE])
-      if (!complete(levels)) refuse(set)
+    data <- observed(set)
+    seen <- .design_levels(design, data, set)
+    # Columns that were not observed together can also give a combination of
+    # levels, and a level that the data do not have.
+    data <- rbind(data, cross(names(data)))
+    levels <- .design_levels(design, data, set)
+    keep <- !duplicated(levels) & stats::complete.cases(levels)
+    if (!complete(levels[keep, , drop = FALSE])) {
+      keep <- keep & Reduce(`&`, Map(`%in%`, levels, seen))
+      if (!complete(levels[keep, , drop = FALSE])) refuse(set)
     }
-    rows <- which(!duplicated(levels))
-    data[rows[do.call(order, unname(rev(as.list(levels[rows, , drop = FALSE]))))], , drop = FALSE]
+    data[keep, , drop = FALSE][do.call(order, unname(rev(as.list(levels[keep, , drop = FALSE])))), , drop = FALSE]
   })
+  # The settings of a crossed column are those of the observed combinations.
+  for (set in sets[crossed]) for (v in names(rows <- observed(set))) {
+    if (is.null(design$references[[v]]$values) && is.null(design$levels[[v]])) shared[[v]] <- sort(unique(c(shared[[v]], rows[[v]])))
+  }
   together <- unlist(lapply(combinations, names))
   rows <- lapply(combinations, function(x) seq_len(nrow(x)))
   names(rows) <- sprintf(".row%d", seq_along(rows))

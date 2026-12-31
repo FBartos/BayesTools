@@ -260,7 +260,7 @@
   label <- transform$label
   n <- nrow(data)
   value <- tryCatch(.transform_eval(transform$bound, columns), error = function(e) .transform_stop(label, conditionMessage(e)))
-  if (is.logical(value) && anyNA(value)) value <- as.double(value)
+  if (!unknown && is.logical(value) && anyNA(value)) value <- as.double(value)
   if (is.numeric(value)) {
     if (length(dim(value)) == 2L && ncol(value) > 1L) {
       value <- matrix(value, nrow(value), dimnames = list(NULL, colnames(value)))

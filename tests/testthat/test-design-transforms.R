@@ -117,12 +117,31 @@ test_that("factors that share columns take every combination of their levels fro
   grid <- bt_grid(design, "factor(x > z):factor(x)")
   expect_equal(grid$x, c(1, 1, 2, 2, 3, 3))
   expect_identical(grid$x > grid$z, rep(c(FALSE, TRUE), 3))
-  # A numeric predictor keeps its own settings of the shared column.
+  # Settings without a value of the function are left out.
+  d <- data.frame(age = rep(c(46, 42, 42, 44), 6), onset = rep(c(43, 35, 41, 35), 6))
+  design <- bt_design(~ I(log(age - onset) > 1.5) * factor(age), d)
+  expect_identical(qr(bt_design_at(design, bt_grid(design, utils::tail(design$terms, 1L))))$rank, 6L)
+  # So is a level without data, unless the settings give it in every combination.
+  d <- data.frame(x = rep(c(2, 9, 3, 7), 6), z = rep(c(1, 8, 4, 9), 6))
+  design <- bt_design(~ cut((x + z) / 2, c(0, 4, 5, 10)) * factor(z > x), d)
+  grid <- bt_grid(design, utils::tail(design$terms, 1L))
+  expect_identical(as.integer(cut((grid$x + grid$z) / 2, c(0, 4, 5, 10))), rep(1:3, 2))
+  expect_identical(grid$z > grid$x, rep(c(FALSE, TRUE), each = 3))
+  design <- bt_design(~ cut((x + z) / 2, c(0, 5, 10, 90)) * factor(z > x), d)
+  expect_identical(nrow(bt_grid(design, utils::tail(design$terms, 1L))), 4L)
+})
+
+test_that("a numeric predictor is crossed with the factor that reads its column", {
+  d <- data.frame(x = c(1, 2, 3, 4), z = c(0, 3, 2, 1))
   design <- bt_design(~ x * factor(x > z), d, scale = FALSE)
-  grid <- bt_grid(design, "x:factor(x > z)")
-  expect_identical(nrow(grid), length(unique(grid$x)) * length(unique(grid$z)))
-  expect_setequal(grid$x > grid$z, c(FALSE, TRUE))
-  expect_false(anyNA(bt_design_at(design, grid)))
+  expect_equal(bt_grid(design, "x:factor(x > z)"), expand.grid(x = c(1, 2), z = c(0, 3)), ignore_attr = TRUE)
+  # The settings give every combination that the data have.
+  set.seed(1)
+  d <- data.frame(age = round(runif(40, 20, 60)), onset = round(runif(40, 10, 50)))
+  design <- bt_design(~ age * factor(age > onset) * factor(onset > 35), d)
+  expect_identical(nrow(unique(bt_design_levels(design, d))), 4L)
+  grid <- bt_grid(design, "age:factor(age > onset):factor(onset > 35)")
+  expect_identical(nrow(unique(bt_design_levels(design, grid))), 4L)
 })
 
 test_that("levels at new rows use the quantities of the training data", {

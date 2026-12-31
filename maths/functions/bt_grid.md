@@ -29,9 +29,11 @@ product of the settings.
    call on several inputs takes them together from one observed row per
    level, because other combinations may give no fitted level. Categorical
    predictors that share an input with it take one row for each combination
-   of their levels, observed if possible. Inputs that a numeric predictor
-   of the term reads as well are crossed. The grid is refused if a row has
-   no fitted level or a combination of levels is missing.
+   of their levels, observed if possible. A level that the data do not have
+   is kept if the settings give it in every combination. Inputs that a
+   numeric predictor of the term reads as well are crossed over their
+   values in these rows. The grid is refused if a row has no fitted level
+   or a combination of observed levels is missing.
 3. `expand.grid()` crosses `settings` once per input, including a shared
    source only once. An intercept-only formula gives one empty row.
 
