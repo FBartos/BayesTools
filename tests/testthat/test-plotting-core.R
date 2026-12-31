@@ -746,12 +746,29 @@ test_that("the line of the x-axis leaves out a declared gap", {
   # A window that ends before the gap has an ordinary axis.
   expect_null(parts(panel(c(40, 46)), xlim = c(0, 30)))
   expect_equal(parts(combine_plots(panel(c(40, 46)), panel(c(40, 46)), labels = c("a", "b"))), alone)
+  # Short lines on both sides, and a gap much shorter than the axis
+  expect_true(all(diff(t(parts(panel(c(40, 46)), xlim = c(40, 46)))) > 0))
+  narrow <- parts(bt_plot_spec("distribution", list(list(type = "spike", role = "prior", group = "g", data = data.frame(x = 5, mass = 1))),
+    axes = list(x = list(limits = c(0, 101), gap = c(100, 101), fixed_ticks = c(0, 50, 100, 101), fixed_labels = c(0, 50, 100, "Inf"))),
+    metadata = list(fixed_x_ticks = TRUE)))
+  expect_gt(narrow[2L, 1L], narrow[1L, 2L])
+  for (gap in list(c(46, 40), c(40, NA), 40, "a")) expect_error(panel(gap), "two increasing finite positions", class = "BayesTools_plot_input")
+  expect_error(combine_plots(panel(c(40, 46)), panel(NULL), labels = c("a", "b")), class = "BayesTools_plot_input")
   expect_identical(.bt_axis_labels(c("-Inf", "0", "Inf")), as.expression(list(quote(-infinity), "0", quote(infinity))))
   expect_identical(.bt_axis_labels(c("0", "1")), c("0", "1"))
   chart <- ggplot2::ggplot_build(bt_draw_plot(panel(c(40, 46)), "ggplot"))
   expect_identical(chart$layout$panel_params[[1L]]$x$get_labels()[[4L]], quote(infinity))
   drawn <- chart$data
   expect_true(any(vapply(drawn, function(d) identical(as.numeric(d$xend), as.numeric(alone[, 2L])), logical(1))))
+  # The line stays at the bottom of a reversed vertical axis.
+  series <- bt_plot_spec("series", list(list(type = "line", role = "posterior", group = "g", data = data.frame(x = c(0, 40), y = c(0, 1)))),
+    axes = list(x = list(limits = c(0, 46), gap = c(40, 46), fixed_ticks = c(0, 20, 40, 46), fixed_labels = c(0, 20, 40, "Inf"))),
+    metadata = list(fixed_x_ticks = TRUE))
+  edges <- lapply(list(c(0, 1), c(1, 0)), function(ylim) {
+    drawn <- ggplot2::ggplot_build(bt_draw_plot(series, "ggplot", ylim = ylim))$data
+    unique(as.numeric(Filter(function(d) identical(as.numeric(d$xend), as.numeric(alone[, 2L])), drawn)[[1L]]$y))
+  })
+  expect_identical(edges, list(-Inf, -Inf))
   grDevices::pdf(NULL)
   on.exit(grDevices::dev.off(), add = TRUE)
   expect_no_error(bt_draw_plot(panel(c(40, 46)), "base"))

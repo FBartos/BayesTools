@@ -532,18 +532,19 @@ bt_device_state <- function() .bt_active_base_state()
 }
 
 # The parts of the x-axis line around a gap, which is not drawn. A tick that is alone
-# beyond the gap, such as 'Inf', has a short line of its own.
+# on one side of the gap, such as 'Inf', has a short line of its own.
 .bt_axis_parts <- function(ax) {
   gap <- ax$gap
   limits <- range(ax$limits)
   tolerance <- 1e-9 * diff(limits)
-  if (length(gap) != 2L || gap[1L] <= limits[1L] || gap[2L] > limits[2L] + tolerance) return(NULL)
+  if (length(gap) != 2L || gap[1L] < limits[1L] - tolerance || gap[2L] > limits[2L] + tolerance) return(NULL)
   inside <- ax$ticks[ax$ticks >= limits[1L] - tolerance & ax$ticks <= limits[2L] + tolerance]
   below <- inside[inside <= gap[1L] + tolerance]
   above <- inside[inside >= gap[2L] - tolerance]
   if (!length(below) || !length(above)) return(NULL)
   parts <- rbind(c(min(below), gap[1L]), c(gap[2L], max(above)))
-  if (diff(parts[2L, ]) <= tolerance) parts[2L, ] <- gap[2L] + c(-.012, .012) * diff(limits)
+  alone <- c(-1, 1) * min(.012 * diff(limits), .25 * diff(gap))
+  for (i in 1:2) if (diff(parts[i, ]) <= tolerance) parts[i, ] <- gap[i] + alone
   parts
 }
 
@@ -1109,7 +1110,8 @@ ggplot_add.bt_gg_overlay <- function(object, plot, ...) {
   x_parts <- if (identical(frame, "floating")) .bt_axis_parts(ax_x)
   if (!is.null(x_parts)) {
     # The guide cannot leave out a part of the line.
-    chart <- chart + ggplot2::annotate("segment", x = x_parts[, 1L], xend = x_parts[, 2L], y = -Inf, yend = -Inf, linewidth = 0.9)
+    edge <- if (isTRUE(ax_y$reverse)) Inf else -Inf
+    chart <- chart + ggplot2::annotate("segment", x = x_parts[, 1L], xend = x_parts[, 2L], y = edge, yend = edge, linewidth = 0.9)
   }
 
   leg_pos <- if (has_legend) .bt_or(spec$legend$position, "bottom") else "none"

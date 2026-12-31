@@ -57,6 +57,9 @@ bt_palette <- function(n, kind = c("categorical", "continuous", "model")) {
 
 .bt_axis_defaults <- function(axis, default_title = NULL, default_support = c(-Inf, Inf)) {
   if (is.null(axis)) axis <- list()
+  if (!is.null(axis$gap) && (!is.numeric(axis$gap) || length(axis$gap) != 2L || any(!is.finite(axis$gap)) || axis$gap[1L] >= axis$gap[2L])) {
+    .bt_plot_error("Supply the gap of an axis as two increasing finite positions.", "BayesTools_plot_input")
+  }
   list(
     title       = if (!is.null(axis$title)) axis$title else default_title,
     support     = if (!is.null(axis$support)) as.numeric(axis$support) else default_support,
@@ -988,7 +991,8 @@ combine_plots <- function(..., x_range = "union", y_cap = "auto",
       ti <- if (!is.null(specs[[i]]$axes$x$fixed_ticks)) specs[[i]]$axes$x$fixed_ticks else specs[[i]]$axes$x$ticks
       li <- if (!is.null(specs[[i]]$axes$x$fixed_labels)) specs[[i]]$axes$x$fixed_labels else specs[[i]]$axes$x$labels
       if (length(ti) != length(ref_ticks) || any(abs(ti - ref_ticks) > 1e-9) ||
-          !identical(as.character(li), as.character(ref_labels))) {
+          !identical(as.character(li), as.character(ref_labels)) ||
+          !isTRUE(all.equal(specs[[i]]$axes$x$gap, specs[[1L]]$axes$x$gap))) {
         .bt_plot_error("Cannot combine plots with different fixed x-axis coordinate mappings (e.g., different cutoffs).",
                        "BayesTools_plot_input")
       }
