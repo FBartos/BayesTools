@@ -165,6 +165,7 @@ settings of the columns. A numeric predictor of the term that reads such a
 column is crossed over its values in the observed rows. A term is refused
 if these settings do not give every combination of the levels in the data.
 A level without data is left out unless they give all of its combinations.
+A term is also refused if its settings have more than 100,000 combinations.
 A numeric grid requires distinct finite settings.
 
 \code{bt_formula_axes()} returns a list with one element per predictor of

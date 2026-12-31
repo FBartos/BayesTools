@@ -214,7 +214,20 @@
     } else if (name %in% c("factor", "as.factor") && is.null(node$levels)) {
       labels <- node$labels
       node$labels <- NULL
-      node <- call("factor", node$x, levels = levels(evaluate(node)))
+      levels <- levels(evaluate(node))
+      values <- evaluate(node$x)
+      if (is.numeric(values)) {
+        # the numbers, so that 1e+05 is written as 100000
+        values <- sort(unique(as.double(values))) + 0
+        values <- values[!duplicated(as.character(values))]
+        if (is.null(labels)) {
+          whole <- values == round(values) & abs(values) < 1e15
+          labels <- as.character(values)
+          labels[whole] <- sprintf("%.0f", values[whole])
+        }
+        levels <- values
+      }
+      node <- call("factor", node$x, levels = levels)
       node$labels <- labels
     }
     list(call = node, rows = TRUE)
@@ -245,14 +258,9 @@
         if (type == "numeric") "numeric" else "categorical", " values of ", name, ".")
     }
     levels <- transform$levels[[name]]
-    if (is.null(levels)) {
-      # factor(x) has the level "100000" for an integer and "1e+05" for a double.
-      if (!is.null(transform$types)) {
-        whole <- name %in% transform$integers && all(x == round(x) & abs(x) <= .Machine$integer.max)
-        x <- if (whole) as.integer(x) else as.double(x)
-      }
-      return(x)
-    }
+    # A product of integers can overflow, and as.character() writes 100000 in
+    # another way than the integer.
+    if (is.null(levels)) return(if (now == "numeric") as.double(x) else x)
     x <- as.character(x)
     if (!all(x %in% levels)) .design_stop(paste("Missing or unknown factor level for", name), "BayesTools_design_level")
     switch(type, character = x, logical = x == "TRUE", factor(x, levels = levels, ordered = type == "ordered"))
@@ -287,7 +295,6 @@
   transform <- list(label = label, call = call, sources = .transform_sources(call, label, names(data)))
   columns <- .transform_restore(transform, data)
   transform$types <- vapply(columns, .transform_type, "")
-  transform$integers <- names(Filter(is.integer, columns))
   # New rows with a level that the training data do not have are refused, as
   # for a factor that is a predictor itself.
   transform$levels <- lapply(columns[transform$types != "numeric"], function(x) {

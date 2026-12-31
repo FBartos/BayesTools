@@ -132,6 +132,10 @@ test_that("factors that share columns take every combination of their levels fro
   grid <- bt_grid(design, utils::tail(design$terms, 1L))
   expect_identical(as.integer(cut((grid$x + grid$z) / 2, c(0, 4, 5, 6, 10, 90))), rep(c(1L, 2L, 4L), 2))
   expect_identical(qr(bt_design_at(design, grid))$rank, 6L)
+  # A level without data of either factor lacks combinations. Only the one with fewer is left out.
+  d <- data.frame(a = c(8, 3, 3, 9, 7, 4), b = c(6, 4, 9, 6, 0, 5), z = c(1, 5, 10, 5, 6, 9))
+  design <- bt_design(~ cut(a + b, c(-1, 5, 10, 15, 20)) * cut(b + z, c(-1, 5, 10, 15, 20)), d)
+  expect_identical(nrow(bt_grid(design, utils::tail(design$terms, 1L))), 9L)
 })
 
 test_that("complete combinations of the data need no other settings", {
@@ -144,6 +148,9 @@ test_that("complete combinations of the data need no other settings", {
   score <- paste0("cut((", paste(names(items), collapse = " + "), ") / 17, c(0, 5, 5.5, 6, 10))")
   design <- bt_design(stats::as.formula(paste("~", score)), items)
   expect_identical(nrow(bt_grid(design, design$terms[2L])), 4L)
+  # The levels from 0 to 3 have no data, and the items too many settings to look for them.
+  design <- bt_design(stats::as.formula(paste("~", sub("c(0, 5,", "c(0, 1, 2, 3, 5,", score, fixed = TRUE))), items)
+  expect_identical(nrow(bt_grid(design, design$terms[2L])), 4L)
   design <- bt_design(stats::as.formula(paste("~ V1 *", score)), items)
   expect_error(bt_grid(design, utils::tail(design$terms, 1L)), "combinations", class = "BayesTools_design_input")
 })
@@ -155,6 +162,15 @@ test_that("integer and double values of a column have the same levels", {
     design <- bt_design(~ factor(platelets / dose > 90000) * factor(platelets), d)
     expect_identical(nrow(bt_grid(design, utils::tail(design$terms, 1L))), 4L)
     expect_identical(bt_design_at(design, data.frame(platelets = 100000, dose = 4)), bt_design_at(design, data.frame(platelets = 100000L, dose = 4)))
+    expect_identical(design$levels[["factor(platelets)"]], c("100000", "200000"))
+    # in any rows
+    new <- bt_design_levels(design, data.frame(platelets = c(100000, 100000.5), dose = 4))
+    expect_identical(as.character(new[["factor(platelets)"]]), c("100000", NA))
+    # .Machine$integer.max is about 2.1e9.
+    sizes <- data.frame(n1 = c(11, 25, 400, 1500), n2 = c(12, 20, 380, 1200))
+    storage.mode(sizes$n1) <- storage.mode(sizes$n2) <- type
+    design <- bt_design(~ sqrt((n1 + n2) / (n1 * n2)), sizes, scale = FALSE, center = FALSE)
+    expect_equal(bt_design_at(design, data.frame(n1 = 1e6, n2 = 1e6))[[2L]], sqrt(2e-6))
   }
 })
 
