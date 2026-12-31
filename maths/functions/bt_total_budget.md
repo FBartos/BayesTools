@@ -29,8 +29,8 @@ V_j=T^2R\,g_j\phi_j,\qquad \beta_j=\sqrt{V_j}\,M_j^{-1/2}u_j,\qquad \tau^2=T^2-\
 
 Under redistribution $`g_j\phi_j/\sum_lg_l\phi_l`$ replaces $`g_j\phi_j`$
 if a term is open. So $`\beta_j^\top M_j\beta_j=V_j`$ exactly, and
-$`\tau`$ is the residual SD. With unequal numbers of rows per level, the variance
-of such a term over the rows, as in [`bt_explained_variance()`](bt_explained_variance.md), differs from $`V_j`$.
+$`\tau`$ is the residual SD. With unequal weights of the levels in the data, the variance
+of such a term over the rows, as in [`bt_explained_variance()`](bt_explained_variance.md), can differ from $`V_j`$.
 The sum of $`V_j`$ leaves out the covariances
 between the terms. With a unit variance $`c(\psi)`$ of other parameters
 $`\psi`$ the residual variance is $`c(\psi)\tau^2=T^2-\sum_jV_j`$.

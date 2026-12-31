@@ -505,7 +505,7 @@ test_that("the SDs of a block share the variance of its leaf", {
   # A contrast can be zero in the data, but not all contrasts of an SD.
   moments <- c(0, .3, .5)
   expect_equal(compile("exact", 2, c("a", "a", "b"))$sds$scale, 1 / sqrt(c(.3, .3, .5)))
-  expect_error(compile("exact", 3, c("a", "b", "c")), "mean square", class = "BayesTools_r2_error")
+  expect_error(compile("exact", 3, c("a", "b", "c")), "only columns of zeros", class = "BayesTools_r2_error")
 })
 
 test_that("a lower bound of R-squared can leave a gap in the values of a coefficient", {

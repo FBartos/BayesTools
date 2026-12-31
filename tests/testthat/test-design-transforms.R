@@ -247,9 +247,9 @@ test_that("the text of a number does not depend on the other rows", {
   expect_identical(each(logical_branch, data.frame(age = c(10, 30))), c("0", "30"))
   expect_equal(bt_design_at(design, new)[, -1L], cbind(new$age + new$dose, new$age - new$dose, c(2e9, 0, 30.25)), ignore_attr = TRUE)
   expect_error(bt_design_at(bt_design(~ log(age), d), data.frame(age = c(1, 2.5, -1, -1.5))), "2 of 4 rows", class = "BayesTools_design_input")
-  expect_error(bt_design(~ factor(dose, levels = c("50000", "1e+05", "2e+05")), d), "\"100000\" for integers", class = "BayesTools_design_level")
+  expect_error(bt_design(~ factor(dose, levels = c("50000", "1e+05", "2e+05")), d), "\"100000\" for an integer", class = "BayesTools_design_level")
   d$dose <- as.double(d$dose)
-  expect_error(bt_design(~ factor(dose, c("50000", "100000", "2e+05")), d), "\"1e+05\" for other numbers", fixed = TRUE, class = "BayesTools_design_level")
+  expect_error(bt_design(~ factor(dose, c("50000", "100000", "2e+05")), d), "\"1e+05\" for another number", fixed = TRUE, class = "BayesTools_design_level")
   # Labels alone are not levels.
   labelled <- bt_design(~ factor(dose, labels = c("low", "mid", "high")), d)
   refusal <- expect_error(bt_design_at(labelled, data.frame(dose = 75000)), class = "BayesTools_design_level")

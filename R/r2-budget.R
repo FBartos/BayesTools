@@ -674,7 +674,8 @@ bt_explained_variance <- function(design, coefficients, weights = NULL) {
   varies <- diag(moment) > 0 & !apply(X, 2L, function(x) all(x == x[1L]))
   factors <- .r2_exchangeable(design, term)
   if (any(!is.finite(moment)) || !(if (length(factors)) any(varies) else all(varies))) {
-    .r2_stop("The variance budget needs varying predictors for ", term, ".")
+    .r2_stop("The variance budget needs varying predictors for ", term, ".",
+             if (length(design$term_contrast[[term]])) " Drop the levels of its factors without rows, or use meandif or orthonormal contrasts.")
   }
   if (length(factors)) {
     moment[] <- .r2_balanced_moment(design, j, factors, weights)
@@ -867,9 +868,12 @@ NULL
 bt_r2_sds <- function(program, budget, term, block, moments, owner = rep("sd", length(moments)), scale = 1, stem = NULL) {
   leaf <- which(budget$leaves$term == term & budget$leaves$block %in% block)
   if (length(leaf) != 1L) .r2_stop("The budget has no random effects of ", term, " in ", block, ".")
-  if (!is.numeric(moments) || !length(moments) || !all(is.finite(moments) & moments >= 0) || length(owner) != length(moments) || anyNA(owner) ||
-      any(rowsum(moments, owner) <= 0)) {
-    .r2_stop("Supply the mean square and the SD of every column, with a positive sum for each SD.")
+  if (!is.numeric(moments) || !length(moments) || !all(is.finite(moments) & moments >= 0) || length(owner) != length(moments) || anyNA(owner)) {
+    .r2_stop("Supply the mean square and the SD of every column.")
+  }
+  if (any(rowsum(moments, owner) <= 0)) {
+    .r2_stop("An SD of ", term, " in ", block, " has only columns of zeros. Drop the levels of its factors without rows, or use meandif ",
+             "or orthonormal contrasts, which have one SD.")
   }
   owner <- match(owner, unique(owner))
   size <- max(owner)
