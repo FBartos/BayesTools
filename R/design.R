@@ -504,6 +504,20 @@ bt_term_label <- function(id) {
   })
 }
 
+# One observed combination of the columns of a categorical transformation of
+# several columns, such as cut(x - z, breaks), for each of its levels
+# See `bt_grid()` for reference settings of transformed predictors.
+.design_combinations <- function(input, transforms, data) {
+
+  joint <- Filter(function(t) length(t$sources) > 1L && .design_categorical(input[[t$label]]), transforms)
+  lapply(stats::setNames(joint, vapply(joint, `[[`, "", "label")), function(t) {
+    value <- factor(input[[t$label]])
+    combinations <- data[match(levels(value), as.character(value)), t$sources, drop = FALSE]
+    rownames(combinations) <- NULL
+    combinations
+  })
+}
+
 # MODEL AND ESTIMAND: ask the maintainer before changing them.
 # Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Training basis for a regression predictor
@@ -737,7 +751,7 @@ NULL
 #' take their first level or training mean. It varies the data columns of a
 #' predictor that is a call, within the range of the training data.
 #' For categorical calls on numeric inputs it uses observed examples of
-#' the resulting levels. A numeric grid requires distinct
+#' the resulting levels, for several inputs from the same row. A numeric grid requires distinct
 #' finite settings.
 #'
 #' `bt_formula_axes()` returns a list with one element per predictor of
@@ -880,6 +894,7 @@ bt_design <- function(formula, data, prefix = "mu", scale = TRUE, contrast = "me
       as.character(unique(unlist(lapply(part, function(v) if (is.null(spec$sources[[v]])) v else spec$sources[[v]]))))
     }), spec$labels),
     references = .design_references(input, transforms, data, weights),
+    combinations = .design_combinations(input, transforms, data),
     levels = levels, contrast = coding, contrasts = codes, means = means, sds = sds, weights = weights,
     overrides = term_contrasts, random = random, center = if (center) means else 0 * means,
     scale = if (scale) sds else stats::setNames(rep(1, length(means)), names(means)),
@@ -926,7 +941,9 @@ bt_design_at <- function(design, newdata, average = character()) {
 #' 2. For numeric inputs to categorical calls, combine distinct first examples
 #'    per output label across the selected calls. Logical inputs use FALSE
 #'    and TRUE. Keep unused factor levels only if all their calls accept them
-#'    with the remaining inputs set to the first training row.
+#'    with the remaining inputs set to the first training row. A categorical
+#'    call on several inputs takes them together from one observed row per
+#'    level, because other combinations may give no fitted level.
 #' 3. `expand.grid()` crosses `settings` once per input, including a shared
 #'    source only once. An intercept-only formula gives one empty row.
 #'
@@ -957,7 +974,14 @@ bt_grid <- function(design, term) {
   }
   if (!length(design$variables)) return(data.frame(row.names = 1L))
   axes <- design$variables[design$columns[match(term, design$terms), ] > 0L]
-  settings <- lapply(design$inputs, function(v) {
+  combinations <- unname(design$combinations[intersect(axes, names(design$combinations))])
+  together <- unlist(lapply(combinations, names))
+  used <- unlist(lapply(axes, function(v) if (is.null(design$transforms[[v]])) v else design$transforms[[v]]$sources))
+  if (any(together %in% used[duplicated(used)])) {
+    .design_stop(paste0("Cannot construct reference settings for '", term, "', whose factors share a column of the data."))
+  }
+  settings <- lapply(stats::setNames(nm = design$inputs), function(v) {
+    if (v %in% together) return(NULL)
     vary <- v %in% design$sources[[term]]
     reference <- design$references[[v]]
     # A categorical predictor such as cut(x, breaks) varies over its levels.
@@ -979,8 +1003,11 @@ bt_grid <- function(design, term) {
     }
     values
   })
-  names(settings) <- design$inputs
-  expand.grid(settings, KEEP.OUT.ATTRS = FALSE, stringsAsFactors = FALSE)
+  settings <- c(settings[setdiff(design$inputs, together)], lapply(combinations, function(rows) seq_len(nrow(rows))))
+  names(settings)[!nzchar(names(settings))] <- paste0(".row", seq_along(combinations))
+  grid <- expand.grid(settings, KEEP.OUT.ATTRS = FALSE, stringsAsFactors = FALSE)
+  for (i in seq_along(combinations)) grid[names(combinations[[i]])] <- combinations[[i]][grid[[paste0(".row", i)]], , drop = FALSE]
+  grid[design$inputs]
 }
 
 # Translate one standardized coordinate into a raw variable and a constant.

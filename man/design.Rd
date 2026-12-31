@@ -151,7 +151,7 @@ training mean and one standard deviation either side. Other predictors
 take their first level or training mean. It varies the data columns of a
 predictor that is a call, within the range of the training data.
 For categorical calls on numeric inputs it uses observed examples of
-the resulting levels. A numeric grid requires distinct
+the resulting levels, for several inputs from the same row. A numeric grid requires distinct
 finite settings.
 
 \code{bt_formula_axes()} returns a list with one element per predictor of

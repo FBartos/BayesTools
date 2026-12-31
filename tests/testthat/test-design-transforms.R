@@ -82,6 +82,20 @@ test_that("terms record the data columns that they come from", {
   expect_identical(bt_match_terms(c("poly(x,2)", "z:I(x^ 2)", "q"), c("I(x^2):z", "poly(x, 2)")), c("poly(x, 2)", "I(x^2):z", "q"))
 })
 
+test_that("a factor of several columns takes them from observed rows", {
+  d <- data.frame(age = rep(c(32, 48, 64), 4), onset = rep(c(30, 40, 45), 4), g = rep(c("a", "b"), 6))
+  term <- "cut(age - onset, c(0, 5, 10, 50))"
+  design <- bt_design(~ cut(age - onset, c(0, 5, 10, 50)) * g, d)
+  grid <- bt_grid(design, term)
+  expect_equal(grid[c("age", "onset")], d[1:3, c("age", "onset")])
+  expect_identical(names(grid), design$inputs)
+  X <- bt_design_at(design, bt_grid(design, paste0(term, ":g")))
+  expect_identical(nrow(unique(X)), 6L)
+  # No combination of the columns would vary both factors.
+  shared <- bt_design(~ cut(age - onset, c(0, 5, 10, 50)):factor(age), d)
+  expect_error(bt_grid(shared, shared$terms[2L]), "share a column", class = "BayesTools_design_input")
+})
+
 test_that("reference grids vary the data columns", {
   d <- transform_data()
   design <- bt_design(~ log(x) + factor(k) + cut(z, c(-Inf, 3, Inf)), d)

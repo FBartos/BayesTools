@@ -25,7 +25,9 @@ product of the settings.
 2. For numeric inputs to categorical calls, combine distinct first examples
    per output label across the selected calls. Logical inputs use FALSE
    and TRUE. Keep unused factor levels only if all their calls accept them
-   with the remaining inputs set to the first training row.
+   with the remaining inputs set to the first training row. A categorical
+   call on several inputs takes them together from one observed row per
+   level, because other combinations may give no fitted level.
 3. `expand.grid()` crosses `settings` once per input, including a shared
    source only once. An intercept-only formula gives one empty row.
 
