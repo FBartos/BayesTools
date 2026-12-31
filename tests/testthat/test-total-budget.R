@@ -790,8 +790,17 @@ test_that("the density of a realized share keeps its power near zero", {
     exact <- 2 / 3 * (sum(shape) - 1) / (shape[1] - 1) * stats::pbeta(at, shape[1] - 1, shape[2], lower.tail = FALSE) + stats::dbeta(at, shape[1], shape[2]) / 3
     expect_lt(max(abs(exp(bt_log_density(law, at)) - exact)), 1e-5)
   }
-  law <- bt_total_budget_share(bt_total_budget(design, prior_R2(inclusion = .5), prior("normal", list(0, .5), list(0, Inf))))
-  expect_equal(exp(bt_log_density(law, 1)), 1 / 3)
+  # Several concentrations have a limit of the density at an end that values close to it do not reach.
+  open <- cbind(x = c(TRUE, FALSE, TRUE), z = c(FALSE, TRUE, TRUE), tau = TRUE)
+  draws <- cbind(mu_x = c(.2, 0, .3), mu_z = c(0, .2, .1), tau = .3)
+  for (case in list(list(c(1, 1), c(1, 1), 1, c(0, 0, 1)), list(c(1, 1), c(.02, .02), 1, c(0, 0, 1)), list(c(2, 2), c(1, 2), 0, c(6, 0, 0)),
+                    list(c(1.001, 2), c(1, 1), 0, c(2001, 2001, 0)))) {
+    budget <- bt_total_budget(design, prior_R2(prior("beta", as.list(case[[1]])), concentration = c(x = case[[2]][1], z = case[[2]][2]), inclusion = .5),
+                              prior("normal", list(0, .5), list(0, Inf)))
+    expect_equal(exp(bt_log_density(bt_total_budget_share(budget), case[[3]])), mean(case[[4]]), tolerance = 1e-6)
+    plan <- bt_total_budget_polar(budget, "R2", draws, open, function(i, moved) numeric(length(i)))
+    expect_equal(exp(plan$inverse(1:3, rep(case[[3]], 3))$log_kernel), case[[4]], tolerance = 1e-6)
+  }
 })
 
 test_that("a part of the residual uses the same draws as its unit variance", {

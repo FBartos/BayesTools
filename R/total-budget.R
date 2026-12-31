@@ -198,9 +198,9 @@ bt_total_budget_part <- function(model, multiple = NULL, ids = character()) {
   log_scale <- bt_with_seed(1L, {
     draws <- if (length(used)) bt_prior_draws(model, 40000L, used)$values else matrix(0, 40000L, 0L)
     factor <- if (is.null(multiple)) list(draws = draws, log_factor = 0) else multiple(draws)
-    if (!is.list(factor) || !identical(dim(factor$draws), dim(draws)) || !is.numeric(factor$log_factor) ||
+    if (!is.list(factor) || !is.numeric(factor$draws) || !identical(dim(factor$draws), dim(draws)) || !is.numeric(factor$log_factor) ||
         !length(factor$log_factor) %in% c(1L, nrow(draws)) || anyNA(factor$log_factor) || any(factor$log_factor == Inf)) {
-      .total_stop("Return the draws and the finite logarithm of a factor for each of them.")
+      .total_stop("Return the matrix of draws and the logarithm of a factor for each of them.")
     }
     factor$log_factor - .log_unit(budget, factor$draws)
   })
@@ -822,6 +822,16 @@ bt_total_budget_line <- function(budget, draws, direction, open = names(budget$t
         speed = sqrt(total[, 3L]))
 }
 
+# Groups of draws for proposals of their own, from the numbers in 'group'. Draws of
+# a group with few values join the nearest group, as their spread is not known.
+.proposal_groups <- function(group, x, least = 50L) {
+  groups <- sort(unique(group))
+  size <- vapply(groups, function(own) length(unique(x[group == own])), 0L)
+  groups <- groups[size >= least]
+  if (length(groups) < 2L) return(NULL)
+  max.col(-abs(outer(group, groups, "-")), ties.method = "first")
+}
+
 # The bt_ordinate_plan() of a quantity 'x' of every draw that moves coordinates of
 # the budget by 'direction' per unit. 'log_kernel' has all factors of the
 # posterior besides the prior of the budget. The density is smooth in
@@ -857,7 +867,7 @@ bt_total_budget_plan <- function(budget, x, draws, direction, open, log_kernel, 
   plan <- bt_ordinate_plan(
     x = to(all, x), gaussian = gaussian, nuisance = nuisance, lower = to(all, lower), upper = to(all, upper),
     # IWMDE needs a proposal of its own for each of the two coordinates.
-    stratum = if (length(unique(smooth)) == 2L) as.integer(smooth),
+    stratum = .proposal_groups(as.integer(smooth), x),
     log_kernel = function(i, u) {
       value <- pmin(pmax(ifelse(smooth[i], center[i] + scale[i] * sinh(u), u), lower[i]), upper[i])
       out <- rep(-Inf, length(i))
@@ -916,9 +926,7 @@ bt_total_budget_polar <- function(budget, part = c("total", "R2"), draws, open, 
   lower <- ifelse(budget$redistribute | rowSums(!states) == 0, budget$share$lower, 0)
   # The angle with R2 = sin(u)^2 has a bounded density for shapes above 1/2.
   angle <- function(share) asin(sqrt(pmin(1, pmax(0, share))))
-  log_kernel <- function(i, u) {
-    log_share <- pmax(2 * log(sin(u)), -700)
-    log_rest <- pmax(2 * log(cos(u)), -700)
+  log_kernel <- function(i, u, log_share = pmax(2 * log(sin(u)), -700), log_rest = pmax(2 * log(cos(u)), -700)) {
     prior <- numeric(length(i))
     for (s in unique(state[i])) {
       use <- state[i] == s
@@ -930,13 +938,15 @@ bt_total_budget_polar <- function(budget, part = c("total", "R2"), draws, open, 
   }
   plan <- bt_ordinate_plan(
     x = angle(now$R2), lower = angle(lower), upper = angle(budget$share$upper), nuisance = nuisance,
-    # The share has another prior in each of these states.
-    stratum = if (length(first) > 1L) state,
+    # The prior of the share depends on the concentration of the open terms.
+    stratum = if (!budget$redistribute) .proposal_groups(signif(drop(states %*% budget$alpha), 12L), now$R2),
     log_kernel = function(i, u) log_kernel(i, u) + log(pmax(sin(2 * u), .Machine$double.xmin)),
     inverse = function(i, at) {
       inside <- at >= lower[i] & at <= budget$share$upper
       u <- angle(at)
-      list(value = u, log_jacobian = ifelse(inside, 0, -Inf), log_kernel = log_kernel(i, u))
+      # The density has its limit at both ends.
+      at <- pmin(1, pmax(0, at))
+      list(value = u, log_jacobian = ifelse(inside, 0, -Inf), log_kernel = log_kernel(i, u, log(at), log1p(-at)))
     }
   )
   plan$display <- now$R2
@@ -1008,7 +1018,9 @@ bt_total_budget_polar <- function(budget, part = c("total", "R2"), draws, open, 
     change <- 1 - exp(known[2L] - known[1L] - (order - 1) * 10)
     function(log_r, log_rest) {
       out <- numeric(length(log_r))
-      small <- log_r < -40
+      zero <- log_r == -Inf
+      small <- log_r < -40 & !(zero & order != 1)
+      if (any(zero & order != 1)) out[zero] <- if (order > 1) -Inf else Inf
       if (any(small)) {
         x <- log_r[small]
         out[small] <- known[1L] + (if (order == 1) 0 else (order - 1) * (x + 40)) + log1p(-change * relative(x) / relative(-30))
@@ -1016,7 +1028,7 @@ bt_total_budget_polar <- function(budget, part = c("total", "R2"), draws, open, 
       # The other end has the sum of the orders of the complements.
       one <- log_rest == -Inf
       if (any(one)) out[one] <- if (share$upper < 1) -Inf else c(Inf, density(-1e-13, log(1e-13)), -Inf)[2 + sign(b + last - 1)]
-      rest <- !small & !one
+      rest <- !small & !zero & !one
       if (any(rest)) out[rest] <- density(log_r[rest], log_rest[rest])
       out
     }
