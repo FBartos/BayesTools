@@ -137,8 +137,13 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
     out
   }
   all_direct <- all(direct_mask)
-  rows <- .ordinate_subset(ids, control$samples)
+  rows <- .ordinate_subset(ids, control$samples, stratum)
   size <- length(rows)
+  # Rows represent their stratum with its share of all rows.
+  group <- if (is.null(stratum)) rep(1L, n) else match(stratum, unique(stratum))
+  total_rows <- tabulate(group)
+  used_rows <- tabulate(group[rows], length(total_rows))
+  row_weight <- (total_rows / used_rows * size / n)[group[rows]]
   dr_sel <- direct_mask[rows]
   log_mass <- error <- numeric(size)
   closed <- (!dr_sel) & exact[rows]
@@ -991,7 +996,7 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
     exact_row <- is.na(adjustment)
     adjustment[exact_row] <- -log_mass[exact_row]
     own <- nd_sel[!exact_row[nd_sel]]
-    check <- if (length(own)) abs(mean(exp(adjustment[own] + log_mass[own])) - 1) else max(error)
+    check <- if (length(own)) abs(stats::weighted.mean(exp(adjustment[own] + log_mass[own]), row_weight[own]) - 1) else max(error)
   }
   mass <- 1
   mass_mcse <- 0
@@ -1062,6 +1067,7 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
         }
       }
     }
+    terms <- terms + log(row_weight)
     finite <- is.finite(terms)
     if (!any(finite)) {
       return(c(ordinate = 0, log_ordinate = -Inf, relative = NA_real_, ess = NA_real_,
@@ -1084,7 +1090,11 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
     } else {
       var_scale <- exp(2 * peak)
     }
-    sampling <- if (size == n) 0 else sqrt((1 - size / n) * stats::var(scaled) / size) / mean(scaled)
+    sampling <- if (size == n) 0 else {
+      partial <- which(used_rows < total_rows)
+      variance <- vapply(partial, function(g) stats::var(scaled[group[rows] == g]), 0)
+      sqrt(sum((1 - used_rows / total_rows)[partial] * used_rows[partial] * variance)) / sum(scaled)
+    }
     c(ordinate = exp(log_value), log_ordinate = log_value,
       relative = unname(precision["relative"]), ess = unname(precision["ess"]),
       batch_var = unname(precision["batch_var"]) * var_scale,

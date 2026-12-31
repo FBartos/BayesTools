@@ -72,8 +72,11 @@ exponentiating very large candidate values in the outer panels.}
 row-kernel normalization and IWMDE proposal weighting.}
 \item{stratum}{Optional per-draw stratum identifier vector used to group
 disjoint branch scales during numerical normalization and IWMDE proposal fitting.
-The rows of a stratum with fewer than 50 values use their normalized conditional
-density, as in qCMDE, because a proposal from so few values is not reliable.}
+At least 50 rows of each stratum are used, or all of its rows, also if
+\code{samples} is smaller, and every stratum has its share of all rows as weight.
+With several strata, IWMDE uses the normalized conditional density, as in qCMDE,
+for the rows of a stratum and kind of support with fewer than 50 distinct values,
+because a proposal from so few values is not reliable.}
 \item{inverse}{Optional function of row indices and evaluation values for
 a conditional, one-to-one transformation. Return a list of the corresponding
 original coordinates (\code{value}) and log absolute inverse derivative

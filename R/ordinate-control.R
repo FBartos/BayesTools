@@ -40,11 +40,16 @@ bt_density_control <- function(method = "qCMDE", control = NULL) {
 }
 
 # One random permutation per eligible set, computed before inspecting
-# ordinates. Repeated requests for more rows include earlier selections.
-.ordinate_subset <- function(ids, budget) {
+# ordinates. Repeated requests for more rows include earlier selections. Every
+# stratum has at least 'least' rows or all of its rows, because the precision of
+# the other rows does not show that a rare stratum is missing.
+.ordinate_subset <- function(ids, budget, stratum = NULL, least = 50L) {
   if (budget >= length(ids)) return(seq_along(ids))
   key <- sum((as.double(ids) %% 104729) * (1 + seq_along(ids) %% 997))
-  bt_with_seed(as.integer(key %% (.Machine$integer.max - 1)) + 1L, sort(sample.int(length(ids))[seq_len(budget)]))
+  order <- bt_with_seed(as.integer(key %% (.Machine$integer.max - 1)) + 1L, sample.int(length(ids)))
+  use <- seq_along(ids) <= budget
+  if (!is.null(stratum)) use <- use | stats::ave(order, stratum[order], FUN = seq_along) <= least
+  sort(order[use])
 }
 
 .log_normal_interval <- function(lo, hi, mu, sd) {

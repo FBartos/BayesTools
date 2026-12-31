@@ -1173,3 +1173,30 @@ test_that("ordered effects in units of a parameter have their atoms", {
   expect_equal(probability(normal, 0, conditional = FALSE, nulls = list(g = zero))[["atom"]], .5)
   expect_equal(probability(prior("point", list(1)), .5), c(density = 2, below = .5, above = .5, atom = 0))
 })
+
+test_that("a sample of the rows has its share of every stratum", {
+  set.seed(4L)
+  n <- 2000L
+  rare <- rbinom(n, 1, .001)
+  mean <- 3 * rare
+  sd <- ifelse(rare == 1, .1, 1)
+  x <- rnorm(n, mean, sd)
+  exact <- mean(dnorm(3, mean, sd))
+  for (method in c("qCMDE", "IWMDE")) {
+    result <- bt_ordinate(x, 3, gaussian = cbind(mean, sd), stratum = rare, method = method)
+    expect_true(all(which(rare == 1) %in% result$ids))
+    expect_equal(result$values, exact, tolerance = .005)
+  }
+
+  # The reported error is the one over samples of the rows.
+  group <- rep(1:2, c(1800L, 200L))
+  mean <- rnorm(n, c(0, 2)[group], .5)
+  x <- rnorm(n, mean)
+  results <- vapply(1:200, function(i) {
+    result <- bt_ordinate(x, 2, gaussian = cbind(mean, 1), stratum = group, control = list(samples = 100L), ids = seq_len(n) + 7L * i)
+    c(result$values, result$sampling_relative_mcse)
+  }, numeric(2L))
+  exact <- mean(dnorm(2, mean))
+  expect_equal(mean(results[1L, ]), exact, tolerance = .01)
+  expect_equal(mean(results[2L, ]), stats::sd(results[1L, ]) / exact, tolerance = .15)
+})
