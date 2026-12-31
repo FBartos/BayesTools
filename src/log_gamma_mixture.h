@@ -161,9 +161,8 @@ struct Mixture {
   }
 
   // The component of a value e, drawn from its conditional probabilities
-  // MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-  // BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-  // same quantities.
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
   //' Normal component of a negative log gamma error
   //'
   //' Used by `bt::reduced::RowLaw::arrivals()` for Poisson augmentation

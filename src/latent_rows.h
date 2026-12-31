@@ -507,9 +507,8 @@ public:
     }
   }
 
-  // MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-  // BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-  // same quantities.
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
   //' Conditional likelihood of size or degrees of freedom
   //'
   //' Used in shape updates and by `bt_shape_ordinate()`.
@@ -762,9 +761,8 @@ class RowLaw {
   log_gamma::Mixture gap_{0.};
 
   // Poisson count with the log mean x + rate
-  // MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-  // BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-  // same quantities.
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
   //' Poisson process representation of a count
   //'
   //' Supplies the Poisson step of `bt::reduced::RowLaw::draw()`.
@@ -871,9 +869,8 @@ public:
     }
   }
 
-  // MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-  // BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-  // same quantities.
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
   //' Gaussian augmentation given a predictor
   //'
   //' Refreshes the latent rows of `bt_latent_gaussian()` for joint sampling
@@ -1013,9 +1010,8 @@ public:
       complete_ += weight[i];
     }
   }
-  // MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-  // BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-  // same quantities.
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
   //' Quadratic proposal and likelihood correction
   //'
   //' The joint sampler uses this fit for discrete `bt_latent_gaussian()` rows.

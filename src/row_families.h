@@ -67,9 +67,8 @@ struct Data {
 
   // The predictors of all parameters by rows, from the stacked linear
   // predictors and the scalars
-  // MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-  // BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-  // same quantities.
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
   //' Parameters of each observation
   //'
   //' Gathers parameters for `bt_row_loglik()` and the JAGS likelihood.

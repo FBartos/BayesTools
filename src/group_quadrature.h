@@ -290,9 +290,8 @@ public:
   std::size_t dimensions() const { return r_; }
 
   // Nodes and log weights of the rule for the standard normal law
-  // MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-  // BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-  // same quantities.
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
   //' Integrated likelihood of one group
   //'
   //' Each draw supplies one score for leave-one-group-out analysis.
