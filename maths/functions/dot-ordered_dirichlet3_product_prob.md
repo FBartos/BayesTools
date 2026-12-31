@@ -45,9 +45,19 @@ Split also where $`l=s_L`$ or $`h=s_U`$. Integrate over
 $`[\max(l,s_L),\min(h,s_U)]`$ by [`.ordered_product_s_density()`](dot-ordered_product_s_density.md),
 reversing the Beta limits. For the lower tail integrate over both
 full sticks, using $`F_T(y/s)`$ for positive $`s`$ and the upper
-tail of $`T`$ for negative $`s`$. Both density and tail loops
-skip nodes where $`u`$ rounds to one, which can discard substantial
-mass for small $`A_2+A_3`$.
+tail of $`T`$ for negative $`s`$. Small
+$`A_2+A_3`$ give much mass to $`u`$ near one. The tails use the
+complement $`1-u`$, and the density uses its limit
+$`f_T(y/v_1)/|v_1|`$ for $`1-u<10^{-10}`$. Close to a bound $`e`$ of
+$`T`$, that limit instead averages over $`Z'=W_3/(W_2+W_3)`$ the density at
+
+```math
+T=\frac y{v_1}-\frac y{v_1^2}(1-u)\{(v_2-v_1)+(v_3-v_2)Z'\},
+```
+
+zero outside the bounds and by its power of $`|T-e|`$ inside. For a density
+of order $`q`$ at the bound, the limit at $`y=v_1e`$ is infinite when
+$`A_2+A_3+q\le1`$.
 
 **Step 3.** For $`v_1<0<v_2`$, aggregate the positive shares instead. Put
 $`P=W_2+W_3`$, $`V=W_3/P`$. These are independent with Beta
@@ -83,9 +93,8 @@ At $`y=v_2 e\ne0`$, $`|y/S-e|=|e|\,|v_2-S|/|S|`$
 adds power $`q-1`$ on the active side. The integral diverges
 when $`A_1+A_3+q\le1`$, including logarithmic equality.
 At an interior contact with vertex one the corresponding condition
-is $`A_2+A_3+q\le1`$. Step 3 bypasses the middle-knot check and
-step 2 lacks the vertex-one check, so both can give finite sums
-at divergent knots.
+is $`A_2+A_3+q\le1`$. Step 3 bypasses the middle-knot check, so it
+can give finite sums at a divergent knot.
 When replacing the outer shapes $`a,b`$ by `a_use` and `b_use`
 denoted $`a',b'`$, `w1_vec` restores the original law by
 

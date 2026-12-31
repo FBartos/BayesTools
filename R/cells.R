@@ -176,6 +176,18 @@
   }, character(1L))
 }
 
+# At least two digits, and more where different values of a grid would otherwise have one label
+.bt_cell_digits <- function(x) {
+  x <- unique(x[is.finite(x)])
+  digits <- 2L
+  while (digits < 15L) {
+    labels <- .bt_fmt_cell_num(x, digits)
+    if (!anyDuplicated(labels) && !any(x != 0 & labels %in% c("0", "-0"))) break
+    digits <- digits + 1L
+  }
+  digits
+}
+
 #' @rdname bt_cells
 #' @order 3
 bt_format_cell <- function(cells, style = c("canonical", "table")) {
@@ -390,6 +402,7 @@ bt_grid_cells <- function(design, term, data = NULL) {
   # The settings of log(x) are those of x.
   if (!all(axes %in% names(data))) axes <- design$sources[[term]]
   n_rows <- nrow(data)
+  digits <- vapply(axes, function(v) if (is.numeric(data[[v]])) .bt_cell_digits(data[[v]]) else 2L, 0L)
   meta_rows <- vector("list", n_rows * length(axes))
   pos <- 0L
   for (r in seq_len(n_rows)) {
@@ -412,9 +425,9 @@ bt_grid_cells <- function(design, term, data = NULL) {
           z <- (num_v - ref) / sdv
           sd_labels <- c("-1SD", "0SD", "1SD")
           hit <- match(round(z), c(-1, 0, 1))
-          if (!is.na(hit) && abs(z - c(-1, 0, 1)[hit]) < 1e-8) sd_labels[hit] else .bt_fmt_cell_num(num_v, 2L)
+          if (!is.na(hit) && abs(z - c(-1, 0, 1)[hit]) < 1e-8) sd_labels[hit] else .bt_fmt_cell_num(num_v, digits[[a_idx]])
         } else {
-          .bt_fmt_cell_num(num_v, 2L)
+          .bt_fmt_cell_num(num_v, digits[[a_idx]])
         }
         meta_rows[[pos]] <- data.frame(
           row = r, axis = a_idx, term = term, predictor = v,

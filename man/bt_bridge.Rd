@@ -55,7 +55,7 @@ law, name any columns that already contain logits in a character vector
 \code{logits}. The callback still receives probabilities. The beta
 density and the change of variables are evaluated together on the logit
 scale, without dividing rounded cumulative weights. Improper laws
-supplied here are missing from the prior comparison check.}
+supplied here enter the prior comparison check of \code{\link[=bf]{bf()}}.}
 
 \item{integrated_auxiliary}{Distinct IDs of declared auxiliary variables
 integrated out in the supplied likelihood. Integrate the likelihood
@@ -69,8 +69,8 @@ product-space bridge sampling: \code{state} (per-draw state labels),
 Use finite log probabilities. The builder receives the domain label,
 row indices and full fitted matrix. Return \code{NULL} or a list with
 \code{values} and \code{laws} as for \code{extra}, aligned to those indices, and
-optionally \code{logits} and named finite \code{constants}. Do not supply
-both coordinate builders.}
+optionally \code{logits} and named finite \code{constants}. All states need
+the same improper laws. Do not supply both coordinate builders.}
 
 \item{state_log_evidence}{Optional function \verb{function(descriptor)} returning
 an exact log marginal likelihood for an unvisited positive-dimensional discrete
