@@ -8,6 +8,74 @@ group_density <- function(family, y, trials, eta, sd, shape) {
              student = stats::dt((y - eta) / sd, shape, log = TRUE) - log(sd)))
 }
 
+test_that("Student groups with several clusters of responses keep every mode", {
+  z <- seq(-9, 9, length.out = 6001)
+  exact <- function(y, tau, sd, df) {
+    h <- vapply(z, function(a) group_density("student", y, NULL, tau * a, sd, df), 0) + stats::dnorm(z, log = TRUE)
+    max(h) + log(sum(exp(h - max(h))) * (z[2] - z[1]))
+  }
+  value <- function(y, tau, sd, df) {
+    bt_group_loglik(group_record("student", y), matrix(0, length(y), 1), rep(1, length(y)),
+                    list(list(Z = matrix(1, length(y), 1), loadings = array(tau, c(1, 1, 1)))), sd, df)
+  }
+  cases <- list(list(c(0, .01, -.02, 1.48, 1.5, 1.51), 1, .1, 3), list(c(-3, 3), 3, 1, 4), list(c(-3, 3), 3, .05, 4),
+                list(c(-2, -2.1, 0, .1, 2.5, 2.4), 2, .2, 5), list(c(.1, .2, -.1, .3, 8), 1, .3, 4))
+  for (case in cases) {
+    own <- do.call(value, case)
+    expect_lt(abs(own$values - do.call(exact, case)), .01)
+    expect_lt(own$quadrature_change, .02)
+  }
+
+  # A random slope: two clusters at both ends of x
+  y <- c(1.5, 1.52, -1.5, -1.48, 1.4, -1.6)
+  x <- c(0, 0, 0, 0, 1, 1)
+  L <- array(diag(c(1.2, .4)), c(1, 2, 2))
+  own <- bt_group_loglik(group_record("student", y), matrix(0, 6, 1), rep(1, 6), list(list(Z = cbind(1, x), loadings = L)), .1, 4)
+  grid <- seq(-6, 6, length.out = 1201)
+  density <- 0
+  for (i in 1:6) density <- density + outer(grid, grid, function(a, b) stats::dt((y[i] - 1.2 * a - .4 * x[i] * b) / .1, 4, log = TRUE) - log(.1))
+  density <- density + outer(stats::dnorm(grid, log = TRUE), stats::dnorm(grid, log = TRUE), "+")
+  expect_lt(abs(own$values - max(density) - log(sum(exp(density - max(density))) * .01^2)), .03)
+
+  # Clusters of responses in several directions: every combination of their solutions counts.
+  # The predictors of the rows are independent, so the integral is a product.
+  joint <- function(y, tau, sd, df) {
+    q <- length(y)
+    row <- rep(seq_len(q), lengths(y))
+    y <- unlist(y)
+    bt_group_loglik(group_record("student", y), matrix(0, length(y), 1), rep(1, length(y)),
+                    list(list(Z = diag(q)[row, , drop = FALSE], loadings = array(diag(tau, q), c(1, q, q)))), sd, df)
+  }
+  a <- c(.69, .70, .71, .72, .73, .68, .67, 1.02, 1.03, 1.04, 1.05)
+  b <- c(-.75, -.74, -.76, 1, 1.01, .99)
+  both <- c(-1, 1, -1, 1)
+  for (case in list(list(list(b, b), 1, .1, 4), list(list(a, b), 1, .1, 4), list(list(b, a, b), 1, .1, 4), list(list(both, both), .5, .13, 5))) {
+    own <- do.call(joint, case)
+    expect_lt(abs(own$values - sum(vapply(case[[1L]], exact, 0, case[[2L]], case[[3L]], case[[4L]]))), .01)
+    expect_lt(own$quadrature_change, .01)
+  }
+
+  # Two correlated predictors, a - b and a + b, with the SDs 1.5 and .8 of a and b
+  y <- c(-.75, -.74, -.76, 1, 1.01, .99, -.68, -.70, -.74, .94, 1, .95)
+  x <- rep(c(-1, 1), each = 6)
+  at <- seq(-6, 6, by = .02)
+  for (shift in c(0, 1.6)) {
+    own <- bt_group_loglik(group_record("student", y + shift), matrix(0, 12, 1), rep(1, 12),
+                           list(list(Z = cbind(1, x), loadings = array(diag(c(1.5, .8)), c(1, 2, 2)))), .1, 4)
+    rows <- function(y) vapply(at, function(u) group_density("student", y + shift, NULL, u, .1, 4), 0)
+    h <- outer(rows(y[1:6]), rows(y[7:12]), "+") +
+      outer(at, at, function(u, v) stats::dnorm((u + v) / 2, 0, 1.5, log = TRUE) + stats::dnorm((v - u) / 2, 0, .8, log = TRUE) - log(2))
+    expect_lt(abs(own$values - max(h) - log(sum(exp(h - max(h))) * .02^2)), .002)
+  }
+
+  # One row with a large value of x supports another solution, although the first one is close to every response.
+  y <- c(rep(.16, 10), -.18)
+  x <- c(rep(1, 10), 10)
+  own <- bt_group_loglik(group_record("student", y), matrix(0, 11, 1), rep(1, 11), list(list(Z = matrix(x), loadings = array(1, c(1, 1, 1)))), .1, 4)
+  h <- vapply(z, function(a) group_density("student", y, NULL, x * a, .1, 4), 0) + stats::dnorm(z, log = TRUE)
+  expect_lt(abs(own$values - max(h) - log(sum(exp(h - max(h))) * (z[2] - z[1]))), .01)
+})
+
 test_that("the effects of a group are integrated out of every likelihood", {
   set.seed(41)
   group <- rep(1:4, c(1, 3, 6, 2))

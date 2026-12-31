@@ -48,8 +48,11 @@ than four signal an error of class \code{bt_quadrature_unavailable}.
 
 The rule is centered at a mode, found by a search from zero, and scaled by the
 curvature there. For Student-t errors the conditional expected precision
-takes the place of the curvature. Their integrand can have several modes. The
-rule and its check can miss the same one and agree although the error is large.
+takes the place of the curvature. Their integrand can have several modes, for
+example if the responses of a group form two clusters. Further searches then start from
+the observations, and again from every solution found, and the rule is applied
+around each of them. The rule and its check use the same solutions, so
+\code{quadrature_change} does not show one that no search finds.
 }
 \examples{
 y <- c(1, 0, 3, 5, 2, 4)

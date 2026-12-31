@@ -1048,12 +1048,14 @@ bt_shape_ordinate <- function(likelihood, linear, shape, prior, at, sd = NULL, c
 #'    \eqn{C=D^{-\top}} (`C_`) and \eqn{z=m+Ct}. The Jacobian is
 #'    \eqn{\prod_j D_{jj}^{-1}}. Dividing by the standard normal density
 #'    of \eqn{t} cancels \eqn{(2\pi)^{-r/2}}. With product weights from
-#'    `.hermite_rule()`, `integrate` approximates the score by
+#'    `.hermite_rule()` and one center, `integrate` approximates the score by
 #'    \deqn{-\sum_j\log D_{jj}+\log\sum_t w_t\exp[h(m+Ct)+\|t\|^2/2].}
 #'    `constant` collects the Jacobian and row terms independent of the
 #'    predictor, including combinatorial and shape factors. `sum_rule`
 #'    groups equal powers before taking logs. If it returns `NaN`, sum the
-#'    same rule directly.
+#'    same rule directly. Student rows can have several modes. Then
+#'    `divide` splits the integrand between the centers that `centers` finds
+#'    and uses this rule for each part.
 #' 4. `.group_nodes` gives 15, 11, 7 or 5 nodes per axis for ranks one to four.
 #'    Compare with \eqn{2n+1} nodes on `some`, the union of up to 25 evenly
 #'    spaced draws and up to 25 with largest
@@ -1063,8 +1065,8 @@ bt_shape_ordinate <- function(likelihood, linear, shape, prior, at, sd = NULL, c
 #' @section What must not change:
 #' * Integrate the product. The grouping and terms come from the call.
 #'   These loadings are in predictor units even for Student errors.
-#' * Retain row constants and the Jacobian. Both rules use the same center
-#'   and can miss a second Student mode even when `change` is small.
+#' * Retain row constants and the Jacobian. Both rules use the same centers
+#'   and can miss a mode that no search finds even when `change` is small.
 #'
 #' @section Decisions:
 #' None recorded
@@ -1113,8 +1115,11 @@ NULL
 #'
 #' The rule is centered at a mode, found by a search from zero, and scaled by the
 #' curvature there. For Student-t errors the conditional expected precision
-#' takes the place of the curvature. Their integrand can have several modes. The
-#' rule and its check can miss the same one and agree although the error is large.
+#' takes the place of the curvature. Their integrand can have several modes, for
+#' example if the responses of a group form two clusters. Further searches then start from
+#' the observations, and again from every solution found, and the rule is applied
+#' around each of them. The rule and its check use the same solutions, so
+#' `quadrature_change` does not show one that no search finds.
 #'
 #' @returns A list with `values`, a matrix of log-likelihoods with one row per group and one
 #' column per draw, and `quadrature_change`, the largest change of a value when up to
