@@ -5,6 +5,7 @@
 \alias{bt_design}
 \alias{design}
 \alias{bt_design_at}
+\alias{bt_design_levels}
 \alias{bt_grid}
 \alias{bt_basis}
 \alias{bt_original_design}
@@ -31,6 +32,8 @@ bt_design(
 )
 
 bt_design_at(design, newdata, average = character())
+
+bt_design_levels(design, newdata)
 
 bt_grid(design, term)
 
