@@ -165,11 +165,11 @@ NULL
 #' @param values the quantities of the program in every draw, from
 #'   [bt_program_values()].
 #' @param events logical matrix with the draws of the gates.
-#' @param leaves rows of `budget$leaves`: one leaf, all leaves or the random
+#' @param leaves rows of `budget$leaves`: one leaf, all leaves or some of the random
 #'   leaves of one term, or the whole budget.
 #' @param quantity `"r2"` for the realized R-squared of the leaves,
-#'   `"sd"` for the SD of one leaf, or `"coefficient"` for the contrast in
-#'   `weights`.
+#'   `"sd"` for the SD of one leaf or the combined SD of random leaves, or
+#'   `"coefficient"` for the contrast in `weights`.
 #' @param conditional whether to condition on at least one selected leaf
 #'   being included. Otherwise the law includes the probability of exclusion
 #'   as mass at zero.
@@ -1053,8 +1053,9 @@ bt_r2_draws <- function(budget, values, events) {
 #'
 #' @section Model and estimand of a marginal budget law:
 #' Under the joint gate and allocation prior of `bt_r2_budget()`, select
-#' the whole budget, a leaf, a term or its random part. The target \eqn{X} is
-#' its realized explained fraction, one leaf's SD, or a contrast of one
+#' the whole budget, a leaf, a term or some of its random blocks. The target \eqn{X} is
+#' its realized explained fraction, the SD of one leaf or the combined SD of the
+#' selected blocks (the root of the sum of their variances), or a contrast of one
 #' fixed term in residual units. Let \eqn{A} mean that any selected leaf is
 #' included. For \eqn{P(A)>0} the target is the law given \eqn{A} if
 #' `conditional`, otherwise
@@ -1074,9 +1075,8 @@ bt_r2_draws <- function(budget, values, events) {
 #'    if \eqn{b=0}. `.complement_law()` reflects a fixed share \eqn{L} into
 #'    \eqn{1-L} with unit absolute Jacobian, reversed bounds, swapped Beta
 #'    shapes or reflected normal mean. Keep the corresponding block
-#'    fraction for a single random leaf. The analytic calculation treats
-#'    multiple random leaves of one unit as its entire random part, even
-#'    for an unsupported proper subset.
+#'    fraction for a single random leaf. For several random leaves of a unit
+#'    use the share of the selected blocks in its random part, one if all are selected.
 #' 3. For whole units switching together let \eqn{C} be total concentration,
 #'    \eqn{a} the selected concentration and \eqn{b} the other open concentration.
 #'    Conditional on the open set, independent Gamma sums give

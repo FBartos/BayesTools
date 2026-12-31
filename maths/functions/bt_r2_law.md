@@ -13,8 +13,9 @@ Builds a threshold function from [`bt_r2_probability()`](bt_r2_probability.md) o
 ## Model and estimand of a marginal budget law
 
 Under the joint gate and allocation prior of [`bt_r2_budget()`](bt_r2_budget.md), select
-the whole budget, a leaf, a term or its random part. The target $`X`$ is
-its realized explained fraction, one leaf's SD, or a contrast of one
+the whole budget, a leaf, a term or some of its random blocks. The target $`X`$ is
+its realized explained fraction, the SD of one leaf or the combined SD of the
+selected blocks (the root of the sum of their variances), or a contrast of one
 fixed term in residual units. Let $`A`$ mean that any selected leaf is
 included. For $`P(A)>0`$ the target is the law given $`A`$ if
 `conditional`, otherwise
@@ -40,9 +41,8 @@ $`a`$ versus remaining shape $`b`$, a $`\mathrm{Beta}(a,b)`$ or one
 if $`b=0`$. `.complement_law()` reflects a fixed share $`L`$ into
 $`1-L`$ with unit absolute Jacobian, reversed bounds, swapped Beta
 shapes or reflected normal mean. Keep the corresponding block
-fraction for a single random leaf. The analytic calculation treats
-multiple random leaves of one unit as its entire random part, even
-for an unsupported proper subset.
+fraction for a single random leaf. For several random leaves of a unit
+use the share of the selected blocks in its random part, one if all are selected.
 
 **Step 3.** For whole units switching together let $`C`$ be total concentration,
 $`a`$ the selected concentration and $`b`$ the other open concentration.

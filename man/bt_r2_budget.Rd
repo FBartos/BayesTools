@@ -146,12 +146,12 @@ share a block.}
 \item{values}{the quantities of the program in every draw, from
 \code{\link[=bt_program_values]{bt_program_values()}}.}
 
-\item{leaves}{rows of \code{budget$leaves}: one leaf, all leaves or the random
+\item{leaves}{rows of \code{budget$leaves}: one leaf, all leaves or some of the random
 leaves of one term, or the whole budget.}
 
 \item{quantity}{\code{"r2"} for the realized R-squared of the leaves,
-\code{"sd"} for the SD of one leaf, or \code{"coefficient"} for the contrast in
-\code{weights}.}
+\code{"sd"} for the SD of one leaf or the combined SD of random leaves, or
+\code{"coefficient"} for the contrast in \code{weights}.}
 
 \item{shares}{further independent laws of shares within a leaf.}
 
