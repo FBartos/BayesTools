@@ -13,8 +13,9 @@
 #' Let \eqn{x} contain one free variable per stochastic source and
 #' \eqn{h(x)} the physical parameters. For auxiliaries \eqn{v} marginalized
 #' by the caller, the joint density to integrate over \eqn{x} is
-#' \deqn{f(x)=\prod_j\pi_j(x_j)\int L(y\mid h(x),v)\,\pi(v\mid x)\,dv.}
-#' Here \eqn{L} includes any additional factor specified in `bt_regression()`.
+#' \deqn{f(x)=\prod_j\pi_j(x_j)\int L(y\mid h(x),v)F(y,x,v)\,\pi(v\mid x)\,dv.}
+#' Here \eqn{L} is the observation likelihood and \eqn{F} the product of
+#' replacement factors in `bt_regression()` (one if absent).
 #'
 #' @section Derivation:
 #' 1. Take one column of `physical` per owner and retained auxiliary. Append
@@ -222,9 +223,11 @@
 #' Combine the joint likelihood with each declared prior once.
 #'
 #' @section Model and estimand of fitted-model evidence:
-#' With data \eqn{y}, discrete state masses \eqn{p_m}, free sources
-#' \eqn{x} and physical values \eqn{h_m(x)}, the target is
-#' \deqn{\log Z=\log\sum_m p_m\int p(y\mid h_m(x))\,F_m(y,x)\prod_j\pi_{mj}(x_j)\,dx.}
+#' For state mass \eqn{p_m}, retained sources \eqn{x}, marginalized
+#' auxiliaries \eqn{v} and observation likelihood \eqn{L_m}, estimate
+#' \deqn{\log Z=\log\sum_m p_m\int I_m(x)\prod_j\pi_{mj}(x_j)\,dx.}
+#' The score includes the product \eqn{F_m} of any replacement factors.
+#' \deqn{I_m(x)=\int L_m(y\mid x,v)F_m(y,x,v)\pi_m(v\mid x)\,dv.}
 #' For proper normalized laws and \eqn{F_m=1}, this is log marginal
 #' likelihood. An improper law with kernel \eqn{k_j} stands for
 #' \eqn{C_j k_j}. The reported value uses \eqn{C_j=1} and has an
@@ -233,23 +236,22 @@
 #' @section Derivation:
 #' 1. A replacement declared in `improper` has kernel \eqn{k_j F_j}
 #'    in the sampling program. The bridge still assigns \eqn{k_j}.
-#'    Thus `log_likelihood` must supply the normalized joint observation
-#'    log density plus \eqn{\log F_m=\sum_j\log F_j} (`log_factor`),
-#'    even if the factor is constant in \eqn{x}. See `.compile_model()`.
-#' 2. With one state, `.bridge_binding()` constructs `plan` for
-#'    `.bridge_estimate()`. Without replacements or custom dimensions,
-#'    `bt_jags_target()` can supply the observation density.
-#' 3. For gates, mixtures or `discrete`, `.bridge_product_estimate()`
-#'    integrates over the state as well. A state of fixed parameters
-#'    contributes its mass times the likelihood at those values.
-#' 4. `.improper_priors()` sorts the names of non-aliased improper priors
-#'    and auxiliaries. `.mark_improper()` attaches their law names for
-#'    comparisons by `.evidence_rows()`.
+#'    Return \eqn{\log I_m(x)} from `log_likelihood`. Only factors
+#'    independent of \eqn{v} can leave the integral. Keep constants too.
+#' 2. Without gates, scalar mixtures or `discrete`, `.bridge_binding()`
+#'    supplies the plan for `.bridge_estimate()`. Otherwise use
+#'    `.bridge_product_estimate()` even for one declared state.
+#' 3. Multiply the raw gate mass, selected mixture probabilities and domain
+#'    mass to get \eqn{p_m}. Sum fully enumerated point models exactly.
+#'    Otherwise include the state prior-to-proposal mass ratio in the
+#'    scores of both bridge samples.
+#' 4. `.mark_improper()` records the sorted IDs and laws of improper prior
+#'    owners and auxiliaries from `.improper_priors()` for `.evidence_rows()`.
 #'
 #' @section What must not change:
 #' The unknown constants cancel only for shared improper measures in the
 #' same units. Names alone cannot establish that the units or factors agree.
-#' Keep all known factors in the integral.
+#' The comparison check misses improper laws supplied through `extra`.
 #'
 #' @section Decisions:
 #' None recorded
@@ -269,10 +271,13 @@ NULL
 #'
 #' @param fit A current [bt_fit()] result, either a single model or a product-space model with inclusion gates or scalar mixtures.
 #' @param log_likelihood A function of a named vector in the declared
-#'   parameterization, followed by any supplied arguments. Return one natural log
-#'   joint likelihood, including normalizing constants and omitting prior densities.
-#'   The default uses \code{\link{bt_jags_target}(fit)}. Additional coordinates or
-#'   integrated auxiliary variables require an explicit likelihood.
+#'   parameterization, followed by any supplied arguments. Return the natural
+#'   log of the joint observation likelihood including normalizing constants.
+#'   Omit the base priors of retained coordinates. For a replacement in
+#'   `bt_regression(improper = ...)`, include its additional factor once,
+#'   even if constant. Replacements, additional coordinates, `discrete` and
+#'   integrated auxiliaries require an explicit callback. Otherwise the
+#'   default evaluates the fitted JAGS likelihood.
 #' @param ... Additional arguments passed to `log_likelihood`.
 #' @param method Use `"normal"` or `"warp3"`.
 #' @param repetitions Number of independent proposal sets.
@@ -288,11 +293,12 @@ NULL
 #'   law, name any columns that already contain logits in a character vector
 #'   `logits`. The callback still receives probabilities. The beta
 #'   density and the change of variables are evaluated together on the logit
-#'   scale, without dividing rounded cumulative weights.
+#'   scale, without dividing rounded cumulative weights. Improper laws
+#'   supplied here are missing from the prior comparison check.
 #' @param integrated_auxiliary Distinct IDs of declared auxiliary variables
-#'   integrated out in the supplied likelihood. That likelihood must include
-#'   the entire normalized prior integral over these variables. Their draws
-#'   and densities are omitted from the bridge.
+#'   integrated out in the supplied likelihood. Integrate the likelihood
+#'   and any dependent replacement factors together against the auxiliary
+#'   prior before taking the log. The bridge omits these draws and densities.
 #' @param discrete Optional list describing domain-level discrete model states for
 #'   product-space bridge sampling: `state` (per-draw state labels),
 #'   `log_prior` (named normalized log prior probabilities), and optional
@@ -303,11 +309,11 @@ NULL
 #'   whether unvisited states carry negligible posterior mass.
 #'
 #' @details
-#' For an ungated sparse beta coordinate with a shape below one half, the
-#' compiler monitors the log ratio of two independently augmented gamma
-#' variates. The reported probability can round to one without losing its
-#' logit. The gamma sum integrates out independently. Ordered simplex
-#' coordinates use log ratios of the original shares and remaining sums.
+#' For an ungated, untruncated beta prior with either shape below one half,
+#' the compiler monitors one `dbtbetalogit` node. Its inverse logit gives
+#' the probability, which can round to one while the logit remains finite.
+#' Ordered simplex coordinates use log ratios of the original shares and
+#' remaining sums.
 #' For a custom likelihood that depends on a tail smaller than floating
 #' point resolution, expose the logit as a coordinate of `bt_bridge_draws`
 #' and evaluate the tail on its log scale.
