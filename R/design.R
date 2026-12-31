@@ -1363,6 +1363,9 @@ bt_original_design <- function(design, data) {
 
   .design_check(design)
   .design_single(design)
+  # Numbers as text have the format of the session that built the design.
+  old <- options(unlist(lapply(unname(design$transforms), `[[`, "text"), recursive = FALSE))
+  on.exit(options(old))
   contrast <- if (length(design$contrast)) design$contrast else "meandif"
   column <- function(v) if (is.null(design$transforms[[v]])) as.name(v) else design$transforms[[v]]$call
   build <- function(formula, scale, center) {

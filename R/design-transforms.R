@@ -41,7 +41,8 @@
   if (is.character(value) || type == "logical" && !is.logical(value)) {
     stop("ifelse() has ", type, " values in the training data and other values in the new data.", call. = FALSE)
   }
-  if (type == "numeric" || type == "integer" && is.double(value)) as.double(value) else if (type == "integer") as.integer(value) else value
+  if (type == "logical") return(value)
+  if (type == "integer" && all(.transform_whole(value), na.rm = TRUE)) as.integer(value) else as.double(value)
 }
 
 # See `.transform_bind()` for evaluation of the trained expression.
@@ -277,18 +278,19 @@
   columns <- .transform_restore(transform, data)
   label <- transform$label
   n <- nrow(data)
-  # Fractions in an integer column do not change the text of its other rows.
-  whole <- Reduce(`&`, lapply(data[transform$integer], .transform_whole), rep(TRUE, n))
-  if (any(whole) && !all(whole)) {
-    rows <- list(which(whole), which(!whole))
-    parts <- lapply(rows, function(i) .transform_values(transform, data[i, , drop = FALSE], unknown))
-    back <- order(unlist(rows))
-    return(if (is.matrix(parts[[1L]])) do.call(rbind, parts)[back, , drop = FALSE] else do.call(c, parts)[back])
-  }
   # Numbers as text have the format of the session that built the design.
   old <- options(transform$text)
   on.exit(options(old))
-  value <- tryCatch(.transform_eval(transform$bound, columns), error = function(e) .transform_stop(label, conditionMessage(e)))
+  evaluate <- function(columns) {
+    tryCatch(.transform_eval(transform$bound, columns), error = function(e) .transform_stop(label, conditionMessage(e)))
+  }
+  # Fractions in an integer column do not change the text of its other rows.
+  groups <- if (n && length(transform$integer)) split(seq_len(n), lapply(data[transform$integer], .transform_whole), drop = TRUE)
+  if (length(groups) > 1L) {
+    parts <- lapply(unname(groups), function(rows) evaluate(.transform_restore(transform, data[rows, , drop = FALSE])))
+    back <- order(unlist(groups))
+    value <- if (is.matrix(parts[[1L]])) do.call(rbind, parts)[back, , drop = FALSE] else do.call(c, parts)[back]
+  } else value <- evaluate(columns)
   if (!unknown && is.logical(value) && anyNA(value)) value <- as.double(value)
   if (is.numeric(value)) {
     if (length(dim(value)) == 2L && ncol(value) > 1L) {
@@ -299,7 +301,11 @@
     if (bad) .transform_stop(label, "It has no finite value in ", bad, " of ", n, " rows.")
   } else {
     if (!.design_categorical(value) || length(value) != n) .transform_stop(label, "It needs one value per row.")
-    if (!unknown && anyNA(value)) .design_stop(paste("Missing or unknown factor level for", label), "BayesTools_design_level")
+    if (!unknown && anyNA(value)) {
+      other <- if (identical(transform$bound[[1L]], quote(factor))) unique(as.character(.transform_eval(transform$bound$x, columns)[is.na(value)]))
+      .design_stop(paste0("Missing or unknown factor level for ", label, if (length(other)) paste0(
+        ". It has no level for ", paste(utils::head(other, 5L), collapse = ", "), ". Write given levels as text, as in these values.")), "BayesTools_design_level")
+    }
   }
   value
 }
