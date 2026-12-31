@@ -12,8 +12,8 @@
 # term to the residual, or divides it among the open terms when the declaration
 # redistributes. A total of zero leaves neither effects nor heterogeneity.
 #
-# Without gates, the map between (T, R, phi, directions) and the coefficients
-# with the residual SD is one to one. The coefficients and the residual are thus
+# The coefficients and the residual SD determine the total, the realized share and
+# the division and directions of the open terms. The coefficients and the residual are thus
 # the coordinates of the model, and all other quantities follow from them.
 .total_stop <- function(...) .model_stop(paste0(...), "BayesTools_total_budget_error")
 .total_unavailable <- function(...) .model_stop(paste0(...), "BayesTools_total_budget_unavailable")
@@ -52,9 +52,12 @@
 #'    \eqn{z/\lVert z\rVert} with independent standard normal \eqn{z} otherwise.
 #' 2. `map` \eqn{=M_j^{-1/2}} is the inverse Cholesky factor of `.r2_basis()`,
 #'    so that \eqn{\beta_j^\top M_j\beta_j=V_ju_j^\top u_j=V_j}.
-#' 3. Given the gates, \eqn{(T,R,\phi,u)} and \eqn{(\beta,\tau)} determine each
-#'    other. The coefficients and \eqn{\tau} are therefore the coordinates of the
-#'    model, and `bt_total_budget_draws()` recovers the rest.
+#' 3. For \eqn{T>0} and open terms \eqn{S}, \eqn{(\beta,\tau)} and \eqn{T}, the realized
+#'    share \eqn{R^*=\sum_jV_j/T^2>0}, its division \eqn{V_j/\sum_lV_l} and the directions
+#'    of the terms in \eqn{S} determine each other. The shares and directions of closed
+#'    terms do not affect the model and are integrated out. The coefficients and
+#'    \eqn{\tau} are therefore the coordinates of the model, and
+#'    `bt_total_budget_draws()` recovers the total and \eqn{R^*}.
 #' 4. `.budget_gate_prior()` joins the gates if the total can be zero, if all terms
 #'    share an inclusion rate, or with dilution. Otherwise they are independent.
 #'
@@ -192,8 +195,8 @@ bt_total_budget <- function(design, r2, total, inclusion = 1, total_inclusion = 
 #'    \eqn{r=s^2/(s^2+w_\tau^2)} (`best`), or at the nearest possible share.
 #'    Multiply the ends by the limits of \eqn{T}.
 #' 4. One coefficient that is always open has only the two values
-#'    \eqn{\pm s\sqrt r}, which gives two intervals. A unit variance leaves
-#'    \eqn{\tau} without a finite bound.
+#'    \eqn{\pm s\sqrt r}, which gives two intervals. The range of a
+#'    unit variance is not known here, so that \eqn{\tau} then counts as unbounded.
 #'
 #' @section Decisions:
 #' None recorded
@@ -219,7 +222,7 @@ bt_total_budget <- function(design, r2, total, inclusion = 1, total_inclusion = 
     sum(crossprod(budget$basis[[term]]$map, w)^2)
   }, 0)))
   residual <- if (budget$id %in% names(weights)) weights[[budget$id]] else 0
-  # The residual SD has no finite bound if its unit depends on other parameters.
+  # The range of a unit variance, and so of the residual SD, is not known.
   unbounded <- if (is.null(budget$unit_variance)) 0 else sign(residual)
   if (unbounded != 0) residual <- 0
   certain <- intersect(terms, known[state[known]])
@@ -402,9 +405,9 @@ bt_total_budget_fraction <- function(law, shares) {
 #' Supplies the density, probabilities and quantiles of a law of `bt_total_budget()`.
 #'
 #' @section Model and estimand of a marginal prior of the divided total:
-#' Return the prior of one coefficient, of the residual SD or of the realized
-#' share, given that its own gate and the total are open, averaged over the other
-#' gates, the shares and the directions.
+#' Return the prior of one coefficient given that its gate is open, of the residual
+#' SD, or of the realized share given at least one open term. The total is open
+#' in all of them. Average over the other gates, the shares and the directions.
 #'
 #' @section Derivation:
 #' 1. In `bt_total_budget()` every coordinate is \eqn{Y=TQ} with a multiple
@@ -569,7 +572,9 @@ bt_total_budget_fraction <- function(law, shares) {
 #'    the same smallest order add a factor \eqn{\log(1/y)}.
 #' 3. So the density is zero for a smallest order above one, infinite below
 #'    one or if several factors have order one, and otherwise finite.
-#' 4. Then \eqn{T} is the factor of order one, and the limit is
+#'    Such a limit has a closed form if \eqn{T} is the factor of order one.
+#'    If a share or a direction is, the value is missing.
+#' 4. If \eqn{T} is the factor of order one, the limit is
 #'    \eqn{f_T(0)\mathrm E|Q|^{-1}}. If \eqn{Q} has both signs, only half of the
 #'    draws contribute on each side of zero, and the mean of both limits is returned.
 #'
@@ -641,7 +646,9 @@ bt_total_budget_fraction <- function(law, shares) {
 .budget_factor_orders <- function(law) {
   budget <- law$budget
   share <- budget$share
-  end <- function(parameter, bound) if (bound) Inf else if (share$distribution == "beta") 2 * share$parameters[[parameter]] else 2
+  low <- if (share$lower > 0) Inf else 2 * bt_zero_order(share)
+  # Shares other than beta count as having a positive density at one.
+  high <- if (share$upper < 1) Inf else if (share$distribution == "beta") 2 * share$parameters$beta else 2
   if (law$part == "R2") {
     # Excluded terms leave a part of the share, whose order is the sum of the
     # concentrations of the fewest open terms.
@@ -649,8 +656,8 @@ bt_total_budget_fraction <- function(law, shares) {
     part <- if (!budget$redistribute && !all(sure) && length(sure) > 1L) if (any(sure)) sum(budget$alpha[sure]) else min(budget$alpha)
     return(c(bt_zero_order(share), part))
   }
-  if (law$part == budget$id) return(c(bt_zero_order(budget$total), end("beta", share$upper < 1)))
-  c(bt_zero_order(budget$total), end("alpha", share$lower > 0), if (length(budget$alpha) > 1L) 2 * budget$alpha[[law$part]],
+  if (law$part == budget$id) return(c(bt_zero_order(budget$total), high))
+  c(bt_zero_order(budget$total), low, if (length(budget$alpha) > 1L) 2 * budget$alpha[[law$part]],
     if (length(budget$columns[[law$part]]) > 1L) 1)
 }
 
@@ -806,8 +813,8 @@ bt_total_budget_fraction <- function(law, shares) {
 #' 4. Draws in which every coordinate is a point are atoms at \eqn{O}. Their
 #'    fraction is the probability of the atom. All averages use the
 #'    number of draws of the event.
-#' 5. At \eqn{x=O} step 3 averages \eqn{1/|Q|}, which has no finite variance, so that
-#'    the density there is missing.
+#' 5. At \eqn{x=O} step 3 averages \eqn{1/|Q|}, which can have no finite variance, so
+#'    that the density there is missing.
 #'
 #' @section What must not change:
 #' Apply the event before averaging. A point keeps its probability and has no density.
@@ -1146,8 +1153,9 @@ bt_total_budget_density <- function(budget, draws, open = names(budget$terms)) {
 #'    \eqn{\sqrt{m/q_2}} (`scale`).
 #' 2. The density of `bt_total_budget_density()` is a function of powers of
 #'    \eqn{T^2}, \eqn{U} and \eqn{V_j}. Use the smaller of the scales of \eqn{T^2} and
-#'    \eqn{U}. It is smooth in \eqn{\operatorname{asinh}((s-s_0)/\mathrm{scale})},
-#'    linear near \eqn{s_0} and logarithmic far from it.
+#'    \eqn{U}. The coordinate \eqn{\operatorname{asinh}((s-s_0)/\mathrm{scale})} is
+#'    linear near \eqn{s_0} and logarithmic far from it, and the density is smooth in it
+#'    where the priors of the total and of the share are smooth.
 #' 3. The support is \eqn{\tau\ge0}, the range of \eqn{T} and the range of the share,
 #'    each a quadratic inequality in \eqn{s} that holds at zero.
 #'    `.quadratic_limits()` gives the nearest roots on both sides.
@@ -1253,6 +1261,9 @@ bt_total_budget_line <- function(budget, draws, direction, open = names(budget$t
 #'    spread follows them, so that IWMDE uses the normalized conditional density.
 #' 4. Rows with an exact normal law or without a scale stay in \eqn{x'}. They are a
 #'    stratum of their own.
+#' 5. `stratum` separates models whose densities have different scales. A model
+#'    with few draws can have most of the density at a value, which the
+#'    precision of the other models does not show.
 #'
 #' @section What must not change:
 #' The states of the gates and the coordinates that the direction does not move
@@ -1271,17 +1282,19 @@ bt_total_budget_line <- function(budget, draws, direction, open = names(budget$t
 #' @param open Open terms.
 #' @param log_kernel Other factors for draw numbers and values.
 #' @param gaussian,lower,upper As in `bt_ordinate_plan()`.
+#' @param stratum Labels of models with different scales.
 #' @return A `bt_ordinate_plan()`.
 #' @noRd
-bt_total_budget_plan <- function(budget, x, draws, direction, open, log_kernel, gaussian = NULL, lower = -Inf, upper = Inf) {
+bt_total_budget_plan <- function(budget, x, draws, direction, open, log_kernel, gaussian = NULL, lower = -Inf, upper = Inf, stratum = NULL) {
   if (!is.null(budget$unit_variance)) {
     unit <- .log_unit(budget, draws)
     direction[, budget$id] <- .rescale(direction[, budget$id], unit)
     scaled <- .unit_budget(budget, draws, unit)
-    return(bt_total_budget_plan(scaled$budget, x, scaled$draws, direction, open, log_kernel, gaussian, lower, upper))
+    return(bt_total_budget_plan(scaled$budget, x, scaled$draws, direction, open, log_kernel, gaussian, lower, upper, stratum))
   }
   line <- bt_total_budget_line(budget, draws, direction, open)
   n <- length(x)
+  if (!is.null(stratum) && length(stratum) != n) .total_stop("Supply one stratum for every value.")
   if (nrow(line) != n) .total_stop("Supply one draw of the coordinates for every value.")
   draws <- draws[, budget$ids, drop = FALSE]
   direction <- direction[, budget$ids, drop = FALSE]
@@ -1292,6 +1305,7 @@ bt_total_budget_plan <- function(budget, x, draws, direction, open, log_kernel, 
   if (!is.null(gaussian)) smooth <- smooth & is.na(gaussian[, 1L])
   center <- ifelse(smooth, x + line[, "center"], 0)
   scale <- ifelse(smooth, line[, "scale"], 1)
+  label <- paste(smooth, if (is.null(stratum)) 1L else stratum)
   to <- function(i, value) {
     z <- (value - center[i]) / scale[i]
     ifelse(smooth[i], asinh(z), z)
@@ -1305,7 +1319,7 @@ bt_total_budget_plan <- function(budget, x, draws, direction, open, log_kernel, 
     proposal = FALSE,
     x = to(all, x), gaussian = gaussian, lower = to(all, lower), upper = to(all, upper),
     # The two coordinates have scales of their own.
-    stratum = if (length(unique(smooth)) == 2L) as.integer(smooth),
+    stratum = if (length(unique(label)) > 1L) match(label, unique(label)),
     log_kernel = function(i, u) {
       value <- pmin(pmax(ifelse(smooth[i], center[i] + scale[i] * sinh(u), u), lower[i]), upper[i])
       out <- rep(-Inf, length(i))
@@ -1341,15 +1355,20 @@ bt_total_budget_plan <- function(budget, x, draws, direction, open, log_kernel, 
 #' @section Model and estimand of the density of the total and of the share:
 #' In `bt_total_budget()` return the kernel of the posterior of \eqn{T} given
 #' \eqn{(R^*,\phi,u)}, or of \eqn{R^*} given \eqn{(T,\phi,u)}, for `bt_ordinate()`.
+#' Here \eqn{\phi} is the division of \eqn{R^*} between the open terms.
 #'
 #' @section Derivation:
 #' 1. The prior is a product of the priors of \eqn{T}, \eqn{R^*}, \eqn{\phi} and
 #'    \eqn{u}. The kernel is therefore \eqn{f_T(T')L} or \eqn{f_{R^*}(r')L}.
 #' 2. A new \eqn{T'} multiplies all coordinates by \eqn{T'/T}. A new \eqn{r'}
-#'    multiplies the coefficients by \eqn{\sqrt{r'/r}} and sets
-#'    \eqn{\tau'=T\sqrt{1-r'}}.
+#'    multiplies the coefficients by \eqn{\sqrt{r'/r}} and sets the residual SD
+#'    to \eqn{T\sqrt{1-r'}}. With a unit variance this is \eqn{\sqrt{c(\psi)}\,\tau'},
+#'    and the likelihood takes \eqn{\tau'}.
 #' 3. Integrate the share over the angle \eqn{r=\sin^2a}, with
-#'    \eqn{dr/da=\sin2a}, whose density is bounded for shapes of at least one half.
+#'    \eqn{dr/da=\sin2a}. For an order \eqn{c} of \eqn{f_{R^*}} at zero the
+#'    density of the angle behaves as \eqn{a^{2c-1}}, which is bounded for
+#'    \eqn{c\ge1/2} up to a logarithm if both factors of \eqn{R^*} have the order 1/2.
+#'    The other end is analogous.
 #' 4. Under removal \eqn{f_{R^*}} depends on the open terms, whose
 #'    concentrations define the strata.
 #' 5. IWMDE uses the normalized conditional density, as in `bt_total_budget_plan()`.
@@ -1471,9 +1490,9 @@ bt_total_budget_polar <- function(budget, part = c("total", "R2"), draws, open, 
 #'    \deqn{f(r)=\int_{r/R_u}^{\min(1,r/R_l)}f_R(r/x)\,\frac{x^{a-2}(1-x)^{b-1}}{\mathrm B(a,b)}\,dx}
 #'    for \eqn{R\in(R_l,R_u)}. `exact()` uses the trapezoidal rule in a stretched
 #'    logit of the position of \eqn{x} between its limits.
-#' 3. For small \eqn{r} the density is a sum of the powers \eqn{r^{a-1}} and
-#'    \eqn{r^{c-1}}, with the order \eqn{c} of \eqn{f_R}. `tail()` takes their
-#'    coefficients from two values.
+#' 3. For small \eqn{r} the leading terms are \eqn{r^{a-1}} and \eqn{r^{c-1}}, with the
+#'    order \eqn{c} of \eqn{f_R}, and \eqn{r^{a-1}} and \eqn{r^{a-1}\log(1/r)} for
+#'    \eqn{a=c}. `tail()` takes their coefficients from two values.
 #' 4. For a share between zero and one a spline of the log density in the logit of
 #'    \eqn{r} replaces repeated integration.
 #'
@@ -1519,8 +1538,9 @@ bt_total_budget_polar <- function(budget, part = c("total", "R2"), draws, open, 
     y <- matrix(log(c), length(c), length(end))
     pmax(x, y) + log1p(exp(-abs(x - y)))
   }
-  # The density of a small share is a sum of two powers, one for each factor. Two
-  # values, at the logarithms -40 and -30, determine their coefficients.
+  # The density of a small share is a sum of two powers, one for each factor, or of a
+  # power and its product with a logarithm for equal powers. Two values, at the
+  # logarithms -40 and -30, determine their coefficients.
   orders <- c(a, if (share$lower > 0) Inf else bt_zero_order(share))
   order <- min(orders)
   gap <- min(10, abs(diff(orders)))

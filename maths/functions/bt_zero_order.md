@@ -13,9 +13,11 @@ products and for tests at zero.
 
 ## Model and estimand of the prior order at zero
 
-Return the exponent $`a`$ of $`P(|X|<\epsilon)\asymp\epsilon^a`$ as
-$`\epsilon\downarrow0`$, so that a density behaves as $`|x|^{a-1}`$. Use
+For a law without a point at zero, return the exponent $`a`$ of
+$`P(|X|<\epsilon)\asymp\epsilon^a`$ as $`\epsilon\downarrow0`$, so that a
+density behaves as $`|x|^{a-1}`$. Logarithmic factors do not change $`a`$. Use
 infinity for support away from zero or decay faster than any power.
+A point at zero returns one, a flag. Callers treat its probability separately.
 
 ## Derivation
 

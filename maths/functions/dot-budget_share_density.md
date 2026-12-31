@@ -28,9 +28,9 @@ f(r)=\int_{r/R_u}^{\min(1,r/R_l)}f_R(r/x)\,\frac{x^{a-2}(1-x)^{b-1}}{\mathrm B(a
 for $`R\in(R_l,R_u)`$. `exact()` uses the trapezoidal rule in a stretched
 logit of the position of $`x`$ between its limits.
 
-**Step 3.** For small $`r`$ the density is a sum of the powers $`r^{a-1}`$ and
-$`r^{c-1}`$, with the order $`c`$ of $`f_R`$. `tail()` takes their
-coefficients from two values.
+**Step 3.** For small $`r`$ the leading terms are $`r^{a-1}`$ and $`r^{c-1}`$, with the
+order $`c`$ of $`f_R`$, and $`r^{a-1}`$ and $`r^{a-1}\log(1/r)`$ for
+$`a=c`$. `tail()` takes their coefficients from two values.
 
 **Step 4.** For a share between zero and one a spline of the log density in the logit of
 $`r`$ replaces repeated integration.

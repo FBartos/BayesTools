@@ -837,3 +837,17 @@ test_that("a part of the residual uses the same draws as its unit variance", {
   for (share in list(c(1, Inf), c(0, 1))) expect_error(bt_total_budget_fraction(budget$priors$tau, list(share)), class = "BayesTools_total_budget_error")
   for (result in list(1, list(draws = 1, log_factor = 0), list(draws = matrix(.5, 40000, 1, dimnames = list(NULL, "g")), log_factor = array(0, c(1, 1, 2))))) expect_error(bt_total_budget_part(model, function(draws) result, "g"), class = "BayesTools_total_budget_error")
 })
+
+test_that("the order and the tail of a coordinate follow the prior of the share", {
+  design <- bt_design(~ x, data.frame(x = seq(-1, 1, length.out = 9)))
+  budget <- function(share, total = prior("uniform", list(1, 2))) bt_total_budget(design, prior_R2(share), total, inclusion = 1)
+  for (shape in c(.25, 1.5)) {
+    declared <- budget(prior("gamma", list(shape, 1), list(0, 1)))
+    # The coefficient is proportional to the root of the share.
+    expect_equal(bt_zero_order(declared$priors[["mu_x"]]), 2 * shape)
+  }
+  heavy <- budget(prior("beta", list(1, 1)), prior("cauchy", list(0, 1), list(0, Inf)))
+  expect_equal(bt_tail_index(heavy$priors[["tau"]]), 1)
+  expect_identical(bt_tail_index(bt_total_budget_share(heavy)), Inf)
+  expect_true(bt_light_tails(bt_total_budget_share(heavy)))
+})

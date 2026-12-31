@@ -28,8 +28,8 @@ gate of the event is open.
 4. Draws in which every coordinate is a point are atoms at $`O`$. Their
    fraction is the probability of the atom. All averages use the
    number of draws of the event.
-5. At $`x=O`$ step 3 averages $`1/|Q|`$, which has no finite variance, so that
-   the density there is missing.
+5. At $`x=O`$ step 3 averages $`1/|Q|`$, which can have no finite variance, so
+   that the density there is missing.
 
 ## What must not change
 

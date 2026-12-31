@@ -21,7 +21,9 @@ The limit of $`f_Y(y)`$ of [`.budget_factor()`](dot-budget_factor.md) for $`y\to
    the same smallest order add a factor $`\log(1/y)`$.
 3. So the density is zero for a smallest order above one, infinite below
    one or if several factors have order one, and otherwise finite.
-4. Then $`T`$ is the factor of order one, and the limit is
+   Such a limit has a closed form if $`T`$ is the factor of order one.
+   If a share or a direction is, the value is missing.
+4. If $`T`$ is the factor of order one, the limit is
    $`f_T(0)\mathrm E|Q|^{-1}`$. If $`Q`$ has both signs, only half of the
    draws contribute on each side of zero, and the mean of both limits is returned.
 

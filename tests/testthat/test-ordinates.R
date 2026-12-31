@@ -1223,6 +1223,15 @@ test_that("a sample of the rows has its share of every stratum", {
   expect_equal(result$ess, 2000)
 })
 
+test_that("a small stratum with a proposal uses the conditional density beside rows without one", {
+  set.seed(259)
+  st <- rep(1:2, c(2, 998))
+  plan <- bt_ordinate_plan(rnorm(1000), gaussian = cbind(rep(0, 1000), 1), stratum = st, proposal = st == 1)
+  value <- bt_ordinate(plan, 0, method = "IWMDE", control = list(samples = Inf))
+  expect_equal(value$values, dnorm(0), tolerance = 1e-7)
+  expect_identical(value$n_proposals, 0L)
+})
+
 test_that("IWMDE uses the conditional density of rows without a proposal", {
   # Conditional scales that differ too much for a proposal with one spread
   set.seed(1)

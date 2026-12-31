@@ -21,7 +21,7 @@ bt_total_budget_line(budget, draws, direction,
   open = names(budget$terms))
 
 bt_total_budget_plan(budget, x, draws, direction, open, log_kernel,
-  gaussian = NULL, lower = -Inf, upper = Inf)
+  gaussian = NULL, lower = -Inf, upper = Inf, stratum = NULL)
 
 bt_total_budget_polar(budget, part = c("total", "R2"), draws, open,
   log_likelihood)
@@ -64,6 +64,8 @@ per unit.}
 \item{log_kernel}{function of the numbers of draws and new values of \code{x}. It
 returns the log posterior up to a constant and without the prior of the budget.}
 \item{gaussian, lower, upper}{see \code{\link{bt_ordinate_plan}()}.}
+\item{stratum}{labels of draws of models whose densities have different scales. Every
+stratum has draws in the density, see \code{\link{bt_ordinate_plan}()}.}
 \item{part}{the total SD or the share \code{"R2"} of the open terms.}
 \item{log_likelihood}{function of the numbers of draws and a matrix with their new
 coordinates. It returns the log posterior without the prior of the budget.}

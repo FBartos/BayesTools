@@ -135,17 +135,18 @@ bt_density_control <- function(method = "qCMDE", control = NULL) {
 #' @param nuisance Invariant predictors in draw order.
 #' @param lo,hi Bounds for each draw.
 #' @param stratum Optional branch labels.
+#' @param several Whether the draws, with those that have no proposal, have several strata.
 #' @param least Distinct values needed for a proposal.
 #' @return Log proposal densities, missing without a proposal, and count of regression fallbacks.
 #' @noRd
-.chen_weight <- function(x, nuisance, lo, hi, stratum = NULL, least = 50L) {
+.chen_weight <- function(x, nuisance, lo, hi, stratum = NULL, least = 50L, several = length(unique(stratum)) > 1L) {
   type <- ifelse(is.finite(lo), 1L, 0L) + ifelse(is.finite(hi), 2L, 0L)
   keys <- if (is.null(stratum)) as.character(type) else paste(type, stratum, sep = ":")
   log_w <- rep(-Inf, length(x))
   fallback <- 0L
   for (key in unique(keys)) {
     i <- which(keys == key)
-    if (length(unique(stratum)) > 1L && length(unique(x[i])) < least) {
+    if (several && length(unique(x[i])) < least) {
       log_w[i] <- NA_real_
       next
     }

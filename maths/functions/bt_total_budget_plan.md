@@ -28,6 +28,9 @@ posterior given the other coordinates of the draw for [`bt_ordinate()`](bt_ordin
    spread follows them, so that IWMDE uses the normalized conditional density.
 4. Rows with an exact normal law or without a scale stay in $`x'`$. They are a
    stratum of their own.
+5. `stratum` separates models whose densities have different scales. A model
+   with few draws can have most of the density at a value, which the
+   precision of the other models does not show.
 
 ## What must not change
 

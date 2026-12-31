@@ -130,14 +130,16 @@ or several powers at one end can defeat these checks.
 
 **Step 7.** qCMDE is the default when row masses can be resolved. IWMDE can
 use reliable kernel ratios with a well matched proposal. It still
-computes masses to check, over selected non-direct rows,
+computes masses to check, over the selected rows with a fitted proposal
+and with the weights of step 4,
 
 ```math
 \left|\operatorname{mean}_i[w_{u_i}(x_i)\widehat Z_i/q_{u_i}(x_i)]-1\right|.
 ```
 
 This diagnostic never rescales the estimate. qCMDE checks the
-largest row error. Both methods report the largest quadrature
+largest row error, and so does IWMDE for its rows without a fitted
+proposal, taking the larger of both checks. Both methods report the largest quadrature
 discrepancy and raise both diagnostics to at least the largest
 `quadrature_error` from `inverse`.
 For a supported reduced regression, [`bt_gaussian_ordinate()`](bt_gaussian_ordinate.md) can

@@ -12,9 +12,9 @@ Supplies the density, probabilities and quantiles of a law of [`bt_total_budget(
 
 ## Model and estimand of a marginal prior of the divided total
 
-Return the prior of one coefficient, of the residual SD or of the realized
-share, given that its own gate and the total are open, averaged over the other
-gates, the shares and the directions.
+Return the prior of one coefficient given that its gate is open, of the residual
+SD, or of the realized share given at least one open term. The total is open
+in all of them. Average over the other gates, the shares and the directions.
 
 ## Derivation
 

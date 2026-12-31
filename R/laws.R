@@ -1372,7 +1372,7 @@ bt_cdf <- function(law, x) {
 #' @order 7
 bt_light_tails <- function(law) {
   if (inherits(law, "bt_mixture")) return(all(vapply(law$laws, bt_light_tails, NA)))
-  if (inherits(law, "budget_law")) return(bt_light_tails(law$budget$total))
+  if (inherits(law, "budget_law")) return(all(is.finite(c(law$lower, law$upper))) || bt_light_tails(law$budget$total))
   if (inherits(law, "structured_law")) {
     if (identical(law$distribution, "regularized")) return(law$family == "ridge" && is.numeric(law$scale))
     parts <- Filter(function(part) inherits(part, "bt_law"), unclass(law))
@@ -1389,9 +1389,11 @@ bt_light_tails <- function(law) {
 #' products and for tests at zero.
 #'
 #' @section Model and estimand of the prior order at zero:
-#' Return the exponent \eqn{a} of \eqn{P(|X|<\epsilon)\asymp\epsilon^a} as
-#' \eqn{\epsilon\downarrow0}, so that a density behaves as \eqn{|x|^{a-1}}. Use
+#' For a law without a point at zero, return the exponent \eqn{a} of
+#' \eqn{P(|X|<\epsilon)\asymp\epsilon^a} as \eqn{\epsilon\downarrow0}, so that a
+#' density behaves as \eqn{|x|^{a-1}}. Logarithmic factors do not change \eqn{a}. Use
 #' infinity for support away from zero or decay faster than any power.
+#' A point at zero returns one, a flag. Callers treat its probability separately.
 #'
 #' @section Derivation:
 #' 1. A positive finite density at zero gives order one. The gamma shape and the first
@@ -1465,8 +1467,10 @@ bt_zero_order <- function(law) {
 #'    positive moments. A positive mixture has finite absolute moment only
 #'    if every component does, giving the minimum index.
 #' 4. A side with a finite bound has all moments.
-#' 5. A coordinate of `bt_total_budget()` is the total times a multiple that
-#'    is bounded and independent of it, and has the index of the total.
+#' 5. An unbounded coordinate of `bt_total_budget()` is the total times a multiple that
+#'    is bounded and independent of it, and has the index of the total. With a unit
+#'    variance this needs \eqn{E\,c(\psi)^{-k/2}<\infty} below the index. The share is
+#'    bounded and has all moments.
 #' 6. `bt_light_tails()` identifies structured laws with only normal or bounded
 #'    parts, which have all moments. The index of another structured law is zero,
 #'    a flag for an index that is not known.
@@ -1493,7 +1497,7 @@ NULL
 bt_tail_index <- function(law, side = 0) {
   if (inherits(law, "bt_mixture")) return(min(vapply(law$laws, bt_tail_index, 0, side = side)))
   if ((side < 0 && law$lower > -Inf) || (side > 0 && law$upper < Inf)) return(Inf)
-  if (inherits(law, "budget_law")) return(bt_tail_index(law$budget$total))
+  if (inherits(law, "budget_law")) return(if (all(is.finite(c(law$lower, law$upper)))) Inf else bt_tail_index(law$budget$total))
   if (inherits(law, "structured_law")) return(if (bt_light_tails(law)) Inf else 0)
   .law_context(law)
   if (.law_improper(law)) return(0)

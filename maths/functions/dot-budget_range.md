@@ -27,8 +27,8 @@ known states of gates.
    $`r=s^2/(s^2+w_\tau^2)`$ (`best`), or at the nearest possible share.
    Multiply the ends by the limits of $`T`$.
 4. One coefficient that is always open has only the two values
-   $`\pm s\sqrt r`$, which gives two intervals. A unit variance leaves
-   $`\tau`$ without a finite bound.
+   $`\pm s\sqrt r`$, which gives two intervals. The range of a
+   unit variance is not known here, so that $`\tau`$ then counts as unbounded.
 
 ## Decisions
 

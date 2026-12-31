@@ -165,10 +165,12 @@ bt_ordinate_plan <- function(x, log_kernel = NULL, gaussian = NULL, nuisance = N
 #'    or several powers at one end can defeat these checks.
 #' 7. qCMDE is the default when row masses can be resolved. IWMDE can
 #'    use reliable kernel ratios with a well matched proposal. It still
-#'    computes masses to check, over selected non-direct rows,
+#'    computes masses to check, over the selected rows with a fitted proposal
+#'    and with the weights of step 4,
 #'    \deqn{\left|\operatorname{mean}_i[w_{u_i}(x_i)\widehat Z_i/q_{u_i}(x_i)]-1\right|.}
 #'    This diagnostic never rescales the estimate. qCMDE checks the
-#'    largest row error. Both methods report the largest quadrature
+#'    largest row error, and so does IWMDE for its rows without a fitted
+#'    proposal, taking the larger of both checks. Both methods report the largest quadrature
 #'    discrepancy and raise both diagnostics to at least the largest
 #'    `quadrature_error` from `inverse`.
 #'    For a supported reduced regression, `bt_gaussian_ordinate()` can
@@ -884,13 +886,13 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
           # Fall back to standard global pass for any row that saw zero mass across clusters.
           miss <- which(!is.finite(lm_r))
           fb <- .ordinate_integrate(kernel, r[miss], x[r[miss]], rep(scale, length(miss)),
-                                    lower[r[miss]], upper[r[miss]], control, normalization_chart, method = method)
+                                    lower[r[miss]], upper[r[miss]], control, normalization_chart, method = rule)
           lm_r[miss] <- fb$log_mass
           err_r[miss] <- fb$error
           points <- max(points, fb$points)
         }
       } else {
-        normalized <- .ordinate_integrate(kernel, r, x[r], rep(scale, length(r)), lower[r], upper[r], control, normalization_chart, method = method)
+        normalized <- .ordinate_integrate(kernel, r, x[r], rep(scale, length(r)), lower[r], upper[r], control, normalization_chart, method = rule)
         lm_r <- normalized$log_mass
         err_r <- normalized$error
         points <- max(points, normalized$points)
@@ -1002,7 +1004,7 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
         retry_one <- function(idx, center_vec, scale_vec, ctrl) {
           res <- tryCatch(
             .ordinate_integrate(kernel, r[idx], center_vec, scale_vec,
-                                lower[r[idx]], upper[r[idx]], ctrl, normalization_chart, method = method),
+                                lower[r[idx]], upper[r[idx]], ctrl, normalization_chart, method = rule),
             error = function(e) NULL
           )
           if (is.null(res)) return(invisible(NULL))
@@ -1283,6 +1285,7 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
     error[need_int] <- err_all
   }
   fallback <- 0L
+  proposals <- 0L
   if (all_direct || all(dr_sel)) {
     adjustment <- numeric(size)
     check <- 0
@@ -1296,7 +1299,8 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
     log_w_all <- rep(NA_real_, n)
     if (length(fitted)) {
       weight <- .chen_weight(x[fitted], nuisance[fitted, , drop = FALSE], lower[fitted], upper[fitted],
-                             stratum = if (is.null(stratum)) NULL else stratum[fitted])
+                             stratum = if (is.null(stratum)) NULL else stratum[fitted],
+                             several = length(unique(stratum[nd_all])) > 1L)
       fallback <- weight$fallback
       log_w_all[fitted] <- weight$log_weight
     }
@@ -1310,6 +1314,7 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
     exact_row <- is.na(adjustment)
     adjustment[exact_row] <- -log_mass[exact_row]
     own <- nd_sel[!exact_row[nd_sel]]
+    proposals <- length(own)
     check <- max(error[exact_row], if (length(own)) abs(stats::weighted.mean(exp(adjustment[own] + log_mass[own]), row_weight[own]) - 1))
   }
   mass <- 1
@@ -1442,6 +1447,6 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
        sampling_design = if (length(total_rows) > 1L) "stratified" else "srswor", method = method, ids = ids[rows],
        normalization_relative_error = norm_err, quadrature_relative_change = quad_change,
        exact = all(closed) && !used_direct, normalization_chart = normalization_chart,
-       n_weight_fallbacks = fallback, normalization_points = points)
+       n_weight_fallbacks = fallback, n_proposals = proposals, normalization_points = points)
 }
 

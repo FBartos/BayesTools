@@ -40,9 +40,12 @@ At $`T=0`$ all coefficients and $`\tau`$ are zero.
    $`z/\lVert z\rVert`$ with independent standard normal $`z`$ otherwise.
 2. `map` $`=M_j^{-1/2}`$ is the inverse Cholesky factor of [`.r2_basis()`](dot-r2_basis.md),
    so that $`\beta_j^\top M_j\beta_j=V_ju_j^\top u_j=V_j`$.
-3. Given the gates, $`(T,R,\phi,u)`$ and $`(\beta,\tau)`$ determine each
-   other. The coefficients and $`\tau`$ are therefore the coordinates of the
-   model, and [`bt_total_budget_draws()`](bt_total_budget_draws.md) recovers the rest.
+3. For $`T>0`$ and open terms $`S`$, $`(\beta,\tau)`$ and $`T`$, the realized
+   share $`R^*=\sum_jV_j/T^2>0`$, its division $`V_j/\sum_lV_l`$ and the directions
+   of the terms in $`S`$ determine each other. The shares and directions of closed
+   terms do not affect the model and are integrated out. The coefficients and
+   $`\tau`$ are therefore the coordinates of the model, and
+   [`bt_total_budget_draws()`](bt_total_budget_draws.md) recovers the total and $`R^*`$.
 4. `.budget_gate_prior()` joins the gates if the total can be zero, if all terms
    share an inclusion rate, or with dilution. Otherwise they are independent.
 

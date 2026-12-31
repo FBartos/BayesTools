@@ -12,16 +12,21 @@
 
 In [`bt_total_budget()`](bt_total_budget.md) return the kernel of the posterior of $`T`$ given
 $`(R^*,\phi,u)`$, or of $`R^*`$ given $`(T,\phi,u)`$, for [`bt_ordinate()`](bt_ordinate.md).
+Here $`\phi`$ is the division of $`R^*`$ between the open terms.
 
 ## Derivation
 
 1. The prior is a product of the priors of $`T`$, $`R^*`$, $`\phi`$ and
    $`u`$. The kernel is therefore $`f_T(T')L`$ or $`f_{R^*}(r')L`$.
 2. A new $`T'`$ multiplies all coordinates by $`T'/T`$. A new $`r'`$
-   multiplies the coefficients by $`\sqrt{r'/r}`$ and sets
-   $`\tau'=T\sqrt{1-r'}`$.
+   multiplies the coefficients by $`\sqrt{r'/r}`$ and sets the residual SD
+   to $`T\sqrt{1-r'}`$. With a unit variance this is $`\sqrt{c(\psi)}\,\tau'`$,
+   and the likelihood takes $`\tau'`$.
 3. Integrate the share over the angle $`r=\sin^2a`$, with
-   $`dr/da=\sin2a`$, whose density is bounded for shapes of at least one half.
+   $`dr/da=\sin2a`$. For an order $`c`$ of $`f_{R^*}`$ at zero the
+   density of the angle behaves as $`a^{2c-1}`$, which is bounded for
+   $`c\ge1/2`$ up to a logarithm if both factors of $`R^*`$ have the order 1/2.
+   The other end is analogous.
 4. Under removal $`f_{R^*}`$ depends on the open terms, whose
    concentrations define the strata.
 5. IWMDE uses the normalized conditional density, as in [`bt_total_budget_plan()`](bt_total_budget_plan.md).
