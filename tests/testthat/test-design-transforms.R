@@ -229,7 +229,7 @@ test_that("numbers next to text are written as in R", {
 test_that("the text of a number does not depend on the other rows", {
   each <- function(design, new) {
     together <- as.character(bt_design_levels(design, new)[[1L]])
-    expect_identical(together, vapply(seq_len(nrow(new)), function(i) as.character(bt_design_levels(design, new[i, ])[[1L]]), ""))
+    expect_identical(together, vapply(seq_len(nrow(new)), function(i) as.character(bt_design_levels(design, new[i, , drop = FALSE])[[1L]]), ""))
     together
   }
   d <- expand.grid(age = c(10L, 30L, 40L), dose = c(50000L, 100000L, 200000L), rep = 1:2)
@@ -243,8 +243,8 @@ test_that("the text of a number does not depend on the other rows", {
   }
   design <- bt_design(~ I(age + dose) + I(age - dose) + ifelse(age > 20, age, 0L), d, scale = FALSE, center = FALSE)
   new <- data.frame(age = c(2e9, -2e9, 30.25), dose = c(2e9, 2e9, 1))
-  design_logical <- bt_design(~ factor(ifelse(age > 10, age, FALSE)), d)
-  expect_identical(each(design_logical, data.frame(age = c(10, 30))), c("0", "30"))
+  logical_branch <- bt_design(~ factor(ifelse(age > 10, age, FALSE)), d)
+  expect_identical(each(logical_branch, data.frame(age = c(10, 30))), c("0", "30"))
   expect_equal(bt_design_at(design, new)[, -1L], cbind(new$age + new$dose, new$age - new$dose, c(2e9, 0, 30.25)), ignore_attr = TRUE)
   expect_error(bt_design_at(bt_design(~ log(age), d), data.frame(age = c(1, 2.5, -1, -1.5))), "2 of 4 rows", class = "BayesTools_design_input")
   expect_error(bt_design(~ factor(dose, levels = c("50000", "1e+05", "2e+05")), d), "spelling of the values", class = "BayesTools_design_level")
