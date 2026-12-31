@@ -3,9 +3,8 @@
 # independent beta draws of the fraction of the remaining mass. Thus all
 # bridge dimensions have normalized scalar priors, with no density on the
 # redundant last coordinate or additional Jacobian in the likelihood.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Independent prior coordinates for a structured bridge
 #'
 #' `bt_bridge()` and its model-specific branches integrate in the coordinates
@@ -54,8 +53,9 @@
 #' None recorded
 #'
 #' @section Checks:
-#' `maths/checks/structured-t2.wl`, `tests/testthat/test-maths-t2.R` and
-#' `tests/testthat/test-structured-bridge.R`.
+#' `maths/checks/structured-t2.wl`, `maths/checks/maps-t2.wl`,
+#' `tests/testthat/test-maths-t2.R`, `tests/testthat/test-maths-t2-maps.R`
+#' and `tests/testthat/test-structured-bridge.R`.
 #'
 #' @param plan Bound structured prior.
 #' @param laws Active laws in output order.

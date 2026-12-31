@@ -79,9 +79,8 @@
   node
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Predictor calls conditional on the training data
 #'
 #' `.transform_design()` binds the call for `.transform_values()` before
@@ -101,10 +100,12 @@
 #'    The defaults are the mean and sample SD. Without centering the default
 #'    divisor is \eqn{\sqrt{\sum_i x_i^2/\max(1,n-1)}}. Omitted operations
 #'    contribute zero center or unit divisor. Factor calls keep fitted levels.
-#' 3. For an ordinary orthogonal polynomial of degree \eqn{k}, the training
-#'    columns are orthonormal under the unweighted row sum and orthogonal to
-#'    the constant. `coefs` retains the recurrence for evaluation at new
-#'    points. Raw powers instead use \eqn{x^j}, \eqn{j=1,\ldots,k}.
+#' 3. Before outer scaling, a single predictor's orthogonal polynomials of
+#'    degrees one through \eqn{k} are orthonormal under the unweighted training
+#'    sum and orthogonal to the constant. `coefs` stores the recurrence.
+#'    For several predictors, `polym()` forms products of the marginal bases
+#'    up to total degree \eqn{k}. These need not be jointly orthogonal.
+#'    Raw polynomials use powers and their products.
 #'    For `ns()` and `bs()` store interior and boundary knots and the basis
 #'    options. Penalized terms use `.smooth_basis()`.
 #' 4. `.transform_restore()` restores input types and levels. Evaluating
@@ -291,6 +292,7 @@
 
 # The predictors of a formula as calls or data columns. Without data, only the
 # data columns that each of them needs.
+# See `.transform_bind()` for the calls whose levels or numeric columns are counted.
 #' @rdname design
 #' @order 7
 bt_formula_axes <- function(formula, data = NULL, columns = names(data)) {

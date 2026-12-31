@@ -4,11 +4,10 @@
 # smooth2random() the penalty is the sum of the squared coefficients of
 # smooth(s(x)), which are thus a normal sample with one standard deviation, the
 # prior prior_regularized("ridge", scale). Both have a prior and an inclusion.
-# In the coordinates of mgcv, which R parsing keeps, a straight line has most of the
-# variance of the penalized columns, so that smooth(s(x)) could replace a
-# straight line. Declared parsing moves this line to linear(s(x)): over the
-# fitted observations with their weights, the columns of smooth(s(x)) are orthogonal to those of
-# linear(s(x)). The penalty and the space of functions remain the same.
+# R parsing keeps the mgcv columns. Declared parsing removes their weighted
+# projection on the constant and linear(s(x)). The penalty is unchanged.
+# The fitted span is preserved when the model includes the removed directions,
+# but independent priors on their coefficients can change the function prior.
 .transform_smooths <- c("linear", "smooth")
 
 # The formula with both parts of every s()
@@ -56,9 +55,8 @@ bt_expand_smooths <- function(formula) {
 
 .smooth_names <- function(count) paste0("x", seq_len(count))
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Penalized and unpenalized spline coordinates
 #'
 #' `.smooth_bind()` stores one constrained spline basis per call for
