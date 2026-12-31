@@ -36,8 +36,8 @@
 #' @section Model and estimand of a slope contribution:
 #' For draw \eqn{r} of the fitted coefficients \eqn{b_r}, let
 #' \eqn{m_{rj}} be one, a fixed multiplier or a parameter in that draw.
-#' The coefficient of design column \eqn{j} in the location predictor
-#' is \eqn{c_{rj}=m_{rj}b_{rj}}.
+#' The formula coefficient of column \eqn{j} is \eqn{c_{rj}=m_{rj}b_{rj}},
+#' before any replacement by `gaussian$coefficients`.
 #'
 #' @section Derivation:
 #' Select the design columns of `draws` in fitted order and multiply each
@@ -52,9 +52,7 @@
 #'
 #' @section Checks:
 #' `tests/testthat/test-joint-design.R` and `tests/testthat/test-maths-t11.R`
-#' @name bt_contributions
 #' @noRd
-NULL
 bt_contributions <- function(model, draws) {
   if (!inherits(model, "bt_model") || is.null(model$design)) .model_stop("Supply a fitted regression specification.")
   ids <- model$design$ids
@@ -109,9 +107,7 @@ bt_contributions <- function(model, draws) {
 #'
 #' @section Checks:
 #' `maths/checks/regression-inputs.wl` and `tests/testthat/test-joint-design.R`
-#' @name bt_basis_inputs
 #' @noRd
-NULL
 bt_basis_inputs <- function(model, draws) {
   effective <- bt_contributions(model, draws)
   basis <- bt_basis(model$design)
@@ -140,10 +136,11 @@ bt_basis_inputs <- function(model, draws) {
 #'
 #' @section Model and estimand of the regression posterior:
 #' Given design \eqn{X} and data \eqn{y}, let \eqn{u} include coefficients,
-#' gates, scales and any explicit auxiliary sources. The observation model
-#' uses the location \eqn{\eta=Xc}, with \eqn{c_j=m_j b_j} for raw
-#' coefficient \eqn{b_j} and multiplier \eqn{m_j}. With common scale
-#' slopes \eqn{\gamma} and non-intercept rows \eqn{S_i},
+#' gates, scales and explicit auxiliaries. The default formula contribution
+#' is \eqn{\eta=Xc}, with \eqn{c_j=m_j b_j} for raw coefficient \eqn{b_j}
+#' and multiplier \eqn{m_j}. Gaussian, latent and row likelihoods can
+#' replace \eqn{c} with `gaussian$coefficients`. For a common SD with
+#' log-scale slopes \eqn{\gamma} and slope design rows \eqn{S_i},
 #' \deqn{\sigma_i=\tau\exp(S_i\gamma),\qquad p(u\mid y)\propto L(y\mid\eta,\sigma,u)\,F(y,u)\,\pi(u).}
 #' The caller defines the joint likelihood. Separate component SDs can
 #' replace the common scale. The factor \eqn{F} is one unless an improper
@@ -152,14 +149,17 @@ bt_basis_inputs <- function(model, draws) {
 #'
 #' @section Derivation:
 #' 1. Expand term priors to `design$ids`. Bind each alias to its owner.
-#'    A null vector among flat-prior columns would allow a shift of the
-#'    corresponding coefficients without changing their linear predictor.
-#'    The rank check on `columns` screens for this dependence. Full rank
-#'    alone does not establish posterior propriety.
+#'    The rank screen takes the original design columns selected by
+#'    `.law_improper()`. A null direction leaves \eqn{Xb} unchanged.
+#'    The screen can reject a proper posterior because it ignores multipliers,
+#'    observations using aliases and replacement factors. Full rank alone
+#'    does not establish propriety.
 #' 2. `contribution` uses the same multipliers as `bt_contributions()`.
 #'    Sum its products with `X` to form `eta`. For `scale`, exponentiate
 #'    the sum over `XS` and multiply by the natural SD `tau` to get
-#'    `spread`. If `improper` replaces the prior of `tau`, `relative`
+#'    `spread`. The compiler allows negative `spread` because it checks
+#'    neither the prior nor the null of the common `tau` for nonnegative
+#'    support. If `improper` replaces the prior of `tau`, `relative`
 #'    exposes \eqn{\exp(S_i\gamma)} to the factor without depending on
 #'    \eqn{\tau}. The prior stays on \eqn{\tau}, so this calculation
 #'    requires no density transformation. See `bt_component_scales()`
@@ -202,9 +202,7 @@ bt_basis_inputs <- function(model, draws) {
 #' @section Checks:
 #' `tests/testthat/test-maths-t11.R`, `tests/testthat/test-gaussian-reduced.R`,
 #' `tests/testthat/test-latent-sampler.R` and `tests/testthat/test-rows.R`
-#' @name bt_regression
 #' @noRd
-NULL
 bt_regression <- function(design, likelihood, data, priors, nulls = list(), derived = character(),
                           scale = NULL, auxiliary = list(), component_scales = NULL, auxiliary_charts = NULL,
                           aliases = NULL, expanded = FALSE, gaussian = NULL, gate_prior = NULL, improper = NULL) {
@@ -372,12 +370,13 @@ bt_regression <- function(design, likelihood, data, priors, nulls = list(), deri
 
 # MODEL AND ESTIMAND: ask the maintainer before changing them.
 # Record the decision in BayesToolsVerse (.agents/decisions/).
-#' Fixed predictor at supplied settings
+#' Formula contribution at supplied settings
 #'
 #' @section Model and estimand of the formula value:
 #' For each joint coefficient draw \eqn{r} and predictor setting \eqn{i},
-#' return \eqn{\eta_{ri}=\sum_j X_{ij}m_{rj}b_{rj}} on the linear
-#' predictor scale, before adding group effects or observation noise.
+#' return the original formula value \eqn{\eta_{ri}=\sum_j X_{ij}m_{rj}b_{rj}}.
+#' It excludes replacement expressions, offsets and group effects, so it
+#' can differ from the fitted predictor.
 #'
 #' @section Derivation:
 #' Multiply the rows from `bt_contributions()` by the transpose of the
@@ -388,9 +387,7 @@ bt_regression <- function(design, likelihood, data, priors, nulls = list(), deri
 #'
 #' @section Checks:
 #' `tests/testthat/test-joint-design.R` and `tests/testthat/test-maths-t11.R`
-#' @name bt_formula_at
 #' @noRd
-NULL
 bt_formula_at <- function(fit, newdata = NULL, coefficients = NULL) {
   .require_fit(fit)
   design <- fit$model$design
@@ -446,12 +443,12 @@ bt_formula_at <- function(fit, newdata = NULL, coefficients = NULL) {
 #' \deqn{\sigma_{kri}=s_{kr}\exp(X_{ki}\gamma_{kr}),}
 #' where \eqn{X_{ki}} excludes the intercept, \eqn{\gamma_{kr}} contains
 #' log SD slopes and \eqn{s_{kr}\ge0} is the natural baseline SD.
-#' The choice of baseline for separate `axis_ids` is Not stated in the
-#' component specification.
+#' Not stated in the component specification is how to combine separate
+#' axis SDs into one baseline.
 #'
 #' @section Derivation:
-#' 1. Read `base` from `root$id`. With separate axes the implementation
-#'    takes the square root of the mean of their variances,
+#' 1. Without `axis_ids`, use `root$id` for `base`. With separate axes
+#'    the scalar column is still required, but `base` is the RMS of the axis SDs,
 #'    \eqn{s_{kr}=\sqrt{\sum_{a=1}^q s_{kra}^2/q}}, matching the scale
 #'    factored out by `evaluate_covariance_factors()`.
 #' 2. Multiply the slope draws by the transposed slope design to get `eta`.
@@ -467,9 +464,7 @@ bt_formula_at <- function(fit, newdata = NULL, coefficients = NULL) {
 #'
 #' @section Checks:
 #' `tests/testthat/test-joint-design.R`
-#' @name bt_component_scales
 #' @noRd
-NULL
 bt_component_scales <- function(model, draws, newdata = NULL) {
   if (!inherits(model, "bt_model") || !length(model$component_scales) ||
       !is.matrix(draws) || !is.numeric(draws) || !nrow(draws) || !.valid_ids(colnames(draws))) {
