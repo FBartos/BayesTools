@@ -465,7 +465,7 @@ bt_term_label <- function(id) {
 
 # Reference settings of the data columns that a transformation reads: the
 # levels of a categorical column or of factor(x), and otherwise the moments and
-# the range of the training values. 'examples' has values with every level of
+# the range of the training values. A logical column has both levels and a mean. 'examples' has values with every level of
 # each categorical transformation.
 # See `bt_grid()` for reference settings of transformed predictors.
 .design_references <- function(input, transforms, data, weights) {
@@ -473,7 +473,7 @@ bt_term_label <- function(id) {
   sources <- unique(unlist(lapply(transforms, `[[`, "sources"), use.names = FALSE))
   lapply(stats::setNames(nm = sources), function(name) {
     x <- data[[name]]
-    if (is.logical(x)) return(list(values = c(FALSE, TRUE)))
+    if (is.logical(x)) return(list(values = c(FALSE, TRUE), mean = .design_moments(cbind(as.double(x)), weights)$means[[1L]]))
     if (.design_categorical(x)) {
       # Some transformations, such as factor(x), have no value at a level without data.
       levels <- levels(factor(x))
