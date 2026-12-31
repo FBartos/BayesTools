@@ -448,42 +448,23 @@ bt_total_budget_density <- function(budget, draws, open = names(budget$terms)) {
   alpha <- budget$alpha[open]
   direction <- sum(lgamma(size / 2) - size / 2 * log(pi)) +
     sum(vapply(budget$basis[open], function(x) as.numeric(determinant(x$moment)$modulus), 0)) / 2
-  # A power of zero is one, also of a coefficient of zero.
-  power <- function(log_value, by) if (all(by == 0)) 0 else drop(log_value[, by != 0, drop = FALSE] %*% by[by != 0])
-  share <- .budget_share_density(budget, open)
-  at <- function(variance, tau) {
-    explained <- rowSums(variance)
-    total <- explained + tau^2
-    dirichlet <- if (length(open) == 1L) (1 - size / 2) * log(explained) else {
-      lgamma(sum(alpha)) - sum(lgamma(alpha)) + power(cbind(log(variance), log(explained)), c(alpha - size / 2, 1 - sum(alpha)))
-    }
-    drop(bt_log_density(budget$total, sqrt(total)) + share(log(explained) - log(total), 2 * log(tau) - log(total)) + dirichlet + direction +
-      log(tau) - 1.5 * log(total))
-  }
+  # At coefficients of zero the density can be zero or infinite, or its limit can
+  # depend on the path. It is constant below this negligible size.
+  variance <- pmax(variance, 1e-16 * tau^2)
   out <- rep(-Inf, length(tau))
-  some <- rowSums(variance) > 0
-  use <- tau > 0 & some
-  if (any(use)) out[use] <- at(variance[use, , drop = FALSE], tau[use])
-  use <- tau > 0 & !some
-  if (any(use)) {
-    # Without any effect the density is the limit from small effects of equal
-    # size, where it is a power of the explained variance.
-    power <- .share_power(budget, open) + 1 - sum(size) / 2
-    out[use] <- if (abs(power) < 1e-10) at(matrix(1e-15 * tau[use]^2, sum(use), length(open)), tau[use]) else if (power > 0) -Inf else Inf
+  use <- tau > 0
+  if (!any(use)) return(out)
+  variance <- variance[use, , drop = FALSE]
+  tau <- tau[use]
+  share <- .budget_share_density(budget, open)
+  explained <- rowSums(variance)
+  total <- explained + tau^2
+  dirichlet <- if (length(open) == 1L) (1 - size / 2) * log(explained) else {
+    lgamma(sum(alpha)) - sum(lgamma(alpha)) + log(variance) %*% (alpha - size / 2) + (1 - sum(alpha)) * log(explained)
   }
-  if (anyNA(out)) .total_unavailable("The density has no single limit where the coefficients of some terms are zero.")
+  out[use] <- drop(bt_log_density(budget$total, sqrt(total)) + share(log(explained) - log(total), 2 * log(tau) - log(total)) + dirichlet +
+    direction + log(tau) - 1.5 * log(total))
   out
-}
-
-# The power of a small share in the density of the share of the open terms. Of
-# the powers of the share of all terms and of the part of the open ones, the
-# lower one decides, and two equal ones add a logarithm.
-.share_power <- function(budget, open) {
-  share <- budget$share
-  whole <- if (share$lower > 0) Inf else if (share$distribution == "beta") share$parameters[["alpha"]] - 1 else 0
-  if (budget$redistribute || length(open) == length(budget$terms)) return(whole)
-  part <- sum(budget$alpha[open]) - 1
-  if (part == whole) part - 1e-6 else min(part, whole)
 }
 
 .check_open <- function(budget, draws, open) {
@@ -505,7 +486,7 @@ bt_total_budget_density <- function(budget, draws, open = names(budget$terms)) {
 bt_total_budget_line <- function(budget, draws, direction, open = names(budget$terms)) {
   if (!inherits(budget, "bt_total_budget")) .total_stop("Supply a bt_total_budget() declaration.")
   ids <- budget$ids
-  valid <- function(x) is.matrix(x) && is.numeric(x) && all(ids %in% colnames(x)) && !anyNA(x[, ids])
+  valid <- function(x) is.matrix(x) && is.numeric(x) && all(ids %in% colnames(x)) && !anyDuplicated(colnames(x)) && !anyNA(x[, ids])
   if (!valid(draws) || !valid(direction) || nrow(draws) != nrow(direction)) {
     .total_stop("Supply draws and directions of all coordinates of the budget without missing values.")
   }

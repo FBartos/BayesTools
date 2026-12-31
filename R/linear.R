@@ -36,8 +36,7 @@
   active <- unique(c(unname(groups), if (conditional) opens))
   budget <- model$structured$budget
   if (range && any(names(weights) %in% budget$ids) && budget$total$lower > 0) {
-    further <- union(active, intersect(c(names(budget$terms), budget$id), names(model$gates)))
-    if (length(intersect(further, names(model$gates))) <= 14L) active <- further
+    active <- union(active, intersect(c(names(budget$terms), budget$id), names(model$gates)))
   }
   gated <- intersect(active, names(model$gates))
   if (length(gated) > 14L) .model_stop("This request requires more than 16384 component laws.")
@@ -45,6 +44,7 @@
   open <- matrix(TRUE, length(components), length(active), dimnames = list(NULL, active))
   for (i in seq_along(gated)) open[, gated[i]] <- bitwAnd(components - 1L, bitwShiftL(1L, i - 1L)) != 0L
   probability <- exp(.gate_log_mass(model, open[, gated, drop = FALSE]))
+  if (range && !is.null(budget)) open <- .budget_events(budget, open)
   keep <- if (!conditional || !length(opens)) rep(TRUE, nrow(open)) else rowSums(open[, opens, drop = FALSE]) > 0
   keep <- keep & probability > 0
   if (!any(keep)) .model_stop("The contrast has no eligible prior population.")
@@ -65,10 +65,10 @@ bt_continuous_support <- function(model, weights, conditional = FALSE, event = N
     conditional <- effect$conditional
   }
   if (!effects || is.null(effect$source)) {
-    limits <- .linear_limits(model, .linear_states(model, weights, conditional, event, range = TRUE))
+    limits <- .linear_limits(model, .linear_states(model, weights, conditional, event, range = connected))
   } else {
     whole <- effect$parts[1L, ] + effect$probe * effect$parts[2L, ]
-    states <- if (length(whole)) .linear_states(model, whole, conditional, event, range = TRUE)
+    states <- if (length(whole)) .linear_states(model, whole, conditional, event, range = connected)
     ends <- function(weights, shift) .sum_ends(if (length(whole)) .linear_limits(model, states, weights) else matrix(0, 1L, 2L), shift)
     # Every end is an extreme of linear functions of the multiplier, and thus
     # at one of its bounds. Without a bound, only the sign of a slope matters.
