@@ -31,7 +31,8 @@ Multiply the axis cross-products to form `metric` for $`[A,t]`$.
 
 **Step 2.** Write its blocks as `gram` $`G`$, `rhs` $`r`$ and
 $`q=\langle t,t\rangle`$. An exact match has
-$`G_{jj}=r_j=q`$. Otherwise minimizing
+$`G_{jj}=r_j=q`$. Accept a single column if
+$`|r_j-q|+|G_{jj}-q|\le 10^{-12}q`$. Otherwise minimizing
 $`q-2r^\top w+w^\top G w`$ gives $`Gw=r`$. The remaining squared
 error is $`q-r^\top w`$. Accept a solve only within $`10^{-10}q`$
 of zero. Every cell has positive weight, so exact zero means equality

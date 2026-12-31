@@ -7,7 +7,7 @@ Supplies gates and coordinates to [`bt_program_law()`](bt_program_law.md) and jo
 | --- | --- |
 | Function | `bt_prior_draws()` in [R/prior-draws.R](../../R/prior-draws.R) |
 | Refers to | [`bt_program_law()`](bt_program_law.md) |
-| Referred to by | [`bt_program_law()`](bt_program_law.md) |
+| Referred to by | [`bt_program_law()`](bt_program_law.md), [`bt_structured_rng()`](bt_structured_rng.md) |
 | Name also occurs in | `bt_program_law()` |
 
 ## Model and estimand of the simulated prior

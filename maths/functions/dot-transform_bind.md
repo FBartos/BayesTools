@@ -27,10 +27,12 @@ evaluated alone or with any other prediction rows.
    The defaults are the mean and sample SD. Without centering the default
    divisor is $`\sqrt{\sum_i x_i^2/\max(1,n-1)}`$. Omitted operations
    contribute zero center or unit divisor. Factor calls keep fitted levels.
-3. For an ordinary orthogonal polynomial of degree $`k`$, the training
-   columns are orthonormal under the unweighted row sum and orthogonal to
-   the constant. `coefs` retains the recurrence for evaluation at new
-   points. Raw powers instead use $`x^j`$, $`j=1,\ldots,k`$.
+3. Before outer scaling, a single predictor's orthogonal polynomials of
+   degrees one through $`k`$ are orthonormal under the unweighted training
+   sum and orthogonal to the constant. `coefs` stores the recurrence.
+   For several predictors, `polym()` forms products of the marginal bases
+   up to total degree $`k`$. These need not be jointly orthogonal.
+   Raw polynomials use powers and their products.
    For `ns()` and `bs()` store interior and boundary knots and the basis
    options. Penalized terms use [`.smooth_basis()`](dot-smooth_basis.md).
 4. `.transform_restore()` restores input types and levels. Evaluating

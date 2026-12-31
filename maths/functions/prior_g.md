@@ -55,6 +55,8 @@ This is multivariate Cauchy with scale factor $`m\sqrt{2}/4`$.
 
 Use the row divisor $`n`$. Invert after selecting the included columns.
 The monitored global is $`\sqrt g`$. Regression applies `sigma` separately.
+JAGS selects nonzero gated innovations in `btgram`, so an exactly zero
+innovation drops an included index, a probability-zero event under this law.
 
 ## Decisions
 

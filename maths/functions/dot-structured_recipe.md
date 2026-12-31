@@ -30,8 +30,10 @@ across branches. Ordered and shared g terms require zero nulls.
    [`prior_ordered()`](prior_ordered.md), [`prior_regularized()`](prior_regularized.md) or [`prior_g()`](prior_g.md). Each distinct
    owner contributes its normalized source law once to the joint product.
 2. `mass` uses $`\mathrm{logit}^{-1}(\log w_1-\log w_0)=\pi`$ once
-   per term. The gate contributes $`\pi^D(1-\pi)^{1-D}`$. `dual`
-   selects between two branches. Otherwise a closed gate gives zero.
+   per term. A joint prior replaces the product of its gates' reference
+   masses $`\pi^D(1-\pi)^{1-D}`$ with one configuration probability.
+   JAGS weights the reference law in proportion to joint mass divided by
+   reference mass. `dual` selects between branches. Otherwise a closed gate gives zero.
 3. Offset the null owners in `right` to keep their scales independent of
    `left`. For shared g, the active set determines the joint Gaussian
    before any coefficients are generated. For ordered terms gate the total.

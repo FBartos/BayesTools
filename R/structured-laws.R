@@ -91,6 +91,7 @@
 #' @param id Optional shared allocation identifiers.
 #' @param prior_weights Weight of the open branch.
 #' @return An ordered prior declaration, before binding the levels.
+#' @name prior_ordered
 #' @noRd
 NULL
 #' Ordered effects and shared shrinkage priors
@@ -294,6 +295,7 @@ prior_ordered <- function(total, allocation = NULL, contrast = "cumulative", id 
 #' @param slab_scale,slab_df Optional slab scale and degrees of freedom.
 #' @param contrast Optional factor coding.
 #' @return A regularization declaration.
+#' @name prior_regularized
 #' @noRd
 NULL
 #' Shrink regression coefficients towards zero
@@ -440,6 +442,7 @@ prior_regularized <- function(family, scale, terms = NULL, slab_scale = NULL, sl
 #' @param terms Terms sharing the draw.
 #' @param sigma Positive unit or residual SD parameter name.
 #' @return A shared prior declaration with a contribution multiplier.
+#' @name prior_g
 #' @noRd
 NULL
 #' A shared g prior for continuous regression terms
@@ -1185,6 +1188,7 @@ bt_expand_priors <- function(design, priors) .expand_priors(design, priors, stat
 #' @param priors,nulls Alternative and optional null laws.
 #' @param n Number of rows.
 #' @return A joint draw population with gate and atom masks.
+#' @name bt_structured_rng
 #' @noRd
 NULL
 #' @rdname structured-laws
@@ -1362,6 +1366,7 @@ bt_structured_rng <- function(design, priors, n, nulls = list()) {
 #' @param quantity Coordinates, levels, total, allocation or SD.
 #' @param conditional Restrict to the open gate.
 #' @return A matrix in retained row order.
+#' @name bt_structured_draws
 #' @noRd
 NULL
 #' @rdname structured-laws
@@ -1567,6 +1572,7 @@ bt_structured_draws <- function(fit, term, quantity = c("coefficients", "levels"
 #' @param unit Bound ordered unit.
 #' @param weights Named increment weights.
 #' @return Reduced weights, array dimensions and remaining factors.
+#' @name bt_ordered_contrast
 #' @noRd
 NULL
 #' @rdname structured-laws

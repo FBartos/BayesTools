@@ -19,8 +19,8 @@ The model still has only the original fitted coordinates.
 ## Derivation
 
 1. Use [`bt_basis()`](bt_basis.md) directly when it needs no extra rows. Otherwise,
-   deleting each centered axis in turn from all current `parts` produces
-   all subsets in the product expansion, including the empty intercept.
+   delete centered numeric axes in all combinations, keeping the other
+   axes in each product. Include an intercept only for an empty product.
 2. Rebuild the centered `source` on these terms. Write $`E`$ for the
    representation of the old products in the completed basis. Match
    `keys` in declared coding. In R coding an added margin can change a

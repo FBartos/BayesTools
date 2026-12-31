@@ -40,7 +40,8 @@ Other unresolved shifts require [`bt_original_design()`](bt_original_design.md).
 **Step 3.** For column shift $`q`$ the predictor loses the constant
 $`q^\top b`$. With fitted intercept selector $`e_0`$,
 `.design_unshift()` replaces $`M`$ by $`M-(Me_0)q^\top`$.
-A joint record applies each part's map in its own diagonal block.
+A joined design assigns each map to a square diagonal block, so it
+fails if a component adds a derived intercept row.
 
 ## What must not change
 

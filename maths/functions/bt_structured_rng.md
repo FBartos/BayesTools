@@ -6,7 +6,7 @@
 | | |
 | --- | --- |
 | Function | `bt_structured_rng()` in [R/structured-laws.R](../../R/structured-laws.R) |
-| Refers to | [`.structured_bridge()`](dot-structured_bridge.md), [`.structured_recipe()`](dot-structured_recipe.md), [`prior_g()`](prior_g.md), [`prior_ordered()`](prior_ordered.md) |
+| Refers to | [`.structured_bridge()`](dot-structured_bridge.md), [`.structured_recipe()`](dot-structured_recipe.md), [`bt_prior_draws()`](bt_prior_draws.md), [`prior_g()`](prior_g.md), [`prior_ordered()`](prior_ordered.md) |
 | Referred to by | none |
 | Name also occurs in | none |
 
@@ -19,7 +19,8 @@ coordinates, before formula multipliers.
 
 ## Derivation
 
-**Step 1.** Use supplied `gates` where present, otherwise draw from `plan$inclusion`.
+**Step 1.** Here gates are independent draws from `plan$inclusion`. For a compiled
+model, [`bt_prior_draws()`](bt_prior_draws.md) supplies joint states to `.structured_simulation()`.
 Generate each group scale, slab variance and allocation once per row.
 
 **Step 2.** For Dirichlet shares draw independent $`Y_j\sim\Gamma(\alpha_j,1)`$

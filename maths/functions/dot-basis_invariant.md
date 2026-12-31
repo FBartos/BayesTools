@@ -12,9 +12,10 @@
 
 ## Model and estimand of basis invariance
 
-Let $`B`$ be a centered basis and $`Q`$ orthogonal on its coordinates.
-Exchangeable level effects require the same law for $`B\beta`$ and
-$`BQ\beta`$ across these bases. A directed single binary contrast is exempt.
+Exchangeability means that permuting levels preserves the law of the
+effects $`B\beta`$. For a centered basis $`B`$, the package uses a
+stronger sufficient condition, invariance under every orthogonal change
+$`B\mapsto BQ`$. A lone binary factor may have a directional prior.
 
 ## Derivation
 
@@ -33,7 +34,9 @@ $`BQ\beta`$ across these bases. A directed single binary contrast is exempt.
 ## What must not change
 
 Independent component choices per coordinate do not give a common scale.
-The test concerns laws assigned to terms, not arbitrary coordinate lists.
+`bt_expand_priors()` checks scalar term assignments. Direct expansion in
+`bt_regression()` checks only laws with a declared contrast. Conditional
+laws of variance budgets follow their own contrast rules.
 
 ## Decisions
 

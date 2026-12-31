@@ -21,7 +21,8 @@ and coefficient priors belong to the calling model.
 
 **Step 1.** `.design_build()` binds transformed calls on original data and records
 the levels and numeric columns. Scaled fixed logical axes in R mode use
-zero and one unless requested as factors.
+zero and one unless requested as factors. Random logical axes use the
+selected contrast in declared mode and the TRUE indicator in R mode.
 
 **Step 2.** [`.design_codes()`](dot-design_codes.md) or [`.r_coding()`](dot-r_coding.md) supplies the categorical columns.
 `.design_layout()` enumerates products with the first axis varying

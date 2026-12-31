@@ -78,5 +78,6 @@ None recorded
 
 ## Checks
 
-`maths/checks/structured-t2.wl`, `tests/testthat/test-maths-t2.R` and
-`tests/testthat/test-structured-bridge.R`.
+`maths/checks/structured-t2.wl`, `maths/checks/maps-t2.wl`,
+`tests/testthat/test-maths-t2.R`, `tests/testthat/test-maths-t2-maps.R`
+and `tests/testthat/test-structured-bridge.R`.

@@ -32,11 +32,14 @@ a_{vtj}(\ell)=C_v[\ell,j]\quad\text{for code 1},\qquad a_{vtj}(\ell)=1[\ell=j]\q
 
 Thus in a formula with only a factor main effect and its interaction
 with a numeric predictor, each promoted interaction coefficient is the
-slope for that level. A random logical axis retains just the TRUE column.
+slope for that level. Promotion of a fixed logical axis requires
+conversion to a factor or standardized numeric predictor. Random logical
+axes keep just TRUE even after overrides and promotion.
 
 **Step 3.** Append each required matrix once to `codes`. `positions` selects its
-columns per term. `.check_r_matrix()` checks their products against
-the assigned training columns, dropping promoted random FALSE cells.
+columns per term. `.check_r_matrix()` compares products to `model.matrix()`
+after numeric axis transformations and before column shifts, dropping
+promoted random FALSE cells.
 
 ## What must not change
 

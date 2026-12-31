@@ -12,11 +12,11 @@
 
 ## Model and estimand of factor effects
 
-For $`k`$ levels, let $`f=C\beta`$ be the term's vector of effects,
-holding other terms apart. In an interaction the same interpretation applies
-to a vector of slopes per unit of the other coordinate. With centered coding
-$`\sum_i f_i=0`$, so in an additive model with an intercept the intercept
-is the equally weighted level mean at zero values of the other predictors.
+For $`k`$ levels, let $`f=C\beta`$ be the unshifted effects, or slopes
+per unit of the other coordinate in an interaction. Centered contrasts give
+$`\sum_i f_i=0`$. In an additive model with other unshifted terms zero,
+the equal-level mean is $`b_0-q^\top b`$ for column shifts $`q`$ and
+coefficients $`b`$. It equals the intercept $`b_0`$ when shifts vanish.
 
 ## Derivation
 
@@ -55,7 +55,8 @@ $`(-1,1)^\top`$, so the slope is half the level difference.
 
 Preserve the level order, signs and normalization. With an intercept and
 full indicators the term coefficients need not be separately identified
-by the likelihood. Disabling contrasts gives indicators.
+by the likelihood. Disabling contrasts gives indicators. Only independent
+and cumulative-levels coding allow a single level.
 
 ## Decisions
 

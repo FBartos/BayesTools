@@ -14,8 +14,9 @@ Extracts aligned rows for one location or scale term.
 
 For each posterior row, optionally conditional on the term gate $`D=1`$,
 return its coefficients, cell effects, gated totals, allocations or
-alternative conditional SDs. A factor cell is the term contribution per
-selected numeric coordinate, before applying other terms or multipliers.
+alternative conditional SDs. Cells use unshifted contrasts per numeric
+coordinate. To obtain the predictor contribution, apply the formula
+multipliers and subtract the column shifts times the effective coefficients.
 
 ## Derivation
 
@@ -27,11 +28,14 @@ W_{(\ell,q),j}=\prod_{a\in F} C_a[\ell_a,r_{ja}]\prod_{a\in M}1[q_a=r_{ja}],\qqu
 ```
 
 `axes` lists factors $`F`$ and `wide` lists numeric axes $`M`$.
-`bt_project()` preserves cancellation. Without factors read the coordinates.
+`bt_project()` evaluates the contrast. Splitting a joined term label can
+miss a prefixed factor and return increments instead of level effects.
 
 **Step 2.** Read the stored totals and random shares, repeating fixed shares for each row.
-For regularized units `.structured_sd()` gives $`s`$ from the scale
-monitors. The reported alternative SD is $`Ds`$.
+For ridge, lasso or horseshoe alternatives, `.structured_sd()` gives
+$`s`$ from the scale monitors. Report $`s`$ on inclusion and $`Ds`$
+unconditionally. With only a regularized null, no alternative SD exists
+and extraction fails while naming an empty matrix.
 
 ## What must not change
 

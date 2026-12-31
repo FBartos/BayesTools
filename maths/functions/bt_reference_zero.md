@@ -14,14 +14,16 @@ Identifies restrictions imposed by declared treatment coding.
 
 If a term multiplies a product $`P`$ by treatment columns of $`g`$
 and the term for $`P`$ is absent, its reference coefficient is zero.
-Indeed, $`P\sum_{j>1}\beta_j1[g=j]`$ vanishes at level one.
-The function checks for the lower term by deleting the factor from the
-axis set. R coding handles these omissions by promotion.
+
+## Derivation
+
+The unshifted product $`P\sum_{j>1}\beta_j1[g=j]`$ vanishes at level one.
+Delete the factor to check for the lower term. R coding uses promotion.
 
 ## What must not change
 
-The restriction concerns a term coefficient. Other terms can contribute
-to the predictor at the same level.
+Column centering can add a constant at the reference level. Check each
+predictor separately because joined designs lack the coding field.
 
 ## Decisions
 

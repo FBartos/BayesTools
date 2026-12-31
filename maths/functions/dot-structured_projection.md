@@ -33,6 +33,7 @@ Use that common value or evaluate the share sum and clear the atom flag.
 
 **Step 3.** For the other active coordinates use the linear product and require
 all their masks for an atom. [`.exact_dot_matrix()`](dot-exact_dot_matrix.md) evaluates atomic rows.
+This can miss atoms when products of several shared allocations cancel.
 
 ## What must not change
 

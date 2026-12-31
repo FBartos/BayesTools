@@ -22,11 +22,11 @@ product of the settings.
 1. `.design_references()` records source moments from [`.design_moments()`](dot-design_moments.md)
    and ranges for calls. Clamp their numeric settings to
    $`[\min_i x_i,\max_i x_i]`$ before evaluating a transformation.
-2. For categorical calls, `examples` selects the first observed source
-   value per output label and the grid combines distinct examples.
-   A source used as a factor can instead have stored discrete `values`.
-   Unused input levels must be accepted by the bound calls.
-3. `expand.grid` crosses `settings` once per input, including a shared
+2. For numeric inputs to categorical calls, combine distinct first examples
+   per output label across the selected calls. Logical inputs use FALSE
+   and TRUE. Keep unused factor levels only if all their calls accept them
+   with the remaining inputs set to the first training row.
+3. `expand.grid()` crosses `settings` once per input, including a shared
    source only once. An intercept-only formula gives one empty row.
 
 ## What must not change

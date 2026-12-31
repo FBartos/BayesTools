@@ -24,7 +24,7 @@ f(p)=\frac{\Gamma(\sum_j\alpha_j)}{\prod_j\Gamma(\alpha_j)}\prod_{j=1}^K p_j^{\a
 
 Distinct owners are independent. Matching `id` on the same axis in the
 same predictor shares the allocation. Given term gate $`D`$, the fitted
-increment and the effect at ordered levels $`\ell`$ are
+increment and unshifted effect at ordered levels $`\ell`$ are
 
 ```math
 \beta_j=DT\prod_a p_{a,j_a},\qquad F(\ell)=DT\prod_a\sum_{j_a\le\ell_a-h}p_{a,j_a}.

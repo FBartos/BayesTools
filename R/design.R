@@ -558,6 +558,7 @@ bt_term_label <- function(id) {
 #' @param center Center axes, center columns or omit centering.
 #' @param logical_factors Force logical axes to be factors.
 #' @return A locked design with its fitted matrix and training settings.
+#' @name bt_design
 #' @noRd
 NULL
 #' Build and reuse a fixed-effect design
@@ -941,6 +942,7 @@ bt_design_at <- function(design, newdata, average = character()) {
 #' @param design Fitted design.
 #' @param term Exact term label.
 #' @return A data frame of reference settings.
+#' @name bt_grid
 #' @noRd
 NULL
 #' @rdname design
@@ -1054,6 +1056,7 @@ bt_grid <- function(design, term) {
 #'
 #' @param design Fitted predictor basis.
 #' @return Matrix mapping fitted coefficients to coefficients in original units.
+#' @name bt_basis
 #' @noRd
 NULL
 #' @rdname design
@@ -1142,6 +1145,7 @@ bt_basis <- function(design) {
 #'
 #' @param design Fitted predictor basis.
 #' @return A table of affected terms, factors, references and omissions.
+#' @name bt_reference_zero
 #' @noRd
 NULL
 #' @rdname design
@@ -1206,6 +1210,7 @@ bt_reference_zero <- function(design) {
 #' @param design Fitted design.
 #' @param data Its training rows.
 #' @return The original-unit design and coefficient map.
+#' @name bt_original_design
 #' @noRd
 NULL
 #' @rdname design
