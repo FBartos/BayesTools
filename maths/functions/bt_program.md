@@ -6,14 +6,17 @@ Builds the gates and partitions used by [`bt_variance_allocation()`](bt_variance
 | | |
 | --- | --- |
 | Function | `bt_program()` in [R/program.R](../../R/program.R) |
-| Refers to | [`bt_r2_budget()`](bt_r2_budget.md), [`bt_variance_allocation()`](bt_variance_allocation.md) |
+| Refers to | [`bt_gate_prior()`](bt_gate_prior.md), [`bt_r2_budget()`](bt_r2_budget.md), [`bt_variance_allocation()`](bt_variance_allocation.md) |
 | Referred to by | [`bt::orbit_proposal()`](bt__orbit_proposal.md), [`bt_correlation_factor()`](bt_correlation_factor.md), [`bt_covariance()`](bt_covariance.md), [`bt_variance_allocation()`](bt_variance_allocation.md) |
 | Name also occurs in | `bt_correlation_factor()`, `bt_gaussian_sampler()`, `bt_r2_budget()`, `bt_variance_allocation()`, `src/orbit.h` |
 
 ## Model and estimand of a gated coordinate and a partition
 
-A primitive with inclusion probability $`p`$ and active law $`F`$ has law
-$`(1-p)\delta_0+pF`$. For a split with $`K`$ children and concentrations
+A primitive with reference probability $`p`$ and active law $`F`$ has
+independent reference law $`(1-p)\delta_0+pF`$. Under [`bt_gate_prior()`](bt_gate_prior.md)
+replace $`p`$ by the raw gate marginal for the primitive and by the
+effective marginal for an effect masked by the total.
+For a split with $`K`$ children and concentrations
 $`\alpha_j`$, let $`A=\sum_j\alpha_j`$. The target on the first $`K-1`$
 fractions, with $`s_K=1-\sum_{j<K}s_j`$, is
 

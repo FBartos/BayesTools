@@ -378,6 +378,7 @@ prior_random <- function(..., sd = NULL, covariance = NULL, cor = NULL, monitor 
 #' @param weights,allocation Dirichlet concentrations and SD convention.
 #' @param design,units Training design and exchangeable columns.
 #' @return A plan of primitive laws, fixed kernels, expressions and factor information.
+#' @name bt_covariance
 #' @noRd
 NULL
 
@@ -744,6 +745,7 @@ bt_covariance <- function(Z, groups, structure, correlation = NULL, labels = col
 #' @param prefix,label Coordinate prefix and optional gate label.
 #' @param inclusion Probability of including all correlations together.
 #' @return A matrix of node names with structural zeros.
+#' @name bt_correlation_factor
 #' @noRd
 NULL
 

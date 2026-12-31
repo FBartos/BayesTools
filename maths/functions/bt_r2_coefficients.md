@@ -41,7 +41,10 @@ and $`\sum v_j=v`$.
 **Step 3.** A smooth uses independent normals times
 $`\sigma\sqrt{v/\mathrm{tr}(M)}`$. `bt_r2_sampler()` records the
 corresponding coefficient maps, gates, active halves and random
-loading rows per partition cell for joint updates.
+loading rows per partition cell for joint updates. It returns
+`NULL` unless the total and each explicit split are ungated,
+untruncated Beta coordinates with a logit node or matching site.
+Nonempty random leaves sharing a block require explicit rows.
 
 ## What must not change
 

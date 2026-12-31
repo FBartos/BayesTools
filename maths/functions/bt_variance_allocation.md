@@ -24,8 +24,9 @@ Redistribution preserves the whole amount whenever any child is open.
 
 **Step 1.** `bt_allocation_tree()` counts blocks or distinct SD labels as
 `children`, sets `multiplier` to $`m`$ and obtains $`\alpha`$ in this
-order from `bt_allocation_weights()` (default one each). Each gate's
-marginal probability is [`bt_gate_mean()`](bt_gate_mean.md), integrating its own rate.
+order from `bt_allocation_weights()` (default one each).
+[`bt_gate_mean()`](bt_gate_mean.md) integrates each gate's own rate for the independent
+reference law. A joint prior can change its inclusion probability.
 
 **Step 2.** `walk` forms `fractions` $`F_i=G_iP_i`$ using the partition of
 [`bt_program()`](bt_program.md). For redistribution, conditional on a nonempty open

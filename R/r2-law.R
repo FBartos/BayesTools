@@ -533,6 +533,7 @@
 #' @param quantity,scale Requested transformation and positive multiplier.
 #' @param dimension,kernel Direction dimension and coefficient distribution.
 #' @return Continuous densities, probabilities below and above, and atom masses.
+#' @name bt_r2_probability
 #' @noRd
 NULL
 
@@ -718,6 +719,7 @@ bt_r2_probability <- function(total, at, shares = list(), quantity = "sd", scale
 #' @param share,retained Draws of original selected and retained fractions.
 #' @param quantity,scale Transformation and SD multiplier.
 #' @return Densities, strict probabilities, atom mass and density standard errors.
+#' @name bt_r2_average
 #' @noRd
 NULL
 

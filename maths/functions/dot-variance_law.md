@@ -36,6 +36,8 @@ F_{sX}(t\mid s)=F_X(t/s),\qquad f_{sX}(t\mid s)=f_X(t/s)/s.
 
 `owner` keeps the original threshold and `weight` multiplies
 probability weights. Split at ratios to products of support ends.
+For continuous $`r`$ the outer share splits use the ends of $`r`$
+even when $`Sr/(1-r+rS)`$ has different ends, which can prevent convergence.
 `.share_below()` adds the whole lower tail where the remaining
 product cannot reach the threshold.
 
@@ -67,6 +69,8 @@ for Laplace, whose density at the positive root is $`e^{-\sqrt{2y}}/\sqrt2`$.
 density. `.resolve_variance_law()` halves the step from 0.4,
 requiring consecutive CDFs within 0.0005 and density changes at
 most 0.005 times the new density. Unresolved thresholds raise an error.
+The rules can agree while missing a concentrated prior because
+the integrated mass is unchecked.
 
 ## What must not change
 

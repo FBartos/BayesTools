@@ -3,11 +3,6 @@
 \name{bt_shape_ordinate}
 \alias{bt_shape_ordinate}
 \title{Posterior density of the shape of a likelihood}
-\description{
-Estimate the posterior density of the shape of a negative binomial or Student-t
-likelihood at given points by averaging the conditional densities given the
-linear predictor and scale of each draw.
-}
 \usage{
 bt_shape_ordinate(
   likelihood,
@@ -41,8 +36,9 @@ column of \code{linear}. All draws place the quadrature nodes before thinning.}
 More draws are thinned evenly in input order.}
 }
 \value{
-A list with the points \code{at}, the densities \code{values}, their \code{ratio} to
-the prior density, the relative Monte Carlo error \code{relative_mcse}, the largest
+A list with the points \code{at}, the densities \code{values}, the average
+normalized likelihood \code{ratio}, which is the posterior density divided by the
+prior density where the latter is positive and finite, the relative Monte Carlo error \code{relative_mcse}, the largest
 contribution of one draw \code{max_weight_share}, the relative change with half of the
 quadrature nodes \code{quadrature_relative_change} (six instead of twelve
 per panel) and the number of \code{draws} used in the average.
@@ -61,21 +57,10 @@ quantiles of the draws and representable quantiles of the prior, integrate this 
 likelihood is approximated by its endpoint values. At large shapes it
 approaches its Poisson or normal limit.
 
-If the prior density diverges at a finite endpoint, the rule can miss
-prior mass and overestimate the posterior density. Inspect
-\code{quadrature_relative_change} for sensitivity to the number of nodes.
+If the prior density diverges at a finite endpoint, the rule can miss prior
+mass and overestimate the posterior density. \code{quadrature_relative_change}
+shows the sensitivity to the number of nodes.
 }
-\value{
-A list with the points \code{at}, the densities \code{values}, the average
-normalized likelihood \code{ratio}, the relative Monte Carlo error \code{relative_mcse}, the largest
-contribution of one draw \code{max_weight_share}, the relative change with half of the
-quadrature nodes \code{quadrature_relative_change} and the number of \code{draws}.
-Where the prior density is positive and finite, \code{ratio} is the posterior
-density divided by the prior density. At zero or infinite prior density this
-quotient is undefined. The function still returns the average likelihood
-after dividing each draw's likelihood by its integral against the prior.
-}
-\seealso{\code{\link{bt_gaussian_ordinate}()} for regression coefficients.}
 \examples{
 y <- c(0, 3, 1, 8, 2, 0, 5, 1)
 likelihood <- bt_latent_gaussian(bt_design(~ 1, data.frame(y)), y, "negbinomial")

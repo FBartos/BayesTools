@@ -31,8 +31,8 @@ A list with \code{values}, a matrix of log-likelihoods with one row per group an
 column per draw, and \code{quadrature_change}, the largest change of a value when up to
 50 of the draws use a rule with twice the nodes plus one per dimension.
 The check combines up to 25 evenly spaced draws and up to 25 with the
-largest summed squared loadings weighted by column mean squares. The change describes the refinement of the rule
-and is no bound of its error, which is larger for several effects with large SDs.
+largest summed squared loadings weighted by column mean squares. The
+change is no bound of the error.
 }
 \description{
 Compute the log-likelihood of all observations of each group at posterior draws,
@@ -46,26 +46,11 @@ nodes per dimension for one to four dimensions. The number of dimensions is the 
 observations of the group, so a group never has more dimensions than observations. More
 than four signal an error of class \code{bt_quadrature_unavailable}.
 
-Both rules use the same center, found by searching for a mode from zero.
-The curvature there sets the scale. For Student-t errors the calculation
-uses the conditional expected precision in place of the observed curvature.
-Both rules can miss the same secondary mode and give similar scores even
-when the error is large.
+The rule is centered at a mode, found by a search from zero, and scaled by the
+curvature there. For Student-t errors the conditional expected precision
+takes the place of the curvature. Their integrand can have several modes. The
+rule and its check can miss the same one and agree although the error is large.
 }
-\value{
-A list with \code{values}, a matrix of log-likelihoods with one row per group and one
-column per draw, and \code{quadrature_change}, the largest change of a value when up to
-50 of the draws use a rule with more than twice as many nodes per dimension.
-The comparison uses up to 25 evenly spaced draws and up to 25 with the
-largest effects, counting overlaps once. The change gives no error bound.
-}
-\references{
-Pinheiro, J. C., and Bates, D. M. (1995). Approximations to the log-likelihood
-function in the nonlinear mixed-effects model. \emph{Journal of Computational and
-Graphical Statistics}, 4, 12-35.
-}
-\seealso{\code{\link{bt_gaussian_loglik}()} for the exact integral of a Gaussian
-likelihood.}
 \examples{
 y <- c(1, 0, 3, 5, 2, 4)
 likelihood <- bt_latent_gaussian(bt_design(~ 1, data.frame(y)), y, "poisson")

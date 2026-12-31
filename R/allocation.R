@@ -138,6 +138,7 @@ bt_allocation_tree <- function(allocations, blocks) {
 #' @param blocks SD labels by block in coefficient order.
 #' @param root Function declaring the incoming SD and its dependencies.
 #' @return SD sources and required gates by block.
+#' @name bt_variance_allocation
 #' @noRd
 NULL
 

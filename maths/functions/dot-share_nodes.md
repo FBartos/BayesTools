@@ -7,7 +7,7 @@ Builds probability weights for [`.variance_law()`](dot-variance_law.md) and inve
 | --- | --- |
 | Function | `.share_nodes()` in [R/r2-law.R](../../R/r2-law.R) |
 | Refers to | [`.coefficient_at_zero()`](dot-coefficient_at_zero.md), [`.variance_law()`](dot-variance_law.md) |
-| Referred to by | [`.coefficient_at_zero()`](dot-coefficient_at_zero.md), [`.variance_law()`](dot-variance_law.md) |
+| Referred to by | [`.variance_law()`](dot-variance_law.md) |
 | Name also occurs in | `.coefficient_at_zero()`, `.pair_factor()`, `.variance_law()` |
 
 ## Model and estimand of integration over a share
@@ -31,11 +31,11 @@ $`u=(1+\exp[-\pi\sinh t])^{-1}`$. Then
 x=l+(h-l)u,\qquad dx/dt=(h-l)\pi\cosh(t)u(1-u).
 ```
 
-`log_low` and `log_high` store the logs of $`u`$ and $`1-u`$,
-preserving endpoint distances. `weight` multiplies the derivative
-by `step` and $`f(x)`$. A full Beta uses
-$`x^{a-1}(1-x)^{b-1}/\mathrm B(a,b)`$. Other laws retain their
-own truncation normalizers. Empty intervals contribute zero.
+`weight` multiplies the derivative by `step` and $`f(x)`$.
+A full Beta uses the stored log distances to evaluate
+$`x^{a-1}(1-x)^{b-1}/\mathrm B(a,b)`$. A truncated Beta includes
+the truncation normalizer but uses rounded distances, so a node
+rounded to a singular endpoint can receive infinite weight.
 
 **Step 2.** `.share_factor()` records endpoint orders. For density of order
 $`x^{p-1}`$ the omitted lower mass scales as $`x^p`$. Thus `.de_reach()`

@@ -36,17 +36,14 @@ counts and trial numbers must be integers below one billion. Omit
 \item{random}{A named list with one entry per random term: the design
 \code{Z} (observations by random coefficients) and the consecutive
 \code{group} number of each observation, or \code{members}, as in
-\code{\link{bt_gaussian}()}.}
-\item{max_work}{Upper limit on the estimated cost of the group factorization
-and solves per evaluation. A larger model is refused before factorization.}
 \code{\link[=bt_gaussian]{bt_gaussian()}}.}
 
-\item{max_work}{The largest number of operations for one evaluation of the
-integrated likelihood. A larger model is refused before its factorization is
-formed.}
+\item{max_work}{Upper limit on the estimated cost of the group factorization
+and solves per evaluation. A larger model is refused before factorization.}
 }
 \value{
-A locked \code{bt_latent_gaussian} record with the number of operations of one evaluation in \code{work}. A
+A locked \code{bt_latent_gaussian} record with the estimated cost of the
+group factorization and solves per evaluation in \code{work}. A
 model above \code{max_work} raises a \code{bt_gaussian_work_error}.
 }
 \description{
@@ -59,29 +56,21 @@ Each likelihood is Gaussian in the linear predictor given latent variables of
 its observations:
 \itemize{
 \item logit and negative binomial with a small shape: one Polya-Gamma variable (Polson, Scott and
-Windle, 2013). Polya-Gamma shapes up to four use exact draws for every whole
-unit. The remaining fraction, or the full shape above four, uses a sum of
-Gamma variables with a matched tail or an inverse Gaussian for large absolute tilts.
 Windle, 2013). The Polya-Gamma shape is the trial count for logit and
 the observed count plus the negative binomial shape otherwise.
-Shapes up to four use exact draws for every whole unit. Larger
-shapes use a sum of Gamma variables with the mean and variance of the exact
-distribution, or an inverse Gaussian variable for large linear predictors.
+Shapes up to four use exact draws for every whole unit. The remaining
+fraction, or the full shape above four, uses a sum of Gamma variables with
+a matched tail, or an inverse Gaussian variable for large linear predictors.
 The skewness of the sum, and of a fraction of a unit, is within
 \eqn{3 \times 10^{-4}}{3e-4} of the exact one, and the variance of the inverse
 Gaussian variable has a relative error below that.
 \item probit: the sum of the latent Normal responses of the trials (Albert and
-Chib, 1993). For more than 100 trials with the same outcome, a shifted
-and scaled Gamma draw matches the first three moments of their sum.
-A Normal draw replaces it when the fitted Gamma shape reaches \eqn{10^8}.
-\item Poisson: the last arrival before time one, if any, and the gap from
-that arrival (or zero) to the next. A normal mixture approximates the errors
-on the log scale (Fruehwirth-Schnatter et al., 2009). The
-mixture is the only approximation. It changes the expected score of an
-Chib, 1993), or a Gamma variable with its first three moments for more than
-100 trials with the same outcome.
-\item Poisson: the times of two arrivals of a Poisson process, whose logarithms
-have a normal mixture as their error (Fruehwirth-Schnatter et al., 2009). The
+Chib, 1993). For more than 100 trials with the same outcome, a shifted and
+scaled Gamma variable has the first three moments of their sum, or a
+Normal variable once its shape reaches \eqn{10^8}.
+\item Poisson: the last arrival of a Poisson process before time one, if any,
+and the gap from there (or zero) to the next one. A normal mixture
+approximates their errors on the log scale (Fruehwirth-Schnatter et al., 2009). The
 mixture approximates the distribution of the log arrival times.
 For a single process it changes the expected score of an
 observation by less than \eqn{3 \times 10^{-4}}{3e-4} of its standard deviation, for a
@@ -91,13 +80,8 @@ square root of their number. The sampler uses the identity that
 \eqn{\exp(y\eta - e^\eta)}{exp(y eta - exp(eta))} is proportional to the likelihood of any other
 count \eqn{c} times \eqn{\exp((y - c)\eta)}{exp((y - c) eta)}, and chooses
 \eqn{c} close to the mean of the observation, also when the model fits the
-count \eqn{y} badly. The sampler may split the rate among several processes.
-The count and number of processes adapt to the range of log means seen
-in the chain. After adaptation the range only expands.
-\item negative binomial with shape above four times the larger of the count
-and one: a Poisson count given its Gamma distributed rate.
-count \eqn{y} badly. The choice follows the chain during adaptation and
-only extends to new values later.
+count \eqn{y} badly. The number of processes and their count follow
+the log means of the chain during adaptation and only extend to new values later.
 \item negative binomial with shape greater than \code{4 * max(y, 1)} for that row uses a Poisson count
 given its Gamma distributed rate.
 \item Student-t: the precision of the observation.
@@ -136,25 +120,6 @@ by their exact Metropolis-Hastings ratio. The total of an R-squared budget is
 also updated without latent variables, which helps when predictors
 separate the outcomes.
 }
-\value{
-A record with the estimated cost of the group factorization and solves per
-evaluation in \code{work}. A model above \code{max_work} raises a
-\code{bt_gaussian_work_error}.
-}
-\references{
-Albert, J. H., and Chib, S. (1993). Bayesian analysis of binary and
-polychotomous response data. \emph{Journal of the American Statistical
-Association}, 88, 669-679.
-
-Fruehwirth-Schnatter, S., Fruehwirth, R., Held, L., and Rue, H. (2009). Improved
-auxiliary mixture sampling for hierarchical models of non-Gaussian data.
-\emph{Statistics and Computing}, 19, 479-492.
-
-Polson, N. G., Scott, J. G., and Windle, J. (2013). Bayesian inference for
-logistic models using Polya-Gamma latent variables. \emph{Journal of the
-American Statistical Association}, 108, 1339-1349.
-}
-\seealso{\code{\link{bt_gaussian}} for Gaussian models.}
 \examples{
 data <- data.frame(x = c(-1, 0, 1, -1, 0, 1), g = rep(1:2, each = 3))
 y <- c(1, 2, 4, 0, 1, 3)

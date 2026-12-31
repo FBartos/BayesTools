@@ -27,8 +27,7 @@ $`\rho`$, in `ar` and `har` it is $`\rho^{|j-k|}`$, and in `car` it is
 $`\rho^{|t_j-t_k|}`$ for `index` $`t`$. In `us` the free correlations have
 the LKJ density proportional to $`|R|^{\eta-1}`$ by default, with identity
 inside a multi-column unit. Two axes can instead use a scalar law.
-Separate axis SDs determine the covariance directly. Not stated
-in the sources is how to normalize these SDs when all are zero.
+A caller supplying separate axis SDs determines the scales directly.
 
 ## Derivation
 
@@ -37,9 +36,10 @@ in the sources is how to normalize these SDs when all are zero.
 in [`bt_program()`](bt_program.md). For `sd_index` $`a(j)`$, set
 $`d_j=\sqrt{mP_{a(j)}}`$, where `variance_multiplier` $`m=q`$ for
 mean variance or $`1`$ for total variance. Other blocks use $`d_j=1`$.
-With separate `axis_ids`, `evaluate_covariance_factors()` instead
-divides each supplied SD by $`\sqrt{\sum_a s_a^2/q}`$ to factor out
-the common RMS, returning zero multipliers if all are zero.
+For a caller-supplied plan with `axis_ids`, `evaluate_covariance_factors()`
+divides the distinct SDs by their RMS $`\sqrt{\sum_a s_a^2/q}`$.
+For zero covariance with all SDs zero, it uses denominator one
+and returns zero multipliers by convention.
 
 **Step 2.** Scalar bounds are $`(l,1)`$, with $`l=-1/(p-1)`$ for compound symmetry
 from eigenvalues $`1-\rho,1+(p-1)\rho`$, $`l=0`$ for continuous time
@@ -96,7 +96,9 @@ Symmetrize only off-diagonal kernels. Apply the common scale outside this plan.
 
 ## Decisions
 
-None recorded
+Meandif and orthonormal factor terms are exchangeable units (2026-10-30).
+A unit shares one SD and has zero internal correlations. The restricted
+LKJ law retains correlations with other columns.
 
 ## Checks
 

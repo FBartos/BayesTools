@@ -35,8 +35,9 @@
 #' `bt_gaussian_inclusion()` compares the states of its own gate.
 #'
 #' States that differ only in a gate without effect are one model, in which this gate
-#' is closed. The probabilities and the Bayes factor in `gates` of a gate in `effective` are those
-#' among the models where it has an effect.
+#' is closed. The posterior probability and the Bayes factor in `gates` of a gate in
+#' `effective` use the draws where it has an effect, and are missing without such
+#' draws. The prior is the declared probability of the gate.
 #'
 #' @returns A list with
 #' \item{states}{a logical matrix with the open gates of every draw.}

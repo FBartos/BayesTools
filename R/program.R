@@ -58,6 +58,7 @@
 #'
 #' @param priors Named existing laws.
 #' @return An environment of coordinates, gates, expressions and constructors.
+#' @name bt_program
 #' @noRd
 NULL
 

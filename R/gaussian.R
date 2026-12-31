@@ -143,8 +143,8 @@ NULL
 #'   observation, whose effect is the weighted sum of theirs: the weights of several
 #'   memberships, or, for groups with the covariance matrix \eqn{K}, the rows of the
 #'   Cholesky factor `t(chol(K))` of the observations' groups.
-#' @param max_work The largest number of operations for one evaluation of the
-#'   likelihood. A larger model is refused before its factorization is formed.
+#' @param max_work Upper limit on the estimated cost of the group factorization
+#'   and solves per evaluation. A larger model is refused before factorization.
 #' @param gaussian A `bt_gaussian()` result.
 #' @param coefficients A matrix with one row per draw and one column per design
 #'   column.
@@ -181,8 +181,8 @@ NULL
 #' `bt_gaussian_effects()` draws the innovations \eqn{z} from their exact
 #' conditional distribution, which completes the joint posterior sample.
 #'
-#' @returns `bt_gaussian()` returns a locked `bt_gaussian` record with the number of operations of one
-#' evaluation in `work`. `bt_gaussian_loglik()` returns the normalized
+#' @returns `bt_gaussian()` returns a locked `bt_gaussian` record with the estimated cost
+#' of the group factorization and solves per evaluation in `work`. `bt_gaussian_loglik()` returns the normalized
 #' log likelihood per draw. `bt_gaussian_effects()` returns a matrix with one
 #' row per draw and the columns `term[group,coefficient]`, with group
 #' varying fastest. These are standard normal innovations drawn conditionally.
@@ -373,9 +373,8 @@ NULL
 #'   `Z` (observations by random coefficients) and the consecutive
 #'   `group` number of each observation, or `members`, as in
 #'   [bt_gaussian()].
-#' @param max_work The largest number of operations for one evaluation of the
-#'   integrated likelihood. A larger model is refused before its factorization is
-#'   formed.
+#' @param max_work Upper limit on the estimated cost of the group factorization
+#'   and solves per evaluation. A larger model is refused before factorization.
 #'
 #' @details
 #' Each likelihood is Gaussian in the linear predictor given latent variables of
@@ -384,17 +383,19 @@ NULL
 #' \item logit and negative binomial with a small shape: one Polya-Gamma variable (Polson, Scott and
 #' Windle, 2013). The Polya-Gamma shape is the trial count for logit and
 #' the observed count plus the negative binomial shape otherwise.
-#' Shapes up to four use exact draws for every whole unit. Larger
-#' shapes use a sum of Gamma variables with the mean and variance of the exact
-#' distribution, or an inverse Gaussian variable for large linear predictors.
+#' Shapes up to four use exact draws for every whole unit. The remaining
+#' fraction, or the full shape above four, uses a sum of Gamma variables with
+#' a matched tail, or an inverse Gaussian variable for large linear predictors.
 #' The skewness of the sum, and of a fraction of a unit, is within
 #' \eqn{3 \times 10^{-4}}{3e-4} of the exact one, and the variance of the inverse
 #' Gaussian variable has a relative error below that.
 #' \item probit: the sum of the latent Normal responses of the trials (Albert and
-#' Chib, 1993), or a Gamma variable with its first three moments for more than
-#' 100 trials with the same outcome.
-#' \item Poisson: the times of two arrivals of a Poisson process, whose logarithms
-#' have a normal mixture as their error (Fruehwirth-Schnatter et al., 2009). The
+#' Chib, 1993). For more than 100 trials with the same outcome, a shifted and
+#' scaled Gamma variable has the first three moments of their sum, or a
+#' Normal variable once its shape reaches \eqn{10^8}.
+#' \item Poisson: the last arrival of a Poisson process before time one, if any,
+#' and the gap from there (or zero) to the next one. A normal mixture
+#' approximates their errors on the log scale (Fruehwirth-Schnatter et al., 2009). The
 #' mixture approximates the distribution of the log arrival times.
 #' For a single process it changes the expected score of an
 #' observation by less than \eqn{3 \times 10^{-4}}{3e-4} of its standard deviation, for a
@@ -404,8 +405,8 @@ NULL
 #' \eqn{\exp(y\eta - e^\eta)}{exp(y eta - exp(eta))} is proportional to the likelihood of any other
 #' count \eqn{c} times \eqn{\exp((y - c)\eta)}{exp((y - c) eta)}, and chooses
 #' \eqn{c} close to the mean of the observation, also when the model fits the
-#' count \eqn{y} badly. The choice follows the chain during adaptation and
-#' only extends to new values later.
+#' count \eqn{y} badly. The number of processes and their count follow
+#' the log means of the chain during adaptation and only extend to new values later.
 #' \item negative binomial with shape greater than `4 * max(y, 1)` for that row uses a Poisson count
 #' given its Gamma distributed rate.
 #' \item Student-t: the precision of the observation.
@@ -429,7 +430,7 @@ NULL
 #' the name or value of the shape of a negative binomial or Student-t likelihood;
 #' `effects`, the
 #' names of the `auxiliary` laws of the standard Normal group effects, by
-#' term with the group varying fastest; and `replay` with
+#' term, then coefficient, with the group varying fastest; and `replay` with
 #' `replay_data`, the JAGS statements and data of the observations given the
 #' group effects. The fit contains one draw of the group effects per iteration.
 #' Calculations after the fit, such as marginal likelihoods, use the statements
@@ -444,7 +445,8 @@ NULL
 #' also updated without latent variables, which helps when predictors
 #' separate the outcomes.
 #'
-#' @returns A locked `bt_latent_gaussian` record with the number of operations of one evaluation in `work`. A
+#' @returns A locked `bt_latent_gaussian` record with the estimated cost of the
+#' group factorization and solves per evaluation in `work`. A
 #' model above `max_work` raises a `bt_gaussian_work_error`.
 #'
 #' @references
@@ -864,8 +866,13 @@ NULL
 #' likelihood is approximated by its endpoint values. At large shapes it
 #' approaches its Poisson or normal limit.
 #'
-#' @returns A list with the points `at`, the densities `values`, their `ratio` to
-#' the prior density, the relative Monte Carlo error `relative_mcse`, the largest
+#' If the prior density diverges at a finite endpoint, the rule can miss prior
+#' mass and overestimate the posterior density. `quadrature_relative_change`
+#' shows the sensitivity to the number of nodes.
+#'
+#' @returns A list with the points `at`, the densities `values`, the average
+#' normalized likelihood `ratio`, which is the posterior density divided by the
+#' prior density where the latter is positive and finite, the relative Monte Carlo error `relative_mcse`, the largest
 #' contribution of one draw `max_weight_share`, the relative change with half of the
 #' quadrature nodes `quadrature_relative_change` (six instead of twelve
 #' per panel) and the number of `draws` used in the average.
@@ -1094,20 +1101,21 @@ NULL
 #' @details
 #' The integral has no closed form for these likelihoods. It is computed by adaptive
 #' Gauss-Hermite quadrature (Pinheiro and Bates, 1995): a product rule with 15, 11, 7 or 5
-#' nodes per dimension for one to four dimensions, centered at the mode of the integrand
-#' and scaled by its curvature. The number of dimensions is the rank of the effects in the
+#' nodes per dimension for one to four dimensions. The number of dimensions is the rank of the effects in the
 #' observations of the group, so a group never has more dimensions than observations. More
 #' than four signal an error of class `bt_quadrature_unavailable`.
 #'
-#' Student-t errors can give an integrand with several modes. The rule is then less
-#' accurate.
+#' The rule is centered at a mode, found by a search from zero, and scaled by the
+#' curvature there. For Student-t errors the conditional expected precision
+#' takes the place of the curvature. Their integrand can have several modes. The
+#' rule and its check can miss the same one and agree although the error is large.
 #'
 #' @returns A list with `values`, a matrix of log-likelihoods with one row per group and one
 #' column per draw, and `quadrature_change`, the largest change of a value when up to
 #' 50 of the draws use a rule with twice the nodes plus one per dimension.
 #' The check combines up to 25 evenly spaced draws and up to 25 with the
-#' largest summed squared loadings weighted by column mean squares. The change describes the refinement of the rule
-#' and is no bound of its error, which is larger for several effects with large SDs.
+#' largest summed squared loadings weighted by column mean squares. The
+#' change is no bound of the error.
 #'
 #' @references
 #' Pinheiro, J. C., and Bates, D. M. (1995). Approximations to the log-likelihood

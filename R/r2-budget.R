@@ -105,6 +105,7 @@
 #' @param prefix,before Predictor name and preceding coefficient count.
 #' @param smooths Terms with a common Gaussian scale.
 #' @return The compiled units, leaf expressions, gate identities, prior factors and design maps.
+#' @name bt_r2_budget
 #' @noRd
 NULL
 
@@ -642,6 +643,7 @@ bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list()
 #' @param program,budget Destination and compiled budget.
 #' @param term,scale Fixed term and residual SD or its node.
 #' @return Coefficient node names in design order.
+#' @name bt_r2_coefficients
 #' @noRd
 NULL
 
@@ -722,6 +724,7 @@ bt_r2_coefficients <- function(program, budget, term, scale = 1) {
 #' @param moments,owner Mean squares and SD labels by column.
 #' @param scale,stem Residual SD or its node and optional name prefix.
 #' @return Node names, relative scales and factors for the marginal law.
+#' @name bt_r2_sds
 #' @noRd
 NULL
 
@@ -799,6 +802,7 @@ bt_r2_sds <- function(program, budget, term, block, moments, owner = rep("sd", l
 #' @param weights,weight Observation weights and extra log weights of patterns.
 #' @param gates,rate Formula switches and optional common rate.
 #' @return A joint law or NULL when there are no relevant switches.
+#' @name bt_r2_gate_prior
 #' @noRd
 NULL
 
@@ -975,6 +979,7 @@ bt_r2_states <- function(budget, events) {
 #'
 #' @param budget,values,events Compiled plan, evaluated quantities and aligned switch rows.
 #' @return Realized totals, leaf variances, term shares, indicators and within-term ratios.
+#' @name bt_r2_draws
 #' @noRd
 NULL
 
@@ -1126,6 +1131,7 @@ bt_r2_draws <- function(budget, values, events) {
 #' @param weights,scale Contrast weights and scale multiplier.
 #' @param shares,draws Extra independent fractions and number of draws for dependent shares.
 #' @return A function giving density, strict tails and point mass at thresholds.
+#' @name bt_r2_law
 #' @noRd
 NULL
 
@@ -1367,6 +1373,7 @@ bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quan
 #' @param leaves,quantity,weights Target rows, quantity and optional contrast.
 #' @param shares Additional within-leaf laws.
 #' @return A logical indicator per configuration row.
+#' @name bt_r2_atoms
 #' @noRd
 NULL
 

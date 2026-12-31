@@ -1,13 +1,13 @@
 <!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
 # Joint prior on inclusion configurations
 
-Reweights the independent gates in `bt_model()` and supplies `bt_gate_draws()`.
+Reweights the reference gates of `bt_regression()` and supplies `bt_gate_draws()`.
 
 | | |
 | --- | --- |
 | Function | `bt_gate_prior()` in [R/gate-prior.R](../../R/gate-prior.R) |
 | Refers to | none |
-| Referred to by | [`bt_gate_dilution()`](bt_gate_dilution.md), [`bt_gate_probability()`](bt_gate_probability.md), [`bt_gate_sum()`](bt_gate_sum.md), [`bt_r2_gate_prior()`](bt_r2_gate_prior.md) |
+| Referred to by | [`bt_gate_dilution()`](bt_gate_dilution.md), [`bt_gate_probability()`](bt_gate_probability.md), [`bt_gate_sum()`](bt_gate_sum.md), [`bt_program()`](bt_program.md), [`bt_r2_gate_prior()`](bt_r2_gate_prior.md) |
 | Name also occurs in | `.gate_check()`, `.gate_priors()`, `bt_r2_gate_prior()`, `bt_r2_law()` |
 
 ## Model and estimand of a configuration before and after the total gate
@@ -43,12 +43,15 @@ Count cells have `stride` one and `size` $`\binom nk`$ in the sum.
 Pattern cells use binary strides $`2^{j-1}`$ and size one. The total
 shifts by `cells`. `mode` maximizes raw pattern probability, whereas
 `configurations` counts positive effective patterns including one
-state for a closed total.
+state for a closed total. A pattern table allows at most 20 term
+gates. Without a total its positive patterns must be connected by
+single-gate changes.
 
 **Step 3.** Divide the joint probability by the independent reference including
 the total. `ratio` divides again by the largest such ratio, so the
-auxiliary Bernoulli success in `bt_model()` replaces the prior up to
-one common constant. With no change of law the table is unnecessary.
+observed Bernoulli success added by `.compile_model()` replaces the
+reference prior up to one common constant. Use $`P(Z_j=1)`$ for
+a raw primitive and $`P(TZ_j=1)`$ for its masked effect.
 
 **Step 4.** `bt_gate_draws()` draws the total and the appropriate cell with
 probability proportional to mass times size. Ranking independent
@@ -70,3 +73,5 @@ None recorded
 
 * `tests/testthat/test-gate-prior.R`
 * `tests/testthat/test-maths-t3.R`
+* `tests/testthat/test-maths-t3-gates.R`
+* `maths/checks/gate-retained.wl`

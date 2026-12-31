@@ -13,13 +13,16 @@ Classifies gate configurations for the quantities reported by [`bt_r2_law()`](bt
 ## Model and estimand of point masses given the gates
 
 Given the gates of [`bt_r2_budget()`](bt_r2_budget.md), determine whether the selected
-quantity is supported on points. Closure gives zero. With a fixed
+quantity is supported on points. Closure or a total or share fixed
+at zero gives a point at zero. With a fixed
 total, fixed fractions can also give nonzero points. A scalar exact
 coefficient with fixed magnitude has two possible signs.
 
 ## Derivation
 
-1. `bt_r2_states()` identifies closed selections. For positive totals,
+1. `bt_r2_states()` identifies closed selections. The code does not
+   check for fixed zero multipliers, so it can miss these atoms when
+   another factor varies. For positive multipliers,
    an active continuous total, varying extra share or continuous
    direction leaves a continuous component. For a contrast across
    terms require atomic contributions from each.

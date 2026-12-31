@@ -22,8 +22,10 @@ With $`Q`$ their concatenation the log weight is
 h=\mathrm{power}\,\log\det(Q^\top Q).
 ```
 
-An empty basis has determinant one. A joint model with dependent
-columns receives zero mass.
+An empty basis has determinant one. A term deficient after projection
+off the base prevents construction. If the full design needs rank
+checks, at most twelve gated terms are allowed and dependent
+combinations have log weight $`-\infty`$ even at power zero.
 
 ## Derivation
 
@@ -61,3 +63,5 @@ None recorded
 
 * `tests/testthat/test-gate-prior.R`
 * `tests/testthat/test-maths-t3.R`
+* `tests/testthat/test-maths-t3-gates.R`
+* `maths/checks/gate-retained.wl`

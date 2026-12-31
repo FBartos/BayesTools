@@ -78,6 +78,7 @@
 #' @param rate,total Optional common Beta law and total gate key.
 #' @param required,weight Empty-pattern restriction and log-weight function.
 #' @return A joint law with starting state and number of possible models.
+#' @name bt_gate_prior
 #' @noRd
 NULL
 
@@ -134,8 +135,8 @@ NULL
 #' enumeration, even with unequal probabilities. Configuration weights
 #' or `required = TRUE` with unequal probabilities require enumeration
 #' and allow at most twenty gates besides the total. Without a total,
-#' admissible configurations must be connected by single gate changes. Models with linearly dependent
-#' terms can have dilution for up to twelve gates.
+#' admissible configurations must be connected by single gate changes.
+#' Dilution that requires rank checks allows up to twelve gated terms.
 #'
 #' `bt_gate_heredity()` excludes models with an interaction but without the
 #' gates in `lower`. The other models keep the ratios of their probabilities.
@@ -148,8 +149,9 @@ NULL
 #' predictors of a group out of this group, so that `x:z` loses `x` and
 #' `z`. The columns of each group are orthonormalized, and the weight is the
 #' determinant of the cross-product of all these columns. It penalizes the overlap between predictors, but not
-#' between the terms of one predictor. Models with linearly dependent columns, such as
-#' those of `x` and `poly(x, 2)` next to an intercept, have probability zero.
+#' between the terms of one predictor. A term without rank beyond the base is an
+#' error. Models with linearly dependent terms, such as `x` and `poly(x, 2)`
+#' next to an intercept, have probability zero, even at power zero.
 #' The smallest singular value of the columns, without the first base column and
 #' scaled to unit length, decides: up to 1e-13 they are dependent, and from there to
 #' 1e-9 rounding errors can hide a dependence, which is an error. The same limits
@@ -349,6 +351,7 @@ bt_gate_prior <- function(probability, rate = NULL, total = NULL, required = FAL
 #' @param prior Joint law.
 #' @param open Matrix of zeros, ones and missing states.
 #' @return One probability per row.
+#' @name bt_gate_probability
 #' @noRd
 NULL
 
@@ -501,6 +504,7 @@ bt_gate_probability <- function(prior, open) {
 #' @param given,offset Required open gates and open-total shift.
 #' @param nodes Maximum interior rule size.
 #' @return Support values and normalized probabilities.
+#' @name bt_gate_sum
 #' @noRd
 NULL
 
@@ -731,6 +735,7 @@ bt_gate_heredity <- function(lower, type = "strong") {
 #' @param sources,terms Predictor sets by term and gated terms in switch order.
 #' @param power,always,base Exponent, compulsory terms and common projection terms.
 #' @return A function of configuration rows returning log weights.
+#' @name bt_gate_dilution
 #' @noRd
 NULL
 
