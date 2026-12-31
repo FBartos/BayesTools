@@ -35,9 +35,8 @@
 # of them. 'prefix' is then the name of the parameter, which starts the names
 # of all quantities and gates of the budget, and 'before' the number of
 # coefficients of the preceding predictors.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Variance assigned to each leaf of a regression
 #'
 #' Binds `prior_R2()` to the design for `bt_r2_coefficients()`, `bt_r2_sds()` and `bt_r2_draws()`.
@@ -531,9 +530,8 @@ bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list()
 
 # The variance matrix of a term's columns, and for the exact kernel the map
 # of its standardized directions to the coefficients
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Empirical metric of a fixed term
 #'
 #' Supplies the scale and direction map for `bt_r2_coefficients()`.
@@ -593,9 +591,8 @@ bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list()
 
 # The coordinates of one term of a budget. Returns the coefficients of its
 # design columns, in units of 'scale', a number or the name of a node.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Coefficients for a fixed leaf
 #'
 #' Writes coefficient expressions and supplies the maps used by `bt_r2_sampler()`.
@@ -686,9 +683,8 @@ bt_r2_coefficients <- function(program, budget, term, scale = 1) {
 # The SDs of the random slopes of one term in one block, in units of 'scale'.
 # 'moments' are the mean squares of its columns, and 'owner' names the SD of
 # each column. Several SDs divide the variance of the leaf by a Dirichlet law.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Random slope scales from an assigned variance
 #'
 #' Binds random leaves of `bt_r2_budget()` to coefficient columns.
@@ -759,9 +755,8 @@ bt_r2_sds <- function(program, budget, term, block, moments, owner = rep("sd", l
 # 'gates' are those of the formula of the budget.
 # A 'rate' is shared by all gates of the formula instead, those of terms outside
 # of the budget too.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Joint inclusion of budget leaves
 #'
 #' Combines the term indicators of `bt_r2_budget()` for `bt_gate_prior()`.
@@ -938,9 +933,8 @@ bt_r2_states <- function(budget, events) {
 # The realized R-squared of every draw and the parts of it. 'values' are the
 # quantities of the program and 'events' the gates in every draw. The leaves
 # that a draw includes explain their variances, in units of the residual one.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Realized explained fractions by draw
 #'
 #' Reports the total, fixed contribution and within-term divisions of `bt_r2_budget()`.
@@ -1049,9 +1043,8 @@ bt_r2_draws <- function(budget, values, events) {
 # contrast in units of the residual SD. 'shares' are further independent
 # shares within a leaf, and 'draws' is the size of the average when the
 # leaves of one unit have separate gates.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Prior mixture over the open parts of a budget
 #'
 #' Builds a threshold function from `bt_r2_probability()` or `bt_r2_average()`.
@@ -1328,9 +1321,8 @@ bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quan
 # included leaves have fixed shares of it, for example when the only included
 # term has the whole total. 'shares' are further shares within a leaf, as in
 # bt_r2_law().
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Structural atoms of a budget
 #'
 #' Classifies gate configurations for the quantities reported by `bt_r2_law()`.

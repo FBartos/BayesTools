@@ -1,9 +1,8 @@
 # Exact density & tails of L = offset + S * T for 3-distinct-value Dirichlet(A1, A2, A3),
 # S = v1 * pi1 + v2 * pi2 + v3 * pi3 (v1 < v2 < v3), partitioning exactly at moving
 # support boundaries [s_L, s_U] so bounded totals (e.g. Uniform(1, 1.05)) are smooth.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' A total times a Dirichlet contrast with three distinct weights
 #'
 #' `.ordered_eval_component()` uses this integral for unequal spacings

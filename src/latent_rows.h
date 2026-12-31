@@ -100,9 +100,8 @@ inline std::vector<double> weighted_rows(Built& built, std::size_t n, std::size_
   return v;
 }
 
-// MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-// BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-// same quantities.
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
 //' Reduction of conditionally Gaussian rows
 //'
 //' Forms the cross-products for integrating group innovations and
@@ -199,9 +198,8 @@ inline void weigh(const Rows& d, const double* linear, const double* w, double* 
 
 // Linear predictor of every row given the innovations z, for loadings in
 // units of sd.
-// MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-// BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-// same quantities.
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
 //' Linear predictor given standard normal innovations
 //'
 //' Used by `.rows_code()` and by the latent sampler after drawing effects.
@@ -276,9 +274,8 @@ inline double hazard(double above) { return std::exp(-.5*above*above - .5*std::l
 
 // For more than 100 outcomes of one sign, match three moments with a shifted
 // gamma, or two with a normal when the fitted shape reaches 1e8.
-// MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-// BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-// same quantities.
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
 //' Sum of truncated standard normals
 //'
 //' Supplies the probit update in `bt::reduced::RowLaw::draw()`.
@@ -351,9 +348,8 @@ struct Shape {
 
 // Log likelihood of a row at the linear predictor x, for a t law with the
 // scale sd. The terms without x are left out.
-// MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-// BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-// same quantities.
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
 //' Observation likelihood in one linear predictor
 //'
 //' Supplies the shape and proposal calculations and `bt::reduced::GroupQuadrature::integrate()`.
@@ -587,9 +583,8 @@ inline double row_maximum(Family family, double y, double trials, const Shape& s
 }
 
 // First derivative and minus the second derivative of a log likelihood in x
-// MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-// BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-// same quantities.
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
 //' Score and observed information of discrete rows
 //'
 //' Used by the adaptive group rule and the quadratic proposal.

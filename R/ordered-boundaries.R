@@ -1,7 +1,6 @@
 # One-sided orders at zero. Product limits use coeff only for order one.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' One-sided orders of a continuous total at zero
 #'
 #' The product integrals use these orders to classify the density at the offset.
@@ -70,9 +69,8 @@
 # Compute E[|T|^{-1} * 1_{T > 0}] (sign_dir = 1) or E[|T|^{-1} * 1_{T < 0}] (sign_dir = -1).
 # Uses exact closed forms for Gamma, Inverse-Gamma, and Beta (including truncated),
 # and a power-warped boundary transform x = u^(1/(r-1)) when density order r in (1, 2).
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Reciprocal moment on one side of zero
 #'
 #' Used in product densities when the total has a finite reciprocal moment.
@@ -236,9 +234,8 @@
 # - U ~ Beta(A_eff, B_eff) if has_zero_share is TRUE, else U == 1 (A_eff = Inf)
 # - S_tilde > 0 is bounded away from 0 with finite E[1 / S_tilde] = inv_s_tilde
 # - s_sign in {-1, +1} is the fixed sign of S.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Product density at zero for shares of one sign
 #'
 #' Used by the affine Beta, three-weight and uniform-sum product integrals.

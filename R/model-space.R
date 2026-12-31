@@ -79,9 +79,8 @@ bt_model_space <- function(fit, effective = list()) {
   .model_space(fit$model, fit$events[, gates, drop = FALSE], effective)
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Gate inclusion and posterior model frequencies
 #'
 #' Summarizes effective states for `bt_model_space()`.

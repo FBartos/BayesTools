@@ -62,9 +62,8 @@ extern "C" SEXP bt_row_values(SEXP data_, SEXP linear, SEXP scalar) {
 
 // Draws of the Gaussian form of every row in the predictor of one parameter,
 // the weights and then the linear terms, for tests
-// MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-// BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-// same quantities.
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
 //' Conditional Gaussian coefficients on the response scale
 //'
 //' Tests use the same conditional coefficients as the distributional sampler.

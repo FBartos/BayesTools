@@ -1,7 +1,6 @@
 # Average conditional normal densities and tails over allocation nodes.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Conditional normal integrals for ordered contrasts
 #'
 #' `.ordered_eval_component()` averages over one common allocation.
@@ -54,9 +53,8 @@
 
 # Build quadrature nodes (s_vec, w_vec) for a 1D or 2D simplex linear combination
 # S = sum_j c_j w_j, w ~ Dirichlet(alpha). Returns NULL if unsupported.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Distribution of a linear combination of simplex shares
 #'
 #' Builds integration rules for `.ordered_eval_component()`.
@@ -142,9 +140,8 @@
 
 # Build structured projection plan when a linear contrast touches at least one
 # random-share ordered unit. Returns NULL if no random-share ordered units participate.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Ordered contributions to a prior contrast
 #'
 #' Used by `bt_linear_density()` and the probability and partition functions.
@@ -270,9 +267,8 @@
 # |y_raw| < 0.9 * t_near * min(|vals|). Because f_T(t) dt = du, endpoint
 # singularities (e.g. Beta(2, 0.5)) and concentrated peaks (e.g. Normal(2, 0.05))
 # are resolved directly without mapping into a narrow s-interval.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Product integral near zero for a total separated from zero
 #'
 #' `.ordered_eval_component()` uses this rule between knots of the share law.
@@ -468,9 +464,8 @@
 }
 
 # Exact density & tails of L = offset + S * T where S = v1 + h * X, X ~ Irwin-Hall(n_ih).
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Product integral for equally spaced weights
 #'
 #' Used by `.ordered_eval_component()` with a flat allocation.

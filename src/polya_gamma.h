@@ -20,9 +20,8 @@ constexpr double kPi = 3.141592653589793238462643383279502884;
 inline double normal_cdf(double x) { return .5*std::erfc(-x/std::sqrt(2.)); }
 
 // PG(1, c) by the alternating series method of Devroye.
-// MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-// BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-// same quantities.
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
 //' Alternating series sampler for one Polya-Gamma unit
 //'
 //' `bt::polya::draw()` sums these units for small integer shapes.
@@ -113,9 +112,8 @@ double unit(double c, RNG& rng) {
 }
 
 // Gamma(shape, 1) by Marsaglia and Tsang (2000)
-// MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-// BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-// same quantities.
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
 //' Unit-rate gamma variates
 //'
 //' Used for Polya-Gamma series terms, Student precisions, mixed Poisson
@@ -188,9 +186,8 @@ inline Tail tail(double b, int terms, double c) {
 
 constexpr double kExact = 4.;   // shape up to which the exact sampler of whole units is faster
 
-// MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-// BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-// same quantities.
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
 //' Polya-Gamma weights for log odds
 //'
 //' `bt::reduced::RowLaw::draw()` uses these weights in binomial and

@@ -297,9 +297,8 @@ prior_random <- function(..., sd = NULL, covariance = NULL, cor = NULL, monitor 
 # Each matrix in the sum has a fixed row layout. Its coefficient is a
 # mathematical expression built from internal names and numeric constants.
 # Generate JAGS and evaluate in R from those same expressions.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Covariance of random coefficients in observation order
 #'
 #' Compiles the basis used by `bt_covariance_at()`, `bt_covariance_code()` and `bt_correlation_factor()`.
@@ -638,9 +637,8 @@ bt_covariance <- function(Z, groups, structure, correlation = NULL, labels = col
 
 # The Cholesky factor of a matrix with one correlation. It is finite for all
 # correlations of the closed support. A continuous process needs sorted times.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Triangular factor of a one-parameter correlation
 #'
 #' Builds the analytic factor for `bt_covariance()` in design order.
@@ -708,9 +706,8 @@ bt_covariance <- function(Z, groups, structure, correlation = NULL, labels = col
 # involve SDs, so that a zero SD removes a row and keeps the correlations of
 # the others. One gate 'correlated' can include all correlations of an
 # unrestricted matrix. When it is closed, their coordinates keep their priors.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Correlation loadings with a shared switch
 #'
 #' Adds correlation coordinates of `bt_covariance()` to `bt_program()`.

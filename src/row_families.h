@@ -218,9 +218,8 @@ inline double log_interval(double low, double high, bool logit) {
 }
 
 // Log density of row i without its constant given the predictors of the row
-// MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-// BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-// same quantities.
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
 //' Conditional laws of distributional regression
 //'
 //' Shared by `bt_row_loglik()`, the JAGS graph and predictor updates.

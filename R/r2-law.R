@@ -50,9 +50,8 @@
 }
 
 # Nodes of a factor on (from, to): their logs, or log odds, and weights
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Quadrature for independent variance shares
 #'
 #' Builds probability weights for `.variance_law()` and inverse moments for `.coefficient_at_zero()`.
@@ -181,9 +180,8 @@
 # Laplace variable. Each step integrates one factor and replaces a threshold
 # by those of the remaining ones: 'x' holds their logs, 'jacobian' the logs
 # of their derivatives.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Density and lower tail of the variance product
 #'
 #' Integrates the positive quantities underlying `bt_r2_probability()`.
@@ -403,9 +401,8 @@
 
 # The density of a coefficient at zero depends on whether the direction
 # is a random sign or has a continuous density.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Central density of a budget coefficient
 #'
 #' Computes the limiting ordinate used by `bt_r2_probability()` before rescaling.
@@ -480,9 +477,8 @@
   exp(-lbeta(.5, own$shapes[2L])) * prod(as.numeric(mapply(root, factors[order > .5], odds[order > .5])))
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Induced laws of a continuous or fixed budget
 #'
 #' Transforms variance products for the mixtures in `bt_r2_law()`.
@@ -677,9 +673,8 @@ bt_r2_probability <- function(total, at, shares = list(), quantity = "sd", scale
 # so an average over draws has a small error and needs no smoothing. It
 # applies where the shares have no joint law in closed form. A fixed total
 # leaves the draws themselves, which give probabilities but no density.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Average conditional laws over paired share draws
 #'
 #' Integrates the total analytically when `bt_r2_law()` simulates dependent shares.

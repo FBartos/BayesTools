@@ -28,9 +28,8 @@ inline bool positive(double x) {
 // Marsaglia-Tsang for shape >= 1. For a smaller shape k, multiply a
 // Gamma(k+1, 1) by U^(1/k) in log space. No draw is rounded up to a
 // positive floor: a nonrepresentable proposed amount fails the state test.
-// MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-// BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-// same quantities.
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
 //' Unit-rate Gamma draws on the log scale
 //'
 //' Draws amounts and Beta ratios for `orbit_proposal()`.
@@ -207,9 +206,8 @@ struct Share {
 // R-squared, x[j+1] an independent unit-rate Gamma amount. The open
 // proportions and W are invariant. The caller still evaluates the full
 // likelihood ratio, since other children may read individual amounts.
-// MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-// BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-// same quantities.
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
 //' Reversible proposal at fixed active variance
 //'
 //' Updates the coordinates declared by `bt_r2_orbit()` for the JAGS sampler.

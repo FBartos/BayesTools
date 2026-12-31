@@ -102,9 +102,8 @@
   own[[1L]]
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Predictors and data of a distributional mixed model
 #'
 #' Prepares the row laws for `bt_regression()` and `bt_row_loglik()`.
@@ -366,9 +365,8 @@ bt_rows <- function(y, family, predictors, size = NULL, max_work = Inf, average 
 # The likelihood statements of several predictors, their data, and the same
 # statements given all effects. 'scalars' names the parameters without a
 # predictor. 'priors' are those of the ungated parameters.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Joint density and replay of a row model
 #'
 #' `bt_regression()` uses these statements for fitting and likelihood replay.
@@ -471,9 +469,8 @@ bt_rows <- function(y, family, predictors, size = NULL, max_work = Inf, average 
        terms = list(predictors = terms, family = likelihood$family, size = likelihood$size, replaced = !is.null(binding$coefficients)))
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Normalization of ordered thresholds
 #'
 #' `.rows_code()` adds this log factor to the joint score.
@@ -545,9 +542,8 @@ bt_rows <- function(y, family, predictors, size = NULL, max_work = Inf, average 
 # Log density of every observation (rows) at draws of the parameters (columns).
 # 'parameters' has a matrix of this shape for each predictor, on the scale of
 # its link, and one value per draw for each other parameter.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Conditional log likelihood by observation and draw
 #'
 #' Scores a `bt_rows()` model at supplied predictors and scalars.

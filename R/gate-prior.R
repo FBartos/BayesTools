@@ -17,9 +17,8 @@
   prior <- model$gate_prior
   if (is.null(prior)) list() else if (inherits(prior, "bt_gate_prior")) list(prior) else prior
 }
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Joint prior on inclusion configurations
 #'
 #' Reweights the reference gates of `bt_regression()` and supplies `bt_gate_draws()`.
@@ -311,9 +310,8 @@ bt_gate_prior <- function(probability, rate = NULL, total = NULL, required = FAL
 # The prior probability that exactly the given gates have an effect. 'open'
 # has one row per configuration and one column per gate. Missing states are
 # summed out.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Marginal probabilities of effective switches
 #'
 #' Sums compatible states for `.model_space()` and `bt_r2_law()`.
@@ -395,9 +393,8 @@ bt_gate_probability <- function(prior, open) {
 # Prior log probabilities of gate states in a model. 'open' may name some of
 # its gates. The others are summed out. A closed total does not close the
 # gates here: these are the states that the sampler visits.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Prior log mass on sampler states
 #'
 #' Supplies the gate contribution to bridge scores and prior projections.
@@ -457,9 +454,8 @@ bt_gate_probability <- function(prior, open) {
 # 'given' are open. The offset is part of the sum unless the total is closed.
 # A Gauss rule compresses excess interior sums on the log scale for
 # nonnegative support and on the original scale if any sum is negative.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Distribution of a sum over open gates
 #'
 #' Computes the concentration mixtures used by `.r2_open_shapes()`.
@@ -682,9 +678,8 @@ bt_gate_heredity <- function(lower, type = "strong") {
 # includes, whose columns are projected out. The included terms of the same
 # predictors form one group, without the columns of the included terms that
 # read only some of these predictors.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Determinant dilution by predictor group
 #'
 #' Supplies log weights of open models to `bt_gate_prior()`.

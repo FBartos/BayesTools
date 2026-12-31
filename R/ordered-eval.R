@@ -1,8 +1,7 @@
 # Evaluate one atomic gate/mixture component of a random-ordered contrast at
 # vector `at`. Returns list(point = logical, offset = numeric, prob = list(density, below, above, atom)).
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Prior law within one ordered gate and mixture case
 #'
 #' `.ordered_linear_probability()` and `.ordered_linear_partition()` call

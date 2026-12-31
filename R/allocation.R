@@ -91,9 +91,8 @@ bt_allocation_tree <- function(allocations, blocks) {
   splits
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Nested allocations of random-effect variance
 #'
 #' Writes child SDs into a `bt_program()` from `random_variance_allocation()` declarations.

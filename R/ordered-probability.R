@@ -1,6 +1,5 @@
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Average an ordered contrast over gates and mixture components
 #'
 #' Used by `bt_linear_density()` and `bt_linear_probability()`.
@@ -66,9 +65,8 @@
   }
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Prior cells and point states of an ordered contrast
 #'
 #' Used by `bt_linear_partition()` for joint evaluation of contrasts at atoms.
@@ -236,9 +234,8 @@
 }
 
 # Public vectorized density/probability evaluator for plotting & diagnostics.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Prior density and probabilities of a linear contrast
 #'
 #' Evaluates one contrast at several thresholds for plots and inference.

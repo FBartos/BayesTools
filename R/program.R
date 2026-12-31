@@ -9,9 +9,8 @@
 # define() names a derived quantity. partition() divides one by a Dirichlet
 # distribution, with one Beta ratio fewer than parts, or with one Gamma
 # amount per part. Sparse distributions always use amounts.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Prior coordinates and Dirichlet shares
 #'
 #' Builds the gates and partitions used by `bt_variance_allocation()` and `bt_r2_budget()`.

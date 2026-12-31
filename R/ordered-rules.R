@@ -18,9 +18,8 @@
 
 # Stable B-spline evaluation of the Irwin-Hall density of sum_{j=1}^n U_j
 # (n iid Uniform(0,1)) on [0, n]. Strictly convex combinations -> no cancellation.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Density, nodes and tails for equally spaced weights
 #'
 #' `.ordered_simplex_nodes()` and `.ordered_irwin_hall_product_prob()` use
@@ -115,9 +114,8 @@
   }, numeric(1))
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Gauss-Legendre integration on the unit interval
 #'
 #' `.ordered_gl_rule()` caches these rules for ordered contrast integrals.
@@ -332,9 +330,8 @@ bt_gl_rule <- function(n) {
        mass_error = abs(sum(w_ok) - target_mass))
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Integration with respect to a Beta share
 #'
 #' `.ordered_simplex_nodes()` and the product integrals use this rule

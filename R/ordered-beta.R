@@ -1,7 +1,6 @@
 # Exact density & tails of L = offset + a * T * U where U ~ Beta(A, B) independent of T.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' A total multiplied by an allocation subset
 #'
 #' `.ordered_eval_component()` uses this integral when all nonzero
@@ -476,9 +475,8 @@
 # sign-constant interval [s_lo, s_hi] (0 not in (s_lo, s_hi)), classifying and
 # power-warping any moving boundary where y_raw / s hits a finite endpoint of law_T,
 # including coincident share-density singularities (p_s + q_t <= 1 -> Inf).
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Density integral on one side of zero
 #'
 #' Used for affine Beta, uniform-sum and three-weight projections.
@@ -717,9 +715,8 @@
 
 # Exact density & tails of L = offset + S * T where S = d0 + a * U (d0 != 0, d0 + a != 0),
 # U ~ Beta(A, B) independent of T.
-# MODEL AND ESTIMAND: ask the maintainer before changing them, and record the decision in
-# BayesToolsVerse (.agents/decisions/). The computation may change if it still returns the
-# same quantities.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Product of a total and a shifted Beta share
 #'
 #' `.ordered_eval_component()` uses this law for two nonzero weight values.
