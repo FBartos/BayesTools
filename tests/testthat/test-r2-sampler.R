@@ -56,10 +56,10 @@ test_that("the compiled budget joins the sampler", {
 
 test_that("the sampler moves effects that the data leave open", {
   skip_if_not_installed("rjags")
-  sampled <- function(design, y) {
+  sampled <- function(design, y, inclusion = .5) {
     p <- bt_program(list(sigma = prior("lognormal", list(0, 1))))
     terms <- setdiff(design$terms, "intercept")
-    budget <- bt_r2_budget(p, prior_R2(), design, stats::setNames(rep(.5, length(terms)), terms))
+    budget <- bt_r2_budget(p, prior_R2(), design, stats::setNames(rep(inclusion, length(terms)), terms))
     p$primitive("intercept", prior("normal", list(0, 2)))
     beta <- c(p$define("coefficient1"), unlist(lapply(terms, function(term) bt_r2_coefficients(p, budget, term, "sigma"))))
     bind <- function(joint = NULL) bt_regression(design, bt_program_code(p), list(), p$priors, p$nulls, gate_prior = joint,
@@ -67,6 +67,7 @@ test_that("the sampler moves effects that the data leave open", {
     model <- bind(bt_r2_gate_prior(bind(), budget))
     expect_same_posterior(model, bt_gaussian_sampler(model, budget = bt_r2_sampler(model, budget), sd = "sigma",
                                                      coefficients = stats::setNames(list(1), design$ids[1])))
+    list(model = model, budget = budget)
   }
   set.seed(3)
   # Without four of the cells, the columns of the interaction are linearly dependent.
@@ -78,7 +79,16 @@ test_that("the sampler moves effects that the data leave open", {
   sampled(design, .5 * (d$f == "a") + stats::rnorm(nrow(d)))
   # A level without rows
   d <- data.frame(g = factor(rep(c("a", "b", "c"), c(4, 8, 12)), levels = c("a", "b", "c", "never")))
-  sampled(bt_design(~ g, d, center = "columns"), .5 * (d$g == "a") + stats::rnorm(nrow(d)))
+  design <- bt_design(~ g, d, center = "columns")
+  case <- sampled(design, .5 * (d$g == "a") + stats::rnorm(nrow(d)), inclusion = 1)
+  # The first draw can have the direction of the column of zeros.
+  zero <- colSums(design$matrix[, 2:4]^2) == 0
+  expect_identical(sum(zero), 1L)
+  sampler <- bt_gaussian_sampler(case$model, budget = bt_r2_sampler(case$model, case$budget), sd = "sigma",
+                                 coefficients = stats::setNames(list(1), design$ids[1]))
+  fit <- bt_fit(case$model, chains = 1, sample = 100, burnin = 100, adapt = 100, seed = 1, silent = TRUE, samplers = list(gaussian = sampler),
+                inits = bt_initial(case$model, stats::setNames(as.numeric(zero), design$ids[2:4])))
+  expect_true(all(is.finite(as.matrix(fit$population))))
 })
 
 test_that("the sampler takes the fixed share of a term and the weights of the blocks", {

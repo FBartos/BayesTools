@@ -379,9 +379,9 @@ struct Directions {
 
   void prepare(const Radial& base, Workspace& w) {
     double ridge = 0., least = 0.;
-    if (!factorize(0., 1e-10, w)) {
-      double size = 0.;
-      for (std::size_t c = 0; c < q; ++c) size = std::max(size, w.Pt[c + q*c]);
+    double size = 0.;
+    for (std::size_t c = 0; c < q; ++c) size = std::max(size, w.Pt[c + q*c]);
+    if (!factorize(0., 1e-10*size, w)) {
       ridge = least = std::max(q/base.tail_at, 1e-10*size);
     }
     for (int step = 0; step < 4; ++step) {
@@ -420,7 +420,7 @@ struct Directions {
   }
 
   // The lower Cholesky factor of Pt + ridge I. False if a pivot is at most
-  // 'tolerance' times the diagonal entry.
+  // 'tolerance'.
   bool factorize(double ridge, double tolerance, Workspace& w) const {
     w.lower = w.Pt;
     for (std::size_t c = 0; c < q; ++c) {
@@ -429,7 +429,7 @@ struct Directions {
         double sum = w.lower[c + q*d];
         for (std::size_t k = 0; k < d; ++k) sum -= w.lower[c + q*k]*w.lower[d + q*k];
         if (c > d) w.lower[c + q*d] = sum/w.lower[d + q*d];
-        else if (sum > tolerance*w.Pt[c + q*c]) w.lower[c + q*c] = std::sqrt(sum);
+        else if (sum > tolerance) w.lower[c + q*c] = std::sqrt(sum);
         else return false;
       }
     }
@@ -508,11 +508,19 @@ void update_fixed(const Prior& prior, State& s, std::size_t j, double log_odds, 
   const Radial shut = prior.redistribute ? conditional(prior, s, j, true, false) : base;
   const auto along = [&](const std::vector<double>& u) {
     Radial r = base;
+    double size = 0.;
     for (std::size_t c = 0; c < q; ++c) {
       r.linear += u[c]*w.pull[c];
-      for (std::size_t d = 0; d < q; ++d) r.curvature += u[c]*w.Pt[c + q*d]*u[d];
+      for (std::size_t d = 0; d < q; ++d) {
+        const double part = u[c]*w.Pt[c + q*d]*u[d];
+        r.curvature += part;
+        size += std::abs(part);
+      }
     }
-    if (!(r.curvature > 0.)) throw std::domain_error("Unresolved precision of a budget term.");
+    // Next to a direction that the data leave open, the sum cancels to its
+    // rounding error. The likelihood is flat along an open direction itself.
+    r.curvature = std::max(r.curvature, 1e-15*size);
+    if (!(r.curvature > 0. || (r.curvature == 0. && r.linear == 0.))) throw std::domain_error("Unresolved precision of a budget term.");
     return r;
   };
   const auto usable = [](double y) {

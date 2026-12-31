@@ -675,7 +675,7 @@ bt_explained_variance <- function(design, coefficients, weights = NULL) {
   factors <- .r2_exchangeable(design, term)
   if (any(!is.finite(moment)) || !(if (length(factors)) any(varies) else all(varies))) {
     .r2_stop("The variance budget needs varying predictors for ", term, ".",
-             if (length(design$term_contrast[[term]])) " Drop the levels of its factors without rows, or use meandif or orthonormal contrasts.")
+             if (length(design$term_contrast[[term]])) " If a level or a combination of levels has no rows, use meandif or orthonormal contrasts.")
   }
   if (length(factors)) {
     moment[] <- .r2_balanced_moment(design, j, factors, weights)
@@ -872,8 +872,8 @@ bt_r2_sds <- function(program, budget, term, block, moments, owner = rep("sd", l
     .r2_stop("Supply the mean square and the SD of every column.")
   }
   if (any(rowsum(moments, owner) <= 0)) {
-    .r2_stop("An SD of ", term, " in ", block, " has only columns of zeros. Drop the levels of its factors without rows, or use meandif ",
-             "or orthonormal contrasts, which have one SD.")
+    .r2_stop("An SD of ", term, " in ", block, " has only columns of zeros. Remove a predictor that is zero in every row. If a level or a ",
+             "combination of levels has no rows, use meandif or orthonormal contrasts, which have one SD.")
   }
   owner <- match(owner, unique(owner))
   size <- max(owner)
