@@ -492,3 +492,17 @@ test_that("states stay apart in a model of many terms", {
   expect_equal(bt_total_budget_density(budget, draws, open), alone)
   expect_false(isTRUE(all.equal(alone[1], alone[2])))
 })
+
+test_that("bt_explained_variance() is the variance of the linear predictor over the rows", {
+  data <- data.frame(x = c(-1, 0, 1, 2, 4), f = factor(c("a", "b", "a", "c", "b")))
+  design <- bt_design(~ x + f, data)
+  draws <- matrix(c(3, .2, .4, -.3, 1, 0, .5, .1), 2, byrow = TRUE, dimnames = list(NULL, design$ids))
+  value <- draws %*% t(design$matrix)
+  result <- bt_explained_variance(design, draws)
+  expect_equal(result$total, rowMeans((value - rowMeans(value))^2))
+  w <- c(1, 0, 2, 1, 1) / 5
+  expect_equal(bt_explained_variance(design, draws, w)$total, drop((value - drop(value %*% w))^2 %*% w))
+  x <- draws[, 2] %*% t(design$matrix[, "x"])
+  expect_equal(result$terms[, "x"], rowMeans((x - rowMeans(x))^2))
+  expect_error(bt_explained_variance(design, draws[, -1]), class = "BayesTools_r2_error")
+})

@@ -35,6 +35,7 @@
 - Compile `prior_R2()` budgets of fixed effects, splines and random effects with `bt_program()` and `bt_r2_budget()`, and compute their prior laws with `bt_r2_law()`.
 - Compute the realized R-squared of posterior draws under a `prior_R2()` budget with `bt_r2_draws()`.
 - Divide the prior of a total SD between the terms of a regression and the residual SD with `bt_total_budget()`.
+- Compute the variance that the terms of a design explain with `bt_explained_variance()`.
 - Multiply the scale of a prior with `bt_rescale()`.
 - Declare spike-and-slab priors with `prior_spike_and_slab(prior_parameter, prior_inclusion)` and mixtures with `prior_mixture(prior_list)`.
 - Divide a `prior_R2()` budget with normal or Laplace coefficients among all coefficients and all SDs of random effects (R2D2M2).

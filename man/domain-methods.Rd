@@ -2,6 +2,7 @@
 \alias{interpret}
 \alias{marginal_means}
 \alias{summary_models}
+\alias{summary_R2}
 \alias{log_lik}
 \alias{dffits}
 \alias{covratio}
@@ -22,6 +23,7 @@ The individual model packages document target choices and return types.}
 interpret(object, ...)
 marginal_means(object, ...)
 summary_models(object, ...)
+summary_R2(object, ...)
 log_lik(object, ...)
 dffits(model, ...)
 covratio(model, ...)

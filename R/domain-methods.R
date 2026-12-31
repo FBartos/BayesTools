@@ -3,6 +3,7 @@
 interpret <- function(object, ...) UseMethod("interpret")
 marginal_means <- function(object, ...) UseMethod("marginal_means")
 summary_models <- function(object, ...) UseMethod("summary_models")
+summary_R2 <- function(object, ...) UseMethod("summary_R2")
 log_lik <- function(object, ...) UseMethod("log_lik")
 dffits <- function(model, ...) UseMethod("dffits")
 covratio <- function(model, ...) UseMethod("covratio")

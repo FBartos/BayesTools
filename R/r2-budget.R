@@ -265,12 +265,37 @@ bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list()
   as.numeric(weights)
 }
 
+# The variance matrix of columns over the rows of a design
+.r2_moment <- function(X, weights = NULL) {
+  w <- if (is.null(weights)) rep(1, nrow(X)) else weights
+  w <- w / sum(w)
+  crossprod(sweep(X, 2L, drop(crossprod(w, X)), "-") * sqrt(w))
+}
+
+# The variance that the terms of a design explain together over its rows, and
+# the variance that each term explains on its own, for draws of its coefficients
+bt_explained_variance <- function(design, coefficients, weights = NULL) {
+  .design_check(design)
+  if (!is.matrix(coefficients) || !is.numeric(coefficients) || !all(design$ids %in% colnames(coefficients))) {
+    .r2_stop("Supply draws of the coefficients with one named column for each column of the design.")
+  }
+  ids <- design$ids[design$terms != "intercept"]
+  terms <- design$terms[design$terms != "intercept"]
+  moment <- .r2_moment(design$matrix[, ids, drop = FALSE], .r2_weights(weights, nrow(design$matrix)))
+  variance <- function(j) {
+    x <- coefficients[, ids[j], drop = FALSE]
+    pmax(0, rowSums((x %*% moment[j, j, drop = FALSE]) * x))
+  }
+  own <- unique(terms)
+  each <- matrix(vapply(own, function(term) variance(which(terms == term)), numeric(nrow(coefficients))),
+                 nrow(coefficients), dimnames = list(NULL, own))
+  list(total = variance(seq_along(ids)), terms = each)
+}
+
 # The variance matrix of a term's columns, and for the exact kernel the map
 # of its standardized directions to the coefficients
 .r2_basis <- function(term, X, weights, kernel) {
-  w <- if (is.null(weights)) rep(1, nrow(X)) else weights
-  w <- w / sum(w)
-  moment <- crossprod(sweep(X, 2L, drop(crossprod(w, X)), "-") * sqrt(w))
+  moment <- .r2_moment(X, weights)
   if (any(!is.finite(moment)) || any(diag(moment) <= 0) || any(apply(X, 2L, function(x) all(x == x[1L])))) {
     .r2_stop("The variance budget needs varying predictors for ", term, ".")
   }
