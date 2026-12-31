@@ -1222,3 +1222,20 @@ test_that("a sample of the rows has its share of every stratum", {
   result <- bt_ordinate(rnorm(4000), 0, gaussian = cbind(rep(0, 4000), 1), stratum = group, chain = rep(1:2, each = 2000L), control = list(samples = 2000L))
   expect_equal(result$ess, 2000)
 })
+
+test_that("the proposal of IWMDE can have a coordinate of its own", {
+  # The density of a standard normal variable, integrated over its asinh
+  set.seed(1)
+  x <- rnorm(400)
+  n <- length(x)
+  plan <- function(...) bt_ordinate_plan(asinh(x / .1), function(i, u) ifelse(abs(u) > 20, -Inf, dnorm(.1 * sinh(u), log = TRUE) + log(.1 * cosh(u))), ...,
+                                         inverse = function(i, at) list(value = asinh(at / .1), log_jacobian = -.5 * log(at^2 + .01)))
+  own <- list(x = x, lower = rep(-Inf, n), upper = rep(Inf, n), log_slope = .5 * log(x^2 + .01))
+  weight <- dnorm(x, mean(x), sqrt(mean((x - mean(x))^2) * n / (n - 1)))
+  expect_equal(bt_ordinate(plan(proposal = own), 1, method = "IWMDE")$values, mean(weight / dnorm(x)) * dnorm(1), tolerance = 1e-6)
+
+  expect_error(plan(proposal = own["x"]), class = "bt_ordinate_error")
+  for (wrong in list(list(lower = -Inf), list(lower = x, upper = x), list(x = cbind(x)), list(log_slope = rep(NA_real_, n)), list(upper = x - 1))) {
+    expect_error(plan(proposal = utils::modifyList(own, wrong)), class = "bt_ordinate_error")
+  }
+})

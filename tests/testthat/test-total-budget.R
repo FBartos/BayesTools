@@ -329,16 +329,14 @@ test_that("the limits along a line are where the density ends", {
       expect_true(all(is.finite(density(line[, side] * (1 - 1e-6)))))
       expect_true(all(density(line[, side] * (1 + 1e-6)) == -Inf))
     }
-    # The scales are the steps that double the total and, where that is smaller, the explained variance
+    # The scale is the smaller of the steps that double the total and the explained variance
     steps <- vapply(c("total", "explained"), function(part) vapply(seq_len(n), function(i) {
       variance <- function(step) bt_total_budget_draws(budget, draws[i, , drop = FALSE] + step * direction[i, , drop = FALSE])[[part]]^2
       curve <- (variance(1) + variance(-1)) / 2 - variance(0)
       center <- (variance(-1) - variance(1)) / (4 * curve)
       if (curve > 1e-12 && variance(center) > 1e-12) sqrt(variance(center) / curve) else Inf
     }, 0), numeric(n))
-    scales <- ifelse(is.na(line[, c("scale", "near_scale")]), Inf, line[, c("scale", "near_scale")])
-    expect_equal(scales[, "scale"], steps[, "total"], tolerance = 1e-6)
-    expect_equal(scales[, "near_scale"], pmin(steps[, "total"], steps[, "explained"]), tolerance = 1e-6)
+    expect_equal(ifelse(is.na(line[, "scale"]), Inf, line[, "scale"]), pmin(steps[, "total"], steps[, "explained"]), tolerance = 1e-6)
     expect_true(any(steps[, "explained"] < steps[, "total"]))
   }
   still <- bt_total_budget_line(budget, draws, 0 * direction, open)
@@ -838,4 +836,17 @@ test_that("a part of the residual uses the same draws as its unit variance", {
   expect_equal(bt_cdf(wide, bt_quantile(wide, p)), p, tolerance = 1e-5)
   for (share in list(c(1, Inf), c(0, 1))) expect_error(bt_total_budget_fraction(budget$priors$tau, list(share)), class = "BayesTools_total_budget_error")
   for (result in list(1, list(draws = 1, log_factor = 0), list(draws = matrix(.5, 40000, 1, dimnames = list(NULL, "g")), log_factor = array(0, c(1, 1, 2))))) expect_error(bt_total_budget_part(model, function(draws) result, "g"), class = "BayesTools_total_budget_error")
+})
+
+test_that("the proposal of IWMDE compresses heavy tails", {
+  # Student t with two degrees of freedom, whose density is integrated without a proposal
+  set.seed(1)
+  x <- rt(4000, 2)
+  chart <- .tail_chart(x, rep(-Inf, 4000), rep(Inf, 4000), numeric(4000))
+  numeric_slope <- (.tail_chart(c(x, x[1] + 1e-5), -Inf, Inf, 0)$x[4001] - .tail_chart(c(x, x[1] - 1e-5), -Inf, Inf, 0)$x[4001]) / 2e-5
+  expect_equal(-chart$log_slope[1], -log(numeric_slope), tolerance = .001)
+  values <- function(...) bt_ordinate(bt_ordinate_plan(x, function(i, value) dt(value, 2, log = TRUE), ...), c(0, 3), method = "IWMDE", control = list(samples = Inf))
+  compressed <- values(proposal = chart)
+  expect_equal(compressed$values, dt(c(0, 3), 2), tolerance = .05)
+  expect_lt(compressed$relative_mcse[1], values()$relative_mcse[1] / 2)
 })

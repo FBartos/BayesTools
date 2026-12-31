@@ -80,7 +80,7 @@ because a proposal from so few values is not reliable.}
 \item{proposal}{Optional coordinate of the draws for the proposal of IWMDE, if it differs
 from that of the integration: a list of the draws \code{x}, their limits \code{lower}
 and \code{upper}, and \code{log_slope}, the logarithm of its derivative with respect to
-the coordinate of the plan at each draw.}
+the coordinate of the plan at each draw. Each element has one value per draw.}
 \item{inverse}{Optional function of row indices and evaluation values for
 a conditional, one-to-one transformation. Return a list of the corresponding
 original coordinates (\code{value}) and log absolute inverse derivative

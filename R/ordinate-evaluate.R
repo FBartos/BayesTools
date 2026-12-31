@@ -33,8 +33,9 @@ bt_ordinate_plan <- function(x, log_kernel = NULL, gaussian = NULL, nuisance = N
   }
   if (!is.null(proposal)) {
     if (!is.list(proposal) || !all(c("x", "lower", "upper", "log_slope") %in% names(proposal)) ||
-        !all(vapply(proposal, function(y) is.numeric(y) && length(y) == n && !anyNA(y), NA)) ||
-        any(!is.finite(proposal$x) | !is.finite(proposal$log_slope) | proposal$x < proposal$lower | proposal$x > proposal$upper)) {
+        !all(vapply(proposal, function(y) is.numeric(y) && is.null(dim(y)) && length(y) == n && !anyNA(y), NA)) ||
+        any(!is.finite(proposal$x) | !is.finite(proposal$log_slope) | proposal$lower >= proposal$upper |
+            proposal$x < proposal$lower | proposal$x > proposal$upper)) {
       .ordinate_error("Supply the draws, limits and log slopes of the coordinate of the proposal.")
     }
   }
