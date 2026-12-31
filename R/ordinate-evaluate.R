@@ -1,7 +1,7 @@
 bt_ordinate_plan <- function(x, log_kernel = NULL, gaussian = NULL, nuisance = NULL,
                              lower = -Inf, upper = Inf, inverse = NULL,
                              direct = FALSE, stratum = NULL,
-                             normalization_chart = "tangent") {
+                             normalization_chart = "tangent", proposal = NULL) {
   if (!is.character(normalization_chart) || length(normalization_chart) != 1L ||
       !normalization_chart %in% c("tangent", "logistic")) {
     .ordinate_error("Unknown normalization chart.")
@@ -30,6 +30,13 @@ bt_ordinate_plan <- function(x, log_kernel = NULL, gaussian = NULL, nuisance = N
   direct <- rep_len(direct, n)
   if (!is.null(stratum) && (!is.null(dim(stratum)) || length(stratum) != n || anyNA(stratum))) {
     .ordinate_error("Invalid stratum vector.")
+  }
+  if (!is.null(proposal)) {
+    if (!is.list(proposal) || !all(c("x", "lower", "upper", "log_slope") %in% names(proposal)) ||
+        !all(vapply(proposal, function(y) is.numeric(y) && length(y) == n && !anyNA(y), NA)) ||
+        any(!is.finite(proposal$x) | !is.finite(proposal$log_slope) | proposal$x < proposal$lower | proposal$x > proposal$upper)) {
+      .ordinate_error("Supply the draws, limits and log slopes of the coordinate of the proposal.")
+    }
   }
   if (any(direct) && !is.function(inverse)) {
     .ordinate_error("Direct ordinate rows require an inverse returning log_density.")
@@ -66,7 +73,8 @@ bt_ordinate_plan <- function(x, log_kernel = NULL, gaussian = NULL, nuisance = N
       inverse = inverse,
       direct = direct,
       stratum = stratum,
-      normalization_chart = normalization_chart
+      normalization_chart = normalization_chart,
+      proposal = proposal
     ),
     class = "bt_ordinate_plan"
   )
@@ -77,6 +85,7 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
                         ids = seq_along(x), method = "qCMDE", control = NULL,
                         population = NULL, inverse = NULL, normalization_chart = "tangent",
                         direct = FALSE, stratum = NULL) {
+  proposal <- NULL
   if (inherits(x, "bt_ordinate_plan")) {
     if (!missing(log_kernel) || !missing(gaussian) || !missing(nuisance) ||
         !missing(lower) || !missing(upper) || !missing(inverse) ||
@@ -94,12 +103,13 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
     direct <- plan$direct
     stratum <- plan$stratum
     normalization_chart <- plan$normalization_chart
+    proposal <- plan$proposal
   }
   control <- bt_density_control(method, control)
   plan <- bt_ordinate_plan(
     x = x, log_kernel = log_kernel, gaussian = gaussian, nuisance = nuisance,
     lower = lower, upper = upper, inverse = inverse, direct = direct,
-    stratum = stratum, normalization_chart = normalization_chart
+    stratum = stratum, normalization_chart = normalization_chart, proposal = proposal
   )
   x <- plan$x
   log_kernel <- plan$log_kernel
@@ -979,12 +989,13 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
     check <- max(error)
   } else {
     nd_all <- which(!direct_mask)
-    proposal <- .chen_weight(x[nd_all], nuisance[nd_all, , drop = FALSE],
-                             lower[nd_all], upper[nd_all],
-                             stratum = if (is.null(stratum)) NULL else stratum[nd_all])
-    fallback <- proposal$fallback
+    chart <- if (is.null(proposal)) list(x = x, lower = lower, upper = upper, log_slope = numeric(n)) else proposal
+    weight <- .chen_weight(chart$x[nd_all], nuisance[nd_all, , drop = FALSE],
+                           chart$lower[nd_all], chart$upper[nd_all],
+                           stratum = if (is.null(stratum)) NULL else stratum[nd_all])
+    fallback <- weight$fallback
     log_w_all <- rep(0, n)
-    log_w_all[nd_all] <- proposal$log_weight
+    log_w_all[nd_all] <- weight$log_weight + chart$log_slope[nd_all]
     adjustment <- numeric(size)
     nd_sel <- which(!dr_sel)
     baseline <- kernel(rows[nd_sel], x[rows[nd_sel]])

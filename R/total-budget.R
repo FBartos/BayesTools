@@ -763,11 +763,12 @@ bt_total_budget_density <- function(budget, draws, open = names(budget$terms)) {
 }
 
 # Where the coordinates 'draws' can move along 'direction'. The total variance
-# T^2 and its part explained by the terms are quadratic functions of the step.
-# 'center' is the minimum of the one that varies faster there, and 'scale' the step
-# that doubles this minimum. The density varies on this scale near the center and
-# on the scale of the prior far from it, so that it is smooth in
-# asinh((step - center) / scale). 'lower' and 'upper' are the nearest steps at
+# T^2 is a quadratic function of the step with its minimum at 'center', and
+# 'scale' is the step that doubles this minimum. The density varies on this scale
+# near the center and on the scale of the prior far from it, so that it is smooth
+# in asinh((step - center) / scale). 'near_center' and 'near_scale' are those of the
+# explained variance where its scale is smaller, because the density also varies
+# on that scale if all terms are small. 'lower' and 'upper' are the nearest steps at
 # which the residual SD, the total or the share leaves its range. Both the center
 # and the scale are missing without a minimum above zero.
 bt_total_budget_line <- function(budget, draws, direction, open = names(budget$terms)) {
@@ -822,10 +823,10 @@ bt_total_budget_line <- function(budget, draws, direction, open = names(budget$t
     cbind(center = ifelse(usable, center, NA_real_), scale = ifelse(usable, scale, NA_real_))
   }
   turn <- turning(total, TRUE)
-  effects <- turning(explained, FALSE)
-  faster <- which(effects[, "scale"] < turn[, "scale"])
-  turn[faster, ] <- effects[faster, ]
-  cbind(turn,
+  near <- turning(explained, FALSE)
+  slower <- !(near[, "scale"] < turn[, "scale"]) | is.na(near[, "scale"])
+  near[slower, ] <- turn[slower, ]
+  cbind(turn, near_center = near[, "center"], near_scale = near[, "scale"],
         lower = apply(sides[, 1L, , drop = FALSE], 1L, max), upper = apply(sides[, 2L, , drop = FALSE], 1L, min),
         speed = sqrt(total[, 3L]))
 }
@@ -851,18 +852,23 @@ bt_total_budget_plan <- function(budget, x, draws, direction, open, log_kernel, 
   # One density needs one scale, and a normal row law none.
   smooth <- !is.na(line[, "scale"])
   if (!is.null(gaussian)) smooth <- smooth & is.na(gaussian[, 1L])
-  center <- ifelse(smooth, x + line[, "center"], 0)
-  scale <- ifelse(smooth, line[, "scale"], 1)
+  center <- ifelse(smooth, x + line[, "near_center"], 0)
+  scale <- ifelse(smooth, line[, "near_scale"], 1)
   to <- function(i, value) {
     z <- (value - center[i]) / scale[i]
     ifelse(smooth[i], asinh(z), z)
   }
   log_slope <- function(i, u) ifelse(smooth[i], log(scale[i]) + abs(u) + log1p(exp(-2 * abs(u))) - log(2), 0)
+  # The draws vary less in the coordinate of the total, which is that of the
+  # proposal of IWMDE.
+  whole <- function(value) ifelse(smooth, asinh((value - x - line[, "center"]) / line[, "scale"]), value)
+  log_whole_slope <- ifelse(smooth, .5 * log(line[, "scale"]^2 + line[, "center"]^2), 0)
   # Values this far from the draw and the prior have no density. The search for
   # the tails would reach them on the stretched scale.
   far <- 1e5 * pmax(scale, abs(x), max(vapply(.mixture_laws(budget$total), bt_quantile, 0, .5)) / line[, "speed"])
   all <- seq_len(n)
   plan <- bt_ordinate_plan(
+    proposal = list(x = whole(x), lower = whole(lower), upper = whole(upper), log_slope = log_slope(all, to(all, x)) - log_whole_slope),
     x = to(all, x), gaussian = gaussian, nuisance = nuisance, lower = to(all, lower), upper = to(all, upper),
     # IWMDE needs a proposal of its own for each of the two coordinates.
     stratum = if (length(unique(smooth)) == 2L) as.integer(smooth),

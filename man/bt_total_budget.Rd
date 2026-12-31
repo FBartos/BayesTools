@@ -101,8 +101,8 @@ not compare models without the term.
 Along a line through a draw, the joint density has two scales if the other
 coordinates, or the other terms, are small. Apart from powers of single coefficients at zero, it is smooth in
 \code{asinh((step - center) / scale)} with the elements of
-\code{bt_total_budget_line()}. \code{bt_total_budget_plan()} uses them to integrate
-over the line.
+\code{bt_total_budget_line()}. \code{bt_total_budget_plan()} integrates over the line with
+\code{near_center} and \code{near_scale}, and fits the proposal of IWMDE with \code{center} and \code{scale}.
 }
 \value{
 \code{bt_total_budget()} returns a declaration. \code{bt_total_budget_draws()}
@@ -113,7 +113,8 @@ constant for effects below 1e-8 of the residual SD, because it can be zero or
 infinite at coefficients of zero.
 \code{bt_total_budget_line()} returns a matrix with the \code{center} and
 \code{scale} of the density along a line, missing if the total has no minimum
-above zero, the \code{lower} and \code{upper} limits of the step, between
+above zero, \code{near_center} and \code{near_scale}, which are those of the explained
+variance where its scale is smaller, the \code{lower} and \code{upper} limits of the step, between
 which the residual SD, the total and the share stay in their ranges, and the
 \code{speed}, the change of the total per step for long steps.
 \code{bt_total_budget_plan()} returns a \code{\link{bt_ordinate_plan}()} with the

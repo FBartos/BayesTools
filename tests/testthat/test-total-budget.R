@@ -329,14 +329,16 @@ test_that("the limits along a line are where the density ends", {
       expect_true(all(is.finite(density(line[, side] * (1 - 1e-6)))))
       expect_true(all(density(line[, side] * (1 + 1e-6)) == -Inf))
     }
-    # The scale is the smaller of the steps that double the total and the explained variance
+    # The scales are the steps that double the total and, where that is smaller, the explained variance
     steps <- vapply(c("total", "explained"), function(part) vapply(seq_len(n), function(i) {
       variance <- function(step) bt_total_budget_draws(budget, draws[i, , drop = FALSE] + step * direction[i, , drop = FALSE])[[part]]^2
       curve <- (variance(1) + variance(-1)) / 2 - variance(0)
       center <- (variance(-1) - variance(1)) / (4 * curve)
       if (curve > 1e-12 && variance(center) > 1e-12) sqrt(variance(center) / curve) else Inf
     }, 0), numeric(n))
-    expect_equal(ifelse(is.na(line[, "scale"]), Inf, line[, "scale"]), pmin(steps[, "total"], steps[, "explained"]), tolerance = 1e-6)
+    scales <- ifelse(is.na(line[, c("scale", "near_scale")]), Inf, line[, c("scale", "near_scale")])
+    expect_equal(scales[, "scale"], steps[, "total"], tolerance = 1e-6)
+    expect_equal(scales[, "near_scale"], pmin(steps[, "total"], steps[, "explained"]), tolerance = 1e-6)
     expect_true(any(steps[, "explained"] < steps[, "total"]))
   }
   still <- bt_total_budget_line(budget, draws, 0 * direction, open)

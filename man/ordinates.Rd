@@ -19,7 +19,7 @@ gate probabilities.
 \usage{
 bt_ordinate_plan(x, log_kernel = NULL, gaussian = NULL, nuisance = NULL,
   lower = -Inf, upper = Inf, inverse = NULL, direct = FALSE, stratum = NULL,
-  normalization_chart = "tangent")
+  normalization_chart = "tangent", proposal = NULL)
 
 bt_ordinate(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NULL,
   lower = -Inf, upper = Inf, chain = rep(1L, length(x)), ids = seq_along(x),
@@ -77,6 +77,10 @@ At least 50 rows of each stratum are used, or all of its rows, also if
 If the rows that are not \code{direct} have several strata, IWMDE uses the normalized conditional density, as in qCMDE,
 for the rows of a stratum and kind of support with fewer than 50 distinct values,
 because a proposal from so few values is not reliable.}
+\item{proposal}{Optional coordinate of the draws for the proposal of IWMDE, if it differs
+from that of the integration: a list of the draws \code{x}, their limits \code{lower}
+and \code{upper}, and \code{log_slope}, the logarithm of its derivative with respect to
+the coordinate of the plan at each draw.}
 \item{inverse}{Optional function of row indices and evaluation values for
 a conditional, one-to-one transformation. Return a list of the corresponding
 original coordinates (\code{value}) and log absolute inverse derivative
