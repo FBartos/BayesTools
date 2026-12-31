@@ -49,7 +49,7 @@ test_that("diluted configuration probabilities integrate one shared rate", {
 })
 
 test_that("exact coefficients give the assigned variance on expanded training rows", {
-  d <- bt_design(~ f + x, data.frame(f = factor(c("a", "b", "c", "a")), x = 1:4))
+  d <- bt_design(~ f + x, data.frame(f = factor(c("a", "b", "c", "a")), x = 1:4), contrast = "treatment")
   p <- bt_program()
   w <- c(1, 3, 2, 2)
   b <- bt_r2_budget(p, prior_R2(), d, c(f = 1, x = 1), weights = w)

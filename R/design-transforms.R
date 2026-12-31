@@ -302,9 +302,10 @@
   } else {
     if (!.design_categorical(value) || length(value) != n) .transform_stop(label, "It needs one value per row.")
     if (!unknown && anyNA(value)) {
-      given <- identical(transform$call[[1L]], quote(factor)) && length(transform$call) > 2L
+      given <- identical(transform$call[[1L]], quote(factor)) && "levels" %in% names(match.call(base::factor, transform$call))
       .design_stop(paste0("Missing or unknown factor level for ", label, if (given)
-        ". Write the levels in the call as text with the spelling of the values, such as \"100000\""), "BayesTools_design_level")
+        ". If the value is one of the stated levels, use its spelling in as.character(), by default \"100000\" for an integer and \"1e+05\" for another number"),
+        "BayesTools_design_level")
     }
   }
   value

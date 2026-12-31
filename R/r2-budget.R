@@ -13,7 +13,9 @@
 # One Dirichlet law allocates the budget to units. With the exact kernel, a
 # unit is a term with all its leaves, which divide its share. With the normal
 # and Laplace kernels every leaf is a unit, and the law has one cell for each
-# coefficient and for each SD of random effects (R2D2M2).
+# coefficient and for each SD of random effects (R2D2M2). A term with meandif or
+# orthonormal contrasts has one cell and the exact kernel in every budget, so
+# that all levels of its factor have the same prior.
 #
 # The coefficients of a term in 'smooths' are a normal sample with one SD, as
 # those of the penalized part of a spline. With every kernel, such a term has one
@@ -69,7 +71,9 @@
 #' 3. Normal and Laplace kernels give each ordinary fixed coefficient and
 #'    each distinct random SD its own concentration, following the
 #'    variance decomposition of Aguilar and Buerkner (2023, Eq. 11).
-#'    A smooth has one cell. Sum the concentrations of a leaf for `alpha`.
+#'    A smooth has one cell, and so has a term with meandif or orthonormal
+#'    contrasts, whose coefficients have the exact kernel (`kernels`). Sum the
+#'    concentrations of a leaf for `alpha`.
 #'    `fractions` retains fixed cells. Random SD cells are aggregated
 #'    and divided later by `bt_r2_sds()` using Dirichlet neutrality.
 #' 4. Under removal the stars do nothing. Under redistribution let \eqn{A_u}
@@ -88,10 +92,11 @@
 #' @section What must not change:
 #' Renormalize at each level separately. A surviving half inherits the
 #' whole unit under redistribution. Do not assign each spline half a
-#' separate term concentration under the exact law.
+#' separate term concentration under the exact law. A factor with exchangeable
+#' contrasts has one share for every kernel, never one for each contrast.
 #'
 #' @section Decisions:
-#' None recorded
+#' `2026-12-31-factor-share-of-r2-priors`
 #'
 #' @section Checks:
 #' * `tests/testthat/test-r2-budget.R`
@@ -137,7 +142,8 @@ NULL
 #' @param before the number of coefficients in the designs of the preceding
 #'   predictors. A budget with a `prefix` has to state it.
 #' @param smooths the terms whose coefficients are a normal sample with one SD, such as
-#'   `smooth(s(x))`. Their share is that of the SD, as for random effects.
+#'   `smooth(s(x))`. Their share is that of the SD, as for random effects, also in an
+#'   interaction with a factor.
 #' @param gates the gates of the formula of the budget, by default all gates of the model.
 #'   A `dilution` needs all of them in the budget.
 #' @param weight optional function of further log weights of the configurations, as in
@@ -192,12 +198,19 @@ NULL
 #' the normal and Laplace kernels, the Dirichlet law has one cell for each
 #' coefficient and for each SD of random effects, as in the R2D2M2 prior (Aguilar
 #' and \enc{Bürkner}{Buerkner}, 2023), and the concentrations of random effects are
-#' named by the labels of their leaves, for example `"sd(x | g)"`. With the exact
+#' named by the labels of their leaves, for example `"sd(x | g)"`. A term with
+#' meandif or orthonormal contrasts has one cell instead, and its coefficients explain exactly
+#' the share of the term, as with the exact kernel. With the exact
 #' kernel, a term and its random slopes have one concentration with the name of the term,
 #' and several SDs of one leaf divide its variance uniformly on the simplex.
 #' The random blocks of a term divide its random part according to a
 #' Dirichlet law with concentrations `r2$weights` (one per block by
 #' default). These concentrations apply only to blocks containing the term.
+#'
+#' The variance of a term with meandif or orthonormal contrasts counts every level of
+#' the factor equally, as in a balanced design. The prior of the levels therefore depends on their
+#' number, but not on the number of rows of each level. All other predictors have
+#' their variance in the data. The same holds for the cells of interactions.
 #'
 #' The two parts of a spline `s(x)`, `linear(s(x))` and `smooth(s(x))`, count as
 #' one term `s(x)` of the Dirichlet law with the exact kernel. They divide its share uniformly and
@@ -205,7 +218,9 @@ NULL
 #'
 #' The coefficients of a term in `smooths` are normal with one SD under every kernel. The
 #' share of the term is the expected variance of its contribution given this SD: the squared SD
-#' times the sum of the variances of its columns, which is `budget$basis[[term]]$size`.
+#' times the sum of the variances of its columns, which is `budget$basis[[term]]$size`. In an
+#' interaction of a smooth with a factor that has meandif or orthonormal contrasts, all levels have
+#' the same prior, and the share is this expected variance with every level counted equally.
 #'
 #' A `share` fixed at zero or one leaves one part of a term without variance.
 #' This part is excluded from the model.
@@ -373,6 +388,10 @@ bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list()
   redistribute <- identical(r2$gate_action, "redistribute") && any(leaves$probability < 1)
   columns <- lapply(stats::setNames(nm = names(terms)), function(unit) which(design$terms == unit))
   coordinates <- lapply(columns, function(j) if (length(j)) paste0("coefficient", before + j))
+  # A factor whose levels are exchangeable has one share, which its coefficients explain exactly.
+  kernels <- vapply(stats::setNames(nm = names(terms)), function(term) {
+    if (term %in% smooths) "smooth" else if (length(.r2_exchangeable(design, term))) "exact" else r2$kernel
+  }, "")
 
   # The sum over the cells of a unit has the concentration of all of them.
   # Those of several SDs of one leaf join here, and the caller divides them.
@@ -380,7 +399,7 @@ bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list()
   cells <- stats::setNames(rep(1L, length(units)), units)
   alpha <- by_term
   if (!exact) {
-    cells[names(terms)] <- ifelse(names(terms) %in% smooths, 1L, lengths(columns))
+    cells[names(terms)] <- ifelse(names(terms) %in% smooths | kernels == "exact", 1L, lengths(columns))
     alpha <- alpha * cells
     random <- !is.na(leaves$block)
     alpha[leaves$unit[random]] <- alpha[leaves$unit[random]] * leaves$sds[random]
@@ -466,12 +485,12 @@ bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list()
     }
   }
   basis <- lapply(stats::setNames(nm = names(terms)[terms > 0]), function(term) {
-    .r2_basis(term, design$matrix[, columns[[term]], drop = FALSE], weights, if (term %in% smooths) "smooth" else r2$kernel)
+    .r2_basis(design, term, weights, kernels[[term]])
   })
   structure(list(declaration = r2, total = total, units = units, by_term = by_term, alpha = stats::setNames(alpha, units),
                  leaves = leaves, shares = shares, splits = splits, laws = laws, amounts = if (amounts) named_by(paste0("amount", seq_along(owner))), owner = owner,
                  parts = if (length(owner) > 1L) named_by(paste0("amount", seq_len(length(owner) - !amounts))) else character(),
-                 variance = variance, fractions = fractions, weights = block_weights, redistribute = redistribute, kernel = r2$kernel, columns = columns,
+                 variance = variance, fractions = fractions, weights = block_weights, redistribute = redistribute, kernel = r2$kernel, kernels = kernels, columns = columns,
                  coordinates = coordinates, ids = design$ids, basis = basis, smooths = smooths, absent = absent, prefix = prefix),
             class = "bt_r2_budget")
 }
@@ -547,9 +566,10 @@ bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list()
 #' weights, equal without them. For a draw of the coefficients return
 #' \deqn{\mathrm{Var}_\pi(x_i^\top\beta)=\beta^\top M\beta,\qquad \mathrm{Var}_\pi(x_{ij}^\top\beta_j)=\beta_j^\top M_{jj}\beta_j}
 #' for all terms together (`total`) and for each term \eqn{j} on its own (`terms`).
+#' These are variances in the rows of the data, also for factors.
 #'
 #' @section Derivation:
-#' `.r2_moment()` is the variance matrix \eqn{M} of the columns, see `.r2_basis()`.
+#' `.r2_moment()` is the variance matrix \eqn{M} of the columns.
 #' \eqn{M_{jj}} is its block of term \eqn{j}. An intercept has no variance.
 #'
 #' @section What must not change:
@@ -585,47 +605,84 @@ bt_explained_variance <- function(design, coefficients, weights = NULL) {
   list(total = variance(seq_along(ids)), terms = each)
 }
 
+# The factors of a term whose levels have exchangeable effects
+.r2_exchangeable <- function(design, term) {
+  rule <- design$term_contrast[[term]]
+  names(rule)[rule %in% c("meandif", "orthonormal")]
+}
+
 # The variance matrix of a term's columns, and for the exact kernel the map
 # of its standardized directions to the coefficients
 # MODEL AND ESTIMAND: ask the maintainer before changing them.
 # Record the decision in BayesToolsVerse (.agents/decisions/).
-#' Empirical metric of a fixed term
+#' Metric of a fixed term
 #'
-#' Supplies the scale and direction map for `bt_r2_coefficients()`.
+#' Supplies the scale and direction map for `bt_r2_coefficients()` and `bt_total_budget()`.
 #'
-#' @section Model and estimand of the variance of a term on the training rows:
+#' @section Model and estimand of the variance of a term:
 #' Sample one training row with probabilities \eqn{\pi_i=w_i/\sum_j w_j},
 #' uniform if unweighted. For its predictor \eqn{x_i^\top\beta} the target
-#' is \eqn{\mathrm{Var}_\pi(x_i^\top\beta)=\beta^\top M\beta}.
+#' is \eqn{\mathrm{Var}(x_i^\top\beta)=\beta^\top M\beta}. If the term has factors
+#' with meandif or orthonormal contrasts, replace their levels by independent
+#' uniform draws from all declared levels, as in a balanced design. All other predictors
+#' keep the values of the sampled row.
 #'
 #' @section Derivation:
-#' 1. Subtract \eqn{\bar x=\sum_i\pi_i x_i}. The cross-product of rows
-#'    \eqn{\sqrt{\pi_i}(x_i-\bar x)^\top} is `moment`
+#' 1. Without such a factor subtract \eqn{\bar x=\sum_i\pi_i x_i}. The
+#'    cross-product of rows \eqn{\sqrt{\pi_i}(x_i-\bar x)^\top} is `moment`
 #'    \eqn{M=\sum_i\pi_i(x_i-\bar x)(x_i-\bar x)^\top}.
-#' 2. With \eqn{M=R^\top R} and upper triangular \eqn{R}, `map` \eqn{=R^{-1}}
-#'    sends a unit vector to a coefficient of unit fitted variance.
+#' 2. With them a column is \eqn{x_{i,ac}=r_{ia}C_{\ell_ic}}, where \eqn{C} has
+#'    one row for each cell \eqn{\ell} of the levels of these factors and \eqn{r_{ia}}
+#'    is the product of all other predictors. Both contrasts satisfy, for \eqn{k} levels,
+#'    \deqn{\sum_\ell C_{\ell c}=0,\qquad C^\top C=\kappa I_{k-1},\qquad \sum_cC_{\ell c}^2=\kappa\frac{k-1}{k},}
+#'    with \eqn{\kappa=1} for orthonormal and \eqn{\kappa=k/(k-1)} for meandif contrasts, and
+#'    products over several factors keep the three properties: with \eqn{m} cells and
+#'    \eqn{d} columns, \eqn{C^\top C=\kappa I_d} and \eqn{\sum_cC_{\ell c}^2=\kappa d/m}. For
+#'    uniform \eqn{\ell} the mean is zero and
+#'    \deqn{M_{(a,c),(b,c')}=\mathrm E_\pi[r_ar_b]\,\frac{\kappa}{m}I_{cc'}=I_{cc'}\frac1d\sum_{c''}\mathrm E_\pi[x_{ac''}x_{bc''}].}
+#'    The last form needs only the columns of the data. It does not depend on
+#'    the number of rows of each level, because \eqn{\sum_cC_{\ell c}^2} is the same for all levels.
+#'    Add the saved column `shift` first, because the products define these moments.
+#' 3. With \eqn{M=R^\top R} and upper triangular \eqn{R}, `map` \eqn{=R^{-1}}
+#'    sends a unit vector to a coefficient of unit variance.
 #'    For independent centered coefficients with common variance \eqn{s^2},
 #'    the expected quadratic form is \eqn{s^2\mathrm{tr}(M)}, hence `size`.
+#' 4. For one such factor \eqn{M=\kappa I/k}. The effects \eqn{C\beta} of the levels then have
+#'    a uniform direction among all vectors with sum zero and the mean square of the
+#'    share, so that the levels are exchangeable.
 #'
 #' @section What must not change:
-#' Use the empirical probability denominator. The exact map requires
-#' full rank after centering. Preserve off-diagonal entries.
+#' Use the empirical probability denominator. Every column needs a positive
+#' variance in this metric, and the exact map requires full rank. Preserve off-diagonal entries. The prior of the levels of a factor with these
+#' contrasts depends on their number and never on the number of rows of each level.
 #'
 #' @section Decisions:
-#' None recorded
+#' `2026-12-31-factor-share-of-r2-priors`
 #'
 #' @section Checks:
 #' * `tests/testthat/test-r2-budget.R`
 #' * `tests/testthat/test-maths-allocation.R`
 #'
-#' @param term,X Term label and training columns.
+#' @param design,term Design and label of the term.
 #' @param weights,kernel Observation weights and coefficient construction.
 #' @return The moment matrix with an inverse triangular map or smooth size where needed.
 #' @noRd
-.r2_basis <- function(term, X, weights, kernel) {
+.r2_basis <- function(design, term, weights, kernel) {
+  j <- which(design$terms == term)
+  X <- design$matrix[, j, drop = FALSE]
   moment <- .r2_moment(X, weights)
-  if (any(!is.finite(moment)) || any(diag(moment) <= 0) || any(apply(X, 2L, function(x) all(x == x[1L])))) {
-    .r2_stop("The variance budget needs varying predictors for ", term, ".")
+  varies <- diag(moment) > 0 & !apply(X, 2L, function(x) all(x == x[1L]))
+  factors <- .r2_exchangeable(design, term)
+  if (any(!is.finite(moment)) || !(if (length(factors)) any(varies) else all(varies))) {
+    .r2_stop("The variance budget needs varying predictors for ", term, ".",
+             if (length(design$term_contrast[[term]])) " If a level or a combination of levels has no rows, use meandif or orthonormal contrasts.")
+  }
+  if (length(factors)) {
+    moment[] <- .r2_balanced_moment(design, j, factors, weights)
+    # A level of another factor without rows, or a predictor without values other than zero in it
+    if (!all(diag(moment) > 0)) {
+      .r2_stop("The variance budget needs varying predictors for ", term, " at every level of its other factors. Drop the levels without such rows.")
+    }
   }
   # The expected variance of a normal sample of coefficients is the squared SD
   # times this 'size'.
@@ -636,6 +693,27 @@ bt_explained_variance <- function(design, coefficients, weights = NULL) {
     .r2_stop("The columns of ", term, " and the intercept are linearly dependent, so that they have no variance of their own.")
   }
   list(moment = moment, map = solve(chol(moment)))
+}
+
+# The variance matrix of the columns 'j' with equal weights of all levels of 'factors'
+# See .r2_basis() for the model and derivation.
+.r2_balanced_moment <- function(design, j, factors, weights) {
+  X <- design$matrix[, j, drop = FALSE]
+  if (!is.null(design$shift)) X <- sweep(X, 2L, design$shift[j], "+")
+  w <- if (is.null(weights)) rep(1, nrow(X)) else weights
+  raw <- crossprod(X * sqrt(w / sum(w)))
+  key <- function(axes) {
+    at <- apply(design$columns[j, axes, drop = FALSE], 1L, paste, collapse = ":")
+    match(at, unique(at))
+  }
+  contrast <- key(factors)
+  other <- key(setdiff(colnames(design$columns), factors))
+  # One row for each contrast and one column for each product of the other predictors
+  at <- matrix(order(other, contrast), max(contrast))
+  mean <- Reduce(`+`, lapply(seq_len(nrow(at)), function(i) raw[at[i, ], at[i, ], drop = FALSE])) / nrow(at)
+  out <- 0 * raw
+  for (i in seq_len(nrow(at))) out[at[i, ], at[i, ]] <- mean
+  out
 }
 
 # Whether all coordinates of a term are zero, as an expression. JAGS compares
@@ -667,13 +745,17 @@ bt_explained_variance <- function(design, coefficients, weights = NULL) {
 #'    Substitution cancels both triangular factors. `norm` adds one
 #'    inside the root for the zero vector via `.r2_zero()`, leaving
 #'    the zero numerator and avoiding division by zero.
+#'    A term with meandif or orthonormal contrasts has this law for every kernel,
+#'    unless it is a smooth.
 #' 2. For ordinary kernel cells set \eqn{v_j} to the adjusted budget variance
 #'    times cell `fractions`. Use \eqn{\beta_j=\sigma z_j\sqrt{v_j/M_{jj}}},
 #'    with independent standard normals or unit-variance Laplace draws
 #'    of density \eqn{e^{-\sqrt{2}|z|}/\sqrt{2}}. Cross terms average to zero
 #'    and \eqn{\sum v_j=v}.
 #' 3. A smooth uses independent normals times
-#'    \eqn{\sigma\sqrt{v/\mathrm{tr}(M)}}. `bt_r2_sampler()` records the
+#'    \eqn{\sigma\sqrt{v/\mathrm{tr}(M)}}, also in an interaction with a factor. With
+#'    exchangeable contrasts the curves of all levels then have the same law, because
+#'    \eqn{CC^\top} has equal diagonal and equal off-diagonal entries. `bt_r2_sampler()` records the
 #'    corresponding coefficient maps, gates, active halves and random
 #'    loading rows per partition cell for joint updates. It returns
 #'    `NULL` unless the total and each explicit split are ungated,
@@ -681,11 +763,12 @@ bt_explained_variance <- function(design, coefficients, weights = NULL) {
 #'    Nonempty random leaves sharing a block require explicit rows.
 #'
 #' @section What must not change:
-#' Normalize the direction only for ordinary exact terms. A Gaussian
+#' Normalize the direction only for ordinary exact terms and for factors with
+#' exchangeable contrasts. A Gaussian
 #' smooth shares one scale. The priors are on the input coordinates.
 #'
 #' @section Decisions:
-#' None recorded
+#' `2026-12-31-factor-share-of-r2-priors`
 #'
 #' @section Checks:
 #' * `tests/testthat/test-r2-budget.R`
@@ -706,8 +789,8 @@ bt_r2_coefficients <- function(program, budget, term, scale = 1) {
   leaf <- which(budget$leaves$term == term & is.na(budget$leaves$block))
   if (!length(leaf)) .r2_stop("The budget has no fixed part of ", term, ".")
   probability <- budget$leaves$probability[leaf]
-  smooth <- term %in% budget$smooths
-  program$primitive(budget$leaves$id[leaf], if (budget$kernel == "laplace" && !smooth) prior("laplace", list(0, 1 / sqrt(2))) else prior("normal", list(0, 1)),
+  kernel <- budget$kernels[[term]]
+  program$primitive(budget$leaves$id[leaf], if (kernel == "laplace") prior("laplace", list(0, 1 / sqrt(2))) else prior("normal", list(0, 1)),
                     probability)
   amount <- budget$leaves$amount[leaf]
   # The joint sampler of a budget needs an effect of each of its coordinates
@@ -716,11 +799,11 @@ bt_r2_coefficients <- function(program, budget, term, scale = 1) {
   z <- budget$coordinates[[term]]
   scale <- .program_scalar(scale)
   basis <- budget$basis[[term]]
-  if (smooth) {
+  if (kernel == "smooth") {
     sd <- program$define(sprintf("%s * sqrt(%s / %.17g)", scale, amount, basis$size))
     return(vapply(z, function(at) program$define(paste(sd, "*", at)), "", USE.NAMES = FALSE))
   }
-  if (budget$kernel == "exact") {
+  if (kernel == "exact") {
     # A closed term has a zero vector. Define its contribution as zero,
     # without dividing by zero or changing any nonzero direction.
     square <- program$define(paste0(z, "^2", collapse = "+"))
@@ -761,7 +844,8 @@ bt_r2_coefficients <- function(program, budget, term, scale = 1) {
 #'
 #' @section What must not change:
 #' Random columns use mean squares, including any intercept. Columns with
-#' a common SD also share one draw of its allocation.
+#' a common SD also share one draw of its allocation. Only their sum has to be positive:
+#' a contrast of a level without rows can be zero in the data.
 #'
 #' @section Decisions:
 #' None recorded
@@ -784,8 +868,12 @@ NULL
 bt_r2_sds <- function(program, budget, term, block, moments, owner = rep("sd", length(moments)), scale = 1, stem = NULL) {
   leaf <- which(budget$leaves$term == term & budget$leaves$block %in% block)
   if (length(leaf) != 1L) .r2_stop("The budget has no random effects of ", term, " in ", block, ".")
-  if (!is.numeric(moments) || !length(moments) || !all(is.finite(moments) & moments > 0) || length(owner) != length(moments) || anyNA(owner)) {
-    .r2_stop("Supply the positive mean square and the SD of every column.")
+  if (!is.numeric(moments) || !length(moments) || !all(is.finite(moments) & moments >= 0) || length(owner) != length(moments) || anyNA(owner)) {
+    .r2_stop("Supply the mean square and the SD of every column.")
+  }
+  if (any(rowsum(moments, owner) <= 0)) {
+    .r2_stop("An SD of ", term, " in ", block, " has only columns of zeros. Remove a predictor that is zero in every row. If a level or a ",
+             "combination of levels has no rows, use meandif or orthonormal contrasts, which have one SD.")
   }
   owner <- match(owner, unique(owner))
   size <- max(owner)
@@ -952,15 +1040,16 @@ bt_r2_sampler <- function(model, budget, rows = NULL, scale = 1) {
       term <- leaves$term[leaf]
       out$columns <- budget$columns[[term]]
       out$map <- scale * budget$basis[[term]]$map
-      if (term %in% budget$smooths) {
+      kernel <- budget$kernels[[term]]
+      if (kernel == "smooth") {
         out$map <- diag(scale / sqrt(budget$basis[[term]]$size), length(out$columns))
-      } else if (budget$kernel != "exact") {
+      } else if (kernel != "exact") {
         # Every coefficient has a part of its own.
         i <- part - match(unit, budget$owner) + 1L
         out$columns <- out$columns[i]
         out$map <- matrix(scale / sqrt(budget$basis[[term]]$moment[i, i]))
       }
-      if (term %in% budget$smooths || budget$kernel != "exact") out$kernel <- TRUE
+      if (kernel != "exact") out$kernel <- TRUE
       out$coefficients <- budget$ids[out$columns]
       if (leaves$probability[leaf] < 1) out$gate <- leaves$id[leaf]
       out
@@ -1340,12 +1429,13 @@ bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quan
   w <- numeric(ncol(moment))
   w[match(at, budget$columns[[term]])] <- weights
   k <- length(w)
-  if (term %in% budget$smooths) return(list(leaf = leaf, scale = sqrt(sum(w^2) / budget$basis[[term]]$size), shares = list(), dimension = 1L, kernel = "normal"))
-  if (budget$kernel == "exact") return(list(leaf = leaf, scale = sqrt(drop(w %*% solve(moment, w))), shares = list(), dimension = k, kernel = "exact"))
+  kernel <- budget$kernels[[term]]
+  if (kernel == "smooth") return(list(leaf = leaf, scale = sqrt(sum(w^2) / budget$basis[[term]]$size), shares = list(), dimension = 1L, kernel = "normal"))
+  if (kernel == "exact") return(list(leaf = leaf, scale = sqrt(drop(w %*% solve(moment, w))), shares = list(), dimension = k, kernel = "exact"))
   j <- which(w != 0)
   if (length(j) != 1L) .r2_unavailable("A contrast of several coefficients needs the exact term kernel.")
   shape <- budget$by_term[[budget$leaves$unit[leaf]]]
-  list(leaf = leaf, scale = abs(w[j]) / sqrt(moment[j, j]), shares = .share_law(shape, shape * (k - 1)), dimension = k, kernel = budget$kernel)
+  list(leaf = leaf, scale = abs(w[j]) / sqrt(moment[j, j]), shares = .share_law(shape, shape * (k - 1)), dimension = k, kernel = kernel)
 }
 
 # The prior of the summed concentration of the included units. With 'selected'
@@ -1471,7 +1561,7 @@ bt_r2_atoms <- function(model, budget, events, leaves = seq_len(nrow(budget$leav
       return(Reduce(`&`, parts))
     }
     leaves <- which(budget$leaves$term == terms & is.na(budget$leaves$block))
-    exact <- budget$kernel == "exact" && length(budget$columns[[terms]]) == 1L && !terms %in% budget$smooths
+    exact <- budget$kernels[[terms]] == "exact" && length(budget$columns[[terms]]) == 1L
   }
   states <- bt_r2_states(budget, events)
   closed <- rowSums(states[, leaves, drop = FALSE]) == 0

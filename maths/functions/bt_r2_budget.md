@@ -46,7 +46,9 @@ cell uniformly between linear and smooth leaves.
 **Step 3.** Normal and Laplace kernels give each ordinary fixed coefficient and
 each distinct random SD its own concentration, following the
 variance decomposition of Aguilar and Buerkner (2023, Eq. 11).
-A smooth has one cell. Sum the concentrations of a leaf for `alpha`.
+A smooth has one cell, and so has a term with meandif or orthonormal
+contrasts, whose coefficients have the exact kernel (`kernels`). Sum the
+concentrations of a leaf for `alpha`.
 `fractions` retains fixed cells. Random SD cells are aggregated
 and divided later by [`bt_r2_sds()`](bt_r2_sds.md) using Dirichlet neutrality.
 
@@ -72,11 +74,12 @@ applies all gates to the amounts to obtain $`v_\ell`$.
 
 Renormalize at each level separately. A surviving half inherits the
 whole unit under redistribution. Do not assign each spline half a
-separate term concentration under the exact law.
+separate term concentration under the exact law. A factor with exchangeable
+contrasts has one share for every kernel, never one for each contrast.
 
 ## Decisions
 
-None recorded
+`2026-12-31-factor-share-of-r2-priors`
 
 ## Checks
 

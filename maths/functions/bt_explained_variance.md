@@ -4,8 +4,8 @@
 | | |
 | --- | --- |
 | Function | `bt_explained_variance()` in [R/r2-budget.R](../../R/r2-budget.R) |
-| Refers to | [`.r2_basis()`](dot-r2_basis.md), [`bt_design()`](bt_design.md) |
-| Referred to by | [`bt_total_budget_draws()`](bt_total_budget_draws.md) |
+| Refers to | [`bt_design()`](bt_design.md) |
+| Referred to by | [`bt_total_budget()`](bt_total_budget.md), [`bt_total_budget_draws()`](bt_total_budget_draws.md) |
 | Name also occurs in | none |
 
 ## Model and estimand of the explained variance
@@ -18,10 +18,11 @@ weights, equal without them. For a draw of the coefficients return
 ```
 
 for all terms together (`total`) and for each term $`j`$ on its own (`terms`).
+These are variances in the rows of the data, also for factors.
 
 ## Derivation
 
-`.r2_moment()` is the variance matrix $`M`$ of the columns, see [`.r2_basis()`](dot-r2_basis.md).
+`.r2_moment()` is the variance matrix $`M`$ of the columns.
 $`M_{jj}`$ is its block of term $`j`$. An intercept has no variance.
 
 ## What must not change

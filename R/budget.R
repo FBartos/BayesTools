@@ -291,7 +291,8 @@ NULL
 #' @param concentration A positive scalar or positive vector named by variance unit.
 #'   With the exact kernel give one concentration per term, counting both
 #'   parts of a spline as `s(x)`. With the other kernels the concentration
-#'   applies to each coefficient or random-effect SD. Name random parts
+#'   applies to each coefficient or random-effect SD, and once to a term with meandif or
+#'   orthonormal contrasts. Name random parts
 #'   separately, for example `"sd(x | g)"`. With the exact kernel a named
 #'   concentration can reserve variance for a term absent from the
 #'   formula. Its share follows `gate_action`. The other kernels need
@@ -320,7 +321,8 @@ NULL
 #'   `"normal"` and `"laplace"`. The coefficients of a term explain exactly
 #'   its part of the variance, or each coefficient has a normal or Laplace prior with
 #'   a variance set by its part and its predictor variance (R2D2).
-#'   Smooth terms have a common SD under all three kernels.
+#'   Terms with meandif or orthonormal contrasts have the exact kernel in every
+#'   budget, and smooth terms a common SD, also in interactions.
 #' @param dilution Nonnegative exponent for determinant dilution of the
 #'   model prior. The default of zero leaves inclusion probabilities unmodified. The
 #'   weight of a model penalizes the overlap between its predictors. The terms of one
@@ -356,7 +358,9 @@ NULL
 #' For an ordinary fixed term the exact kernel allocates variance to its
 #' whole contribution on the training rows. The metric centers its design
 #' columns and divides the weighted cross-product by the sum of observation
-#' weights (by the row count with equal weights). Factor levels therefore
+#' weights (by the row count with equal weights). The levels of factors with
+#' meandif or orthonormal contrasts count equally instead, as in a balanced design, so
+#' that all levels have the same prior for any number of rows per level. The levels of other factors
 #' count according to their observed frequencies. The direction is uniform
 #' on the unit sphere in the standardized coordinates. With the normal and
 #' Laplace kernels a column with empirical variance `v` and allocated share
@@ -364,10 +368,11 @@ NULL
 #' scale is the square root of half that variance.
 #'
 #' The budget adds the variances assigned to its parts. Cross-products
-#' between different terms do not enter this sum. With mutually orthogonal
-#' ordinary fixed terms and the exact kernel, the variance of their sum
-#' matches the allocation in every draw. Correlated terms can give a
-#' different variance. Random effects and smooths contribute through their
+#' between different terms do not enter this sum. With the exact kernel, the variance of
+#' ordinary fixed terms in the data matches the allocation in every draw if the terms are uncorrelated
+#' and the data of factors with meandif or orthonormal contrasts are balanced: their levels are
+#' equally frequent and independent of the other predictors of an interaction. Otherwise it can
+#' differ. Random effects and smooths contribute through their
 #' assigned SDs. The block `weights` here are distinct from the observation
 #' weights passed to [bt_r2_budget()].
 #'

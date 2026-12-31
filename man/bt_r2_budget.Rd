@@ -103,7 +103,8 @@ belongs to, for all predictors of \code{\link[=bt_rows]{bt_rows()}} but the firs
 predictors. A budget with a \code{prefix} has to state it.}
 
 \item{smooths}{the terms whose coefficients are a normal sample with one SD, such as
-\code{smooth(s(x))}. Their share is that of the SD, as for random effects.}
+\code{smooth(s(x))}. Their share is that of the SD, as for random effects, also in an
+interaction with a factor.}
 
 \item{budget}{the result of \code{bt_r2_budget()}.}
 
@@ -221,12 +222,19 @@ With the exact kernel, a Dirichlet law divides the budget among the terms, and
 the normal and Laplace kernels, the Dirichlet law has one cell for each
 coefficient and for each SD of random effects, as in the R2D2M2 prior (Aguilar
 and \enc{Bürkner}{Buerkner}, 2023), and the concentrations of random effects are
-named by the labels of their leaves, for example \code{"sd(x | g)"}. With the exact
+named by the labels of their leaves, for example \code{"sd(x | g)"}. A term with
+meandif or orthonormal contrasts has one cell instead, and its coefficients explain exactly
+the share of the term, as with the exact kernel. With the exact
 kernel, a term and its random slopes have one concentration with the name of the term,
 and several SDs of one leaf divide its variance uniformly on the simplex.
 The random blocks of a term divide its random part according to a
 Dirichlet law with concentrations \code{r2$weights} (one per block by
 default). These concentrations apply only to blocks containing the term.
+
+The variance of a term with meandif or orthonormal contrasts counts every level of
+the factor equally, as in a balanced design. The prior of the levels therefore depends on their
+number, but not on the number of rows of each level. All other predictors have
+their variance in the data. The same holds for the cells of interactions.
 
 The two parts of a spline \code{s(x)}, \code{linear(s(x))} and \code{smooth(s(x))}, count as
 one term \code{s(x)} of the Dirichlet law with the exact kernel. They divide its share uniformly and
@@ -234,7 +242,9 @@ keep their own gates. Its concentration is named \code{"s(x)"}.
 
 The coefficients of a term in \code{smooths} are normal with one SD under every kernel. The
 share of the term is the expected variance of its contribution given this SD: the squared SD
-times the sum of the variances of its columns, which is \code{budget$basis[[term]]$size}.
+times the sum of the variances of its columns, which is \code{budget$basis[[term]]$size}. In an
+interaction of a smooth with a factor that has meandif or orthonormal contrasts, all levels have
+the same prior, and the share is this expected variance with every level counted equally.
 
 A \code{share} fixed at zero or one leaves one part of a term without variance.
 This part is excluded from the model.

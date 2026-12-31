@@ -54,6 +54,43 @@ test_that("the compiled budget joins the sampler", {
   }
 })
 
+test_that("the sampler moves effects that the data leave open", {
+  skip_if_not_installed("rjags")
+  sampled <- function(design, y, inclusion = .5) {
+    p <- bt_program(list(sigma = prior("lognormal", list(0, 1))))
+    terms <- setdiff(design$terms, "intercept")
+    budget <- bt_r2_budget(p, prior_R2(), design, stats::setNames(rep(inclusion, length(terms)), terms))
+    p$primitive("intercept", prior("normal", list(0, 2)))
+    beta <- c(p$define("coefficient1"), unlist(lapply(terms, function(term) bt_r2_coefficients(p, budget, term, "sigma"))))
+    bind <- function(joint = NULL) bt_regression(design, bt_program_code(p), list(), p$priors, p$nulls, gate_prior = joint,
+                                                 gaussian = list(coefficients = beta, sd = "sigma", likelihood = bt_gaussian(design, y)))
+    model <- bind(bt_r2_gate_prior(bind(), budget))
+    expect_same_posterior(model, bt_gaussian_sampler(model, budget = bt_r2_sampler(model, budget), sd = "sigma",
+                                                     coefficients = stats::setNames(list(1), design$ids[1])))
+    list(model = model, budget = budget)
+  }
+  set.seed(3)
+  # Without four of the cells, the columns of the interaction are linearly dependent.
+  d <- expand.grid(f = factor(c("a", "b", "c")), h = factor(c("u", "v", "w")), rep = 1:6)
+  d <- d[!(d$f != "c" & d$h != "w"), ]
+  design <- bt_design(~ f * h, d)
+  X <- design$matrix[, design$terms == "f:h"]
+  expect_lt(qr(X)$rank, ncol(X))
+  sampled(design, .5 * (d$f == "a") + stats::rnorm(nrow(d)))
+  # A level without rows
+  d <- data.frame(g = factor(rep(c("a", "b", "c"), c(4, 8, 12)), levels = c("a", "b", "c", "never")))
+  design <- bt_design(~ g, d, center = "columns")
+  case <- sampled(design, .5 * (d$g == "a") + stats::rnorm(nrow(d)), inclusion = 1)
+  # The first draw can have the direction of the column of zeros.
+  zero <- colSums(design$matrix[, 2:4]^2) == 0
+  expect_identical(sum(zero), 1L)
+  sampler <- bt_gaussian_sampler(case$model, budget = bt_r2_sampler(case$model, case$budget), sd = "sigma",
+                                 coefficients = stats::setNames(list(1), design$ids[1]))
+  fit <- bt_fit(case$model, chains = 1, sample = 100, burnin = 100, adapt = 100, seed = 1, silent = TRUE, samplers = list(gaussian = sampler),
+                inits = bt_initial(case$model, stats::setNames(as.numeric(zero), design$ids[2:4])))
+  expect_true(all(is.finite(as.matrix(fit$population))))
+})
+
 test_that("the sampler takes the fixed share of a term and the weights of the blocks", {
   skip_if_not_installed("rjags")
   case <- budget_model(prior_R2(share = list(x = prior("beta", list(6, 2))), weights = c(g = 4, h = 1)), terms = c(x = 1, f = 1))
@@ -261,11 +298,13 @@ test_that("budgets with normal and Laplace coefficients join the sampler", {
     expect_lt(max(abs(colMeans(x) - exact) / (apply(batch, 2, stats::sd) / sqrt(40) + 2e-4)), 4.5, label = paste(kernel, action))
   }
   # A factor and a sparse allocation against separate updates
-  for (kernel in c("normal", "laplace")) {
-    case <- budget_model(prior_R2(kernel = kernel, concentration = .4, inclusion = list(f = .5)), FALSE, c(x = 1, f = .5))
+  for (kernel in c("normal", "laplace")) for (contrast in c("meandif", "treatment")) {
+    case <- budget_model(prior_R2(kernel = kernel, concentration = .4, inclusion = list(f = .5)), FALSE, c(x = 1, f = .5), contrast)
     parts <- bt_r2_sampler(case$model, case$budget)
     declare <- function(parts) bt_gaussian_sampler(case$model, budget = parts, sd = "sigma", coefficients = stats::setNames(list(1), case$design$ids[1]))
     expect_same_posterior(case$model, declare(parts))
+    expect_length(parts$units, if (contrast == "meandif") 2L else 3L)
+    if (contrast == "meandif") next
     # The declaration, not the name of a coordinate, states its design column.
     parts$units[[1L]]$columns <- 3L
     parts$units[[2L]]$columns <- 2L
@@ -285,7 +324,7 @@ test_that("budgets with normal and Laplace coefficients join the sampler", {
   # Binomial data, for which half of the updates start from an approximation.
   # The gates exclude the model with both terms, one of which has two parts.
   d$f <- factor(rep(c("a", "b", "c"), each = 8))
-  design <- bt_design(~ x + f, d, scale = FALSE)
+  design <- bt_design(~ x + f, d, scale = FALSE, contrast = "treatment")
   trials <- rep(c(2, 5, 9), 8)
   successes <- stats::rbinom(24, trials, stats::plogis(-1 + .6 * d$x))
   for (kernel in c("exact", "laplace")) {
