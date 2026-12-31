@@ -216,44 +216,64 @@ class GroupQuadrature {
     return jacobian;
   }
 
-  // Centers of the integrand of Student rows, the one found from zero first.
-  // A row can support another mode only where its density is not log concave,
-  // farther than sd sqrt(shape) from the predictor.
+  // Centers of the integrand of Student rows. From each center, a search starts
+  // where the predictor of one row equals its response. Starts within half of
+  // sd sqrt(shape) of an earlier one in the predictors of all rows are left out.
   // See bt::reduced::GroupQuadrature::integrate().
   std::vector<Center> centers(const Rows& d, const std::size_t* rows, double sd, const Shape& shape) {
     std::vector<Center> out;
+    double top = -std::numeric_limits<double>::infinity();
     const auto add = [&]() {
       const double jacobian = scale_nodes();
       out.push_back({z_, H_, C_, jacobian + height(d, rows, z_, sd, shape)});
+      top = std::max(top, out.back().log_mass);
     };
-    const auto unexplained = [&](std::size_t i, const std::vector<double>& z) {
-      double e = d.y[rows[i]] - eta_[i];
-      for (std::size_t j = 0; j < r_; ++j) e -= F_[i + n_*j]*z[j];
-      return e*e > shape.value*sd*sd;
+    const double near = .5*sd*std::sqrt(shape.value);
+    std::vector<double> size(n_, 0.);
+    double largest = 0.;
+    for (std::size_t i = 0; i < n_; ++i) {
+      for (std::size_t j = 0; j < r_; ++j) size[i] += F_[i + n_*j]*F_[i + n_*j];
+      largest = std::max(largest, size[i]);
+    }
+    std::vector<std::vector<double>> tried;
+    std::vector<double> move(r_);
+    const auto close = [&](const std::vector<double>& a, const std::vector<double>& b) {
+      double length = 0.;
+      for (std::size_t j = 0; j < r_; ++j) { move[j] = a[j] - b[j]; length += move[j]*move[j]; }
+      if (length*largest <= near*near) return true;
+      for (std::size_t i = 0; i < n_; ++i) {
+        double x = 0.;
+        for (std::size_t j = 0; j < r_; ++j) x += F_[i + n_*j]*move[j];
+        if (std::abs(x) > near) return false;
+      }
+      return true;
     };
     add();
-    std::vector<std::pair<double, std::vector<double>>> start;
-    std::vector<std::size_t> own;
-    for (std::size_t i = 0; i < n_; ++i) {
-      double size = 0.;
-      for (std::size_t j = 0; j < r_; ++j) size += F_[i + n_*j]*F_[i + n_*j];
-      if (size == 0. || !unexplained(i, out[0].z)) continue;
-      std::vector<double> z(r_);
-      for (std::size_t j = 0; j < r_; ++j) z[j] = F_[i + n_*j]*(d.y[rows[i]] - eta_[i])/size;
-      start.emplace_back(height(d, rows, z, sd, shape), std::move(z));
-      own.push_back(i);
+    for (std::size_t c = 0; c < out.size(); ++c) {
+      // Combinations with a center of a negligible share are negligible too.
+      if (c && out[c].log_mass < top - 20.) continue;
+      const std::vector<double> from = out[c].z;
+      tried.push_back(from);
+      std::vector<std::pair<double, std::vector<double>>> start;
+      for (std::size_t i = 0; i < n_; ++i) {
+        if (size[i] == 0.) continue;
+        double e = d.y[rows[i]] - eta_[i];
+        for (std::size_t j = 0; j < r_; ++j) e -= F_[i + n_*j]*from[j];
+        if (e*e*largest <= near*near*size[i]) continue;
+        std::vector<double> z = from;
+        for (std::size_t j = 0; j < r_; ++j) z[j] += F_[i + n_*j]*e/size[i];
+        if (!close(z, from)) start.emplace_back(height(d, rows, z, sd, shape), std::move(z));
+      }
+      std::sort(start.begin(), start.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+      for (auto& own : start) {
+        bool known = false;
+        for (const std::vector<double>& z : tried) if (close(own.second, z)) { known = true; break; }
+        if (known) continue;
+        tried.push_back(own.second);
+        if (find_mode(d, rows, sd, shape, own.second, out)) add();
+      }
     }
-    std::vector<std::size_t> order(start.size());
-    for (std::size_t k = 0; k < order.size(); ++k) order[k] = k;
-    std::sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) { return start[a].first > start[b].first; });
-    int returned = 0;
-    for (std::size_t k : order) {
-      bool open = true;
-      for (std::size_t c = 1; c < out.size(); ++c) open = open && unexplained(own[k], out[c].z);
-      if (!open) continue;
-      if (find_mode(d, rows, sd, shape, start[k].second, out)) add();
-      else if (++returned == 4) break;
-    }
+    out.erase(std::remove_if(out.begin(), out.end(), [&](const Center& own) { return own.log_mass < top - 16.; }), out.end());
     return out;
   }
 
@@ -265,7 +285,11 @@ class GroupQuadrature {
     const auto add = [](double value, double& top, double& sum) {
       if (value > top) { sum = sum*std::exp(top - value) + 1.; top = value; } else sum += std::exp(value - top);
     };
-    std::vector<double> z(r_);
+    std::vector<double> z(r_), height_of(center.size());
+    for (std::size_t k = 0; k < center.size(); ++k) {
+      height_of[k] = center[k].log_mass;
+      for (std::size_t j = 0; j < r_; ++j) height_of[k] += std::log(center[k].H[j + r_*j]);
+    }
     for (const Center& own : center) {
       std::vector<std::size_t> at(r_, 0);
       for (;;) {
@@ -277,11 +301,7 @@ class GroupQuadrature {
         }
         // Density of the mixture of approximations, without (2 pi)^(-r/2)
         double most = -std::numeric_limits<double>::infinity(), total = 0.;
-        for (const Center& other : center) {
-          double log_det = 0.;
-          for (std::size_t j = 0; j < r_; ++j) log_det += std::log(other.H[j + r_*j]);
-          add(other.log_mass + log_det - .5*distance(other, z), most, total);
-        }
+        for (std::size_t k = 0; k < center.size(); ++k) add(height_of[k] - .5*distance(center[k], z), most, total);
         add(weight + height(d, rows, z, sd, shape) - most - std::log(total), top, sum);
         std::size_t c = 0;
         while (c < r_ && ++at[c] == node.size()) at[c++] = 0;
@@ -436,10 +456,14 @@ public:
   //'    steps until height does not fall. The last center is \eqn{b}.
   //'    For Student data \eqn{h} can have several modes. \eqn{\ell_i} is
   //'    concave only for \eqn{|e_i|<s\sqrt{a}}. `centers` starts another
-  //'    search for each row outside this range at \eqn{b}, from the smallest
-  //'    \eqn{z} that gives the row a zero residual, in the order of
-  //'    \eqn{h}. It stops after four searches that return to a known
-  //'    center, and leaves out rows that a later center explains.
+  //'    search from every center found and every row, at the point closest to
+  //'    the center that gives the row a zero residual. This also reaches
+  //'    combinations of the solutions of different effects. It leaves out a
+  //'    start whose predictors are all within \eqn{s\sqrt{a}/2} of an earlier
+  //'    start or its center, does not continue from a center with
+  //'    \eqn{m_k} of step 5 below \eqn{e^{-20}} of the largest, and drops
+  //'    those below \eqn{e^{-16}}. A center is a stationary point, which can
+  //'    be a saddle point between two maxima.
   //'    `factor` stores the lower factor
   //'    \eqn{H=AA^\top}. Set `C_` \eqn{=A^{-\top}} by back substitution.
   //' 4. Substitute \eqn{z=b+Ct}. The Jacobian is
@@ -456,8 +480,8 @@ public:
   //'    \eqn{m_k=|\det C_k|\exp[h(b_k)]}. For every \eqn{z}
   //'    \deqn{e^{h(z)}=\sum_k m_kq_k(z)\,\frac{e^{h(z)}}{\sum_j m_jq_j(z)}.}
   //'    `divide` integrates each part with the rule of its own \eqn{q_k}.
-  //'    One center gives step 4. The parts add to the integral for any
-  //'    choice of centers, so a superfluous one does no harm.
+  //'    One center gives step 4. The identity holds for any choice of
+  //'    centers, but the error of the finite rules depends on them.
   //' 6. The rule integrates polynomials through degree \eqn{2m-1} per
   //'    axis under standard normal weight. The remaining integrand is
   //'    generally nonpolynomial. For ranks one to four `bt_group_loglik()`

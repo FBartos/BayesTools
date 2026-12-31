@@ -36,6 +36,31 @@ test_that("Student groups with several clusters of responses keep every mode", {
   for (i in 1:6) density <- density + outer(grid, grid, function(a, b) stats::dt((y[i] - 1.2 * a - .4 * x[i] * b) / .1, 4, log = TRUE) - log(.1))
   density <- density + outer(stats::dnorm(grid, log = TRUE), stats::dnorm(grid, log = TRUE), "+")
   expect_lt(abs(own$values - max(density) - log(sum(exp(density - max(density))) * .01^2)), .03)
+
+  # Clusters of responses in several directions: every combination of their solutions counts.
+  # The predictors of the rows are independent, so the integral is a product.
+  joint <- function(y, tau, sd, df) {
+    q <- length(y)
+    row <- rep(seq_len(q), lengths(y))
+    y <- unlist(y)
+    bt_group_loglik(group_record("student", y), matrix(0, length(y), 1), rep(1, length(y)),
+                    list(list(Z = diag(q)[row, , drop = FALSE], loadings = array(diag(tau, q), c(1, q, q)))), sd, df)
+  }
+  a <- c(.69, .70, .71, .72, .73, .68, .67, 1.02, 1.03, 1.04, 1.05)
+  b <- c(-.75, -.74, -.76, 1, 1.01, .99)
+  both <- c(-1, 1, -1, 1)
+  for (case in list(list(list(b, b), 1, .1, 4), list(list(a, b), 1, .1, 4), list(list(b, a, b), 1, .1, 4), list(list(both, both), .5, .13, 5))) {
+    own <- do.call(joint, case)
+    expect_lt(abs(own$values - sum(vapply(case[[1L]], exact, 0, case[[2L]], case[[3L]], case[[4L]]))), .01)
+    expect_lt(own$quadrature_change, .01)
+  }
+
+  # One row with a large value of x supports another solution, although the first one is close to every response.
+  y <- c(rep(.16, 10), -.18)
+  x <- c(rep(1, 10), 10)
+  own <- bt_group_loglik(group_record("student", y), matrix(0, 11, 1), rep(1, 11), list(list(Z = matrix(x), loadings = array(1, c(1, 1, 1)))), .1, 4)
+  h <- vapply(z, function(a) group_density("student", y, NULL, x * a, .1, 4), 0) + stats::dnorm(z, log = TRUE)
+  expect_lt(abs(own$values - max(h) - log(sum(exp(h - max(h))) * (z[2] - z[1]))), .01)
 })
 
 test_that("the effects of a group are integrated out of every likelihood", {

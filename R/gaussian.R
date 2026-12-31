@@ -1116,9 +1116,10 @@ NULL
 #' The rule is centered at a mode, found by a search from zero, and scaled by the
 #' curvature there. For Student-t errors the conditional expected precision
 #' takes the place of the curvature. Their integrand can have several modes, for
-#' example if the responses of a group form two clusters. Further searches start from
-#' the observations that the first mode does not explain, and the rule is applied
-#' around each mode. The rule and its check use the same modes.
+#' example if the responses of a group form two clusters. Further searches then start from
+#' the observations, and again from every solution found, and the rule is applied
+#' around each of them. The rule and its check use the same solutions, so
+#' `quadrature_change` does not show one that no search finds.
 #'
 #' @returns A list with `values`, a matrix of log-likelihoods with one row per group and one
 #' column per draw, and `quadrature_change`, the largest change of a value when up to

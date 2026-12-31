@@ -48,10 +48,14 @@ precision in place of observed curvature, which can be negative.
 steps until height does not fall. The last center is $`b`$.
 For Student data $`h`$ can have several modes. $`\ell_i`$ is
 concave only for $`|e_i|<s\sqrt{a}`$. `centers` starts another
-search for each row outside this range at $`b`$, from the smallest
-$`z`$ that gives the row a zero residual, in the order of
-$`h`$. It stops after four searches that return to a known
-center, and leaves out rows that a later center explains.
+search from every center found and every row, at the point closest to
+the center that gives the row a zero residual. This also reaches
+combinations of the solutions of different effects. It leaves out a
+start whose predictors are all within $`s\sqrt{a}/2`$ of an earlier
+start or its center, does not continue from a center with
+$`m_k`$ of step 5 below $`e^{-20}`$ of the largest, and drops
+those below $`e^{-16}`$. A center is a stationary point, which can
+be a saddle point between two maxima.
 `factor` stores the lower factor
 $`H=AA^\top`$. Set `C_` $`=A^{-\top}`$ by back substitution.
 
@@ -78,8 +82,8 @@ e^{h(z)}=\sum_k m_kq_k(z)\,\frac{e^{h(z)}}{\sum_j m_jq_j(z)}.
 ```
 
 `divide` integrates each part with the rule of its own $`q_k`$.
-One center gives step 4. The parts add to the integral for any
-choice of centers, so a superfluous one does no harm.
+One center gives step 4. The identity holds for any choice of
+centers, but the error of the finite rules depends on them.
 
 **Step 6.** The rule integrates polynomials through degree $`2m-1`$ per
 axis under standard normal weight. The remaining integrand is
