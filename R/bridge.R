@@ -3,6 +3,43 @@
 # the same fitted rows, for example local ratios of cumulative selection weights.
 .bridge_error <- function(message) .model_stop(message, "bt_bridge_error")
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Free coordinates of a fitted model
+#'
+#' Bind the posterior rows and prior measures for one continuous model.
+#'
+#' @section Model and estimand of the bridge coordinates:
+#' Let \eqn{x} contain one free variable per stochastic source and
+#' \eqn{h(x)} the physical parameters. For auxiliaries \eqn{v} marginalized
+#' by the caller, the joint density to integrate over \eqn{x} is
+#' \deqn{f(x)=\prod_j\pi_j(x_j)\int L(y\mid h(x),v)F(y,x,v)\,\pi(v\mid x)\,dv.}
+#' Here \eqn{L} is the observation likelihood and \eqn{F} the product of
+#' replacement factors in `bt_regression()` (one if absent).
+#'
+#' @section Derivation:
+#' 1. Take one column of `physical` per owner and retained auxiliary. Append
+#'    `extra` on those same rows. For structured terms `.structured_bridge()`
+#'    replaces dependent columns by their generating variables. Evaluate the
+#'    likelihood at the reconstructed values without a second density for them.
+#' 2. Integrating a point law gives \eqn{\int g(t)\,d\delta_c(t)=g(c)}.
+#'    Move its value to `constants` and omit its column from `block`.
+#' 3. For beta log odds \eqn{x=\log(u/(1-u))}, the derivative
+#'    \eqn{du/dx=u(1-u)} turns the beta law into
+#'    \eqn{u^a(1-u)^b/B(a,b)}. Use the saved log odds with infinite bounds.
+#'    `.bridge_log_target()` scores these separately from `groups`, which
+#'    collect identical laws while retaining every independent factor.
+#'
+#' @section What must not change:
+#' Omit both draws and prior factors of `integrated_auxiliary`. The callback
+#' supplies their full integral. Restore aliases from their owners.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-bridge.R` and `tests/testthat/test-structured-bridge.R`
+#' @noRd
 .bridge_binding <- function(fit, extra, integrated_auxiliary = character()) {
   .require_fit(fit)
   model <- fit$model
@@ -89,6 +126,7 @@
 
 # The density of an improper prior is known up to a constant. It cancels in
 # comparisons of models with the same improper priors of the same parameters.
+# See `bt_bridge()` for the constants tracked by `.mark_improper()`.
 .improper_priors <- function(model) {
   laws <- Filter(.law_improper, c(model$priors[setdiff(names(model$priors), names(model$aliases))], model$auxiliary))
   if (length(laws)) vapply(laws[order(names(laws))], `[[`, "", "distribution") else NULL
@@ -119,6 +157,7 @@
   }
 }
 
+# See `.bridge_estimate()` for how repetition diagnostics are combined.
 .bridge_repetitions <- function(bridge, repetitions, maxiter) {
   if (length(bridge$logml) != repetitions) .bridge_error("The bridge did not return every requested repetition.")
   iterations <- rep(NA_real_, repetitions)
@@ -165,6 +204,7 @@
        repetitions = details)
 }
 
+# See `.bridge_estimate()` for the training and evaluation samples.
 .bridge_split <- function(chain) {
   chains <- split(seq_along(chain), chain)
   if (length(unique(lengths(chains))) != 1L || min(lengths(chains)) < 4L) {
@@ -176,6 +216,52 @@
   list(training = training, held = held, chain = chain[held])
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Evidence of a declared model
+#'
+#' Combine the joint likelihood with each declared prior once.
+#'
+#' @section Model and estimand of fitted-model evidence:
+#' For state mass \eqn{p_m}, retained sources \eqn{x}, marginalized
+#' auxiliaries \eqn{v} and observation likelihood \eqn{L_m}, estimate
+#' \deqn{\log Z=\log\sum_m p_m\int I_m(x)\prod_j\pi_{mj}(x_j)\,dx.}
+#' The score includes the product \eqn{F_m} of any replacement factors.
+#' \deqn{I_m(x)=\int L_m(y\mid x,v)F_m(y,x,v)\pi_m(v\mid x)\,dv.}
+#' For proper normalized laws and \eqn{F_m=1}, this is log marginal
+#' likelihood. An improper law with kernel \eqn{k_j} stands for
+#' \eqn{C_j k_j}. The reported value uses \eqn{C_j=1} and has an
+#' unknown additive constant \eqn{\sum_j\log C_j} on the log scale.
+#'
+#' @section Derivation:
+#' 1. A replacement declared in `improper` has kernel \eqn{k_j F_j}
+#'    in the sampling program. The bridge still assigns \eqn{k_j}.
+#'    Return \eqn{\log I_m(x)} from `log_likelihood`. Only factors
+#'    independent of \eqn{v} can leave the integral. Keep constants too.
+#' 2. Without gates, scalar mixtures or `discrete`, `.bridge_binding()`
+#'    supplies the plan for `.bridge_estimate()`. Otherwise use
+#'    `.bridge_product_estimate()` even for one declared state.
+#' 3. Multiply the raw gate mass, selected mixture probabilities and domain
+#'    mass to get \eqn{p_m}. Sum fully enumerated point models exactly.
+#'    Otherwise include the state prior-to-proposal mass ratio in the
+#'    scores of both bridge samples.
+#' 4. `.mark_improper()` records the sorted IDs and laws of improper prior
+#'    owners and auxiliaries from `.improper_priors()` for `.evidence_rows()`.
+#'
+#' @section What must not change:
+#' The unknown constants cancel only for shared improper measures in the
+#' same units. Names alone cannot establish that the units or factors agree.
+#' The comparison check misses improper laws supplied through `extra`.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-jeffreys.R`, `tests/testthat/test-product-space-bridge.R`
+#' and `tests/testthat/test-maths-t11.R`
+#' @name bt_bridge
+#' @noRd
+NULL
 #' Estimate marginal likelihood from a fitted source and a joint likelihood
 #'
 #' Combine the model's priors on its physical coordinates with the joint
@@ -185,12 +271,13 @@
 #'
 #' @param fit A current [bt_fit()] result, either a single model or a product-space model with inclusion gates or scalar mixtures.
 #' @param log_likelihood A function of a named vector in the declared
-#'   parameterization, followed by any supplied arguments. Return one natural log
-#'   joint likelihood, including normalizing constants and omitting prior densities.
-#'   By default an ungated model without mixtures uses [bt_jags_target()].
-#'   Gates or mixtures use the model's physical likelihood replay graph.
-#'   Additional coordinates, a domain-level discrete state or
-#'   integrated auxiliary variables require an explicit likelihood.
+#'   parameterization, followed by any supplied arguments. Return the natural
+#'   log of the joint observation likelihood including normalizing constants.
+#'   Omit the base priors of retained coordinates. For a replacement in
+#'   `bt_regression(improper = ...)`, include its additional factor once,
+#'   even if constant. Replacements, additional coordinates, `discrete` and
+#'   integrated auxiliaries require an explicit callback. Otherwise the
+#'   default evaluates the fitted JAGS likelihood.
 #' @param ... Additional arguments passed to `log_likelihood`.
 #' @param method Use `"normal"` or `"warp3"`.
 #' @param repetitions Number of independent proposal sets.
@@ -206,11 +293,12 @@
 #'   law, name any columns that already contain logits in a character vector
 #'   `logits`. The callback still receives probabilities. The beta
 #'   density and the change of variables are evaluated together on the logit
-#'   scale, without dividing rounded cumulative weights.
+#'   scale, without dividing rounded cumulative weights. Improper laws
+#'   supplied here are missing from the prior comparison check.
 #' @param integrated_auxiliary Distinct IDs of declared auxiliary variables
-#'   integrated out in the supplied likelihood. That likelihood must include
-#'   the entire normalized prior integral over these variables. Their draws
-#'   and densities are omitted from the bridge.
+#'   integrated out in the supplied likelihood. Integrate the likelihood
+#'   and any dependent replacement factors together against the auxiliary
+#'   prior before taking the log. The bridge omits these draws and densities.
 #' @param discrete Optional list describing domain-level discrete model states for
 #'   product-space bridge sampling: `state` (per-draw state labels),
 #'   `log_prior` (named normalized log prior probabilities), and optional
@@ -229,13 +317,11 @@
 #'   value. The audit adds it separately.
 #'
 #' @details
-#' For an untruncated beta coordinate with either shape below one half,
-#' the model samples and monitors the logit directly, also on the
-#' corresponding side of a gate. The reported probability can round to
-#' one without losing its logit. Sparse beta components inside scalar
-#' mixtures lack these monitors and cannot be bridged. Ordered simplex
-#' coordinates use the log odds of successive fractions of the remaining
-#' allocation, using monitored logits for sparse allocations.
+#' For an ungated, untruncated beta prior with either shape below one half,
+#' the compiler monitors one `dbtbetalogit` node. Its inverse logit gives
+#' the probability, which can round to one while the logit remains finite.
+#' Ordered simplex coordinates use log ratios of the original shares and
+#' remaining sums.
 #' For a custom likelihood that depends on a tail smaller than floating
 #' point resolution, expose the logit as a coordinate of `bt_bridge_draws`
 #' and evaluate the tail on its log scale.
@@ -373,6 +459,30 @@ bt_bridge <- function(fit, log_likelihood = NULL, ..., method = "normal", repeti
 
 # New backends supply one normalized joint target on their own independent
 # coordinates. The same solver and uncertainty code serves all backends.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Evidence from external chains
+#'
+#' @section Model and estimand of external evidence:
+#' For complete equally weighted draws from \eqn{p(x\mid y)=f(x)/Z}
+#' on the open intervals `lower` to `upper`, estimate
+#' \eqn{\log Z=\log\int f(x)\,dx}. The supplied `log_target` is
+#' \eqn{\log f(x)}, including all priors and observation constants.
+#'
+#' @section Derivation:
+#' If the original free coordinates are \eqn{\theta=g(x)} under a change
+#' of variables, supply \eqn{\log p(y,g(x))+\log|\det Dg(x)|} and leave
+#' prior blocks empty in `plan` so `.bridge_estimate()` adds only the
+#' subsequent transformations.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-bridge-native.R` and `tests/testthat/test-maths-t11.R`
+#' @name bt_bridge_draws
+#' @noRd
+NULL
 #' Evidence and summaries for declared posterior populations
 #'
 #' Evaluate a full joint log density on complete scalar chains, combine model
@@ -473,6 +583,55 @@ bt_bridge_draws <- function(draws, log_target, ..., lower = NULL, upper = NULL,
                    repetitions, maxiter, cores, silent, seed, character())
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Bridge integral in unconstrained coordinates
+#'
+#' Train a Gaussian proposal and estimate the normalizing constant on held-out draws.
+#'
+#' @section Model and estimand of the continuous bridge:
+#' Let \eqn{f(x)} be the joint density assembled by `.bridge_log_target()`
+#' from `target`, with respect to the free coordinates in `plan$block`.
+#' Given posterior chains with density \eqn{f/Z}, estimate \eqn{\log Z}
+#' where \eqn{Z=\int f(x)\,dx}. With no free coordinates,
+#' `.bridge_integrand()` gives the exact log value.
+#'
+#' @section Derivation:
+#' 1. `.bridge_split()` takes the first \eqn{\mathrm{round}(n/2)} rows of
+#'    each length-\eqn{n} chain for `training` and reserves the rest as `held`.
+#'    `.bridge_space()` fits the row map \eqn{z=\mu+wA} on training rows
+#'    transformed by `.bridge_forward()`, with \eqn{A} the triangular
+#'    factor times the diagonal matrix of column SDs.
+#' 2. Write \eqn{x=T^{-1}(z)} and \eqn{S(z)=1/(1+e^{-z})}. The inverse
+#'    derivative in absolute value is one on the real line, \eqn{e^z}
+#'    for \eqn{x=a\pm e^z} at a single bound, and
+#'    \eqn{(u-l)S(z)S(-z)} for \eqn{x=l+(u-l)S(z)} on a finite interval.
+#'    The diagonal derivatives and affine determinant give
+#'    \deqn{g(w)=f(T^{-1}(z))\,|\det A|\prod_j |dx_j/dz_j|,\qquad \int g(w)\,dw=Z.}
+#' 3. Use \eqn{G=g} for the normal method. Warp-III uses
+#'    \eqn{G(w)=[g(w)+g(-w)]/2}, also of integral \eqn{Z} by reflection.
+#'    Its score is even, so either sign of each held-out draw suffices.
+#'    For dimension \eqn{d}, `.bridge_scores()` returns
+#'    \deqn{\log(G(w)/q(w))=\log G(w)+[d\log(2\pi)+ww^\top]/2,\qquad q=\mathrm{N}_d(0,I).}
+#' 4. Generate as many independent `reference` rows from \eqn{q} as held-out
+#'    rows. At the true \eqn{Z}, both expectations below integrate
+#'    \eqn{Gq/(G+Zq)}. `.bridge_solve()` equates the two sample means.
+#'    \deqn{E_q[G/(G+Zq)]=E_{G/Z}[Zq/(G+Zq)].}
+#' 5. Reuse `posterior` and redraw `proposal` for each repetition. Return
+#'    the median of `record$logml`. `.bridge_repetitions()` requires finite
+#'    estimates and flags evidence for use only if all repetitions converge
+#'    within budget and pass the sampling checks.
+#'
+#' @section What must not change:
+#' Use the same transformation on both samples. Each saved beta logit
+#' already includes its probability Jacobian in the prior score.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `maths/checks/bridge-identities.wl` and `tests/testthat/test-maths-t11.R`
+#' @noRd
 .bridge_estimate <- function(plan, chain, source, log_likelihood, arguments, method,
                              repetitions, maxiter, cores, silent, seed, integrated_auxiliary) {
   if (!is.function(log_likelihood)) .bridge_error("Supply a joint log density function.")

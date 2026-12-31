@@ -1,5 +1,6 @@
 # Record the multiplier once on the contribution, never on a sampled
 # coefficient. Scale hyperparameters are already expressed in model units.
+# See `bt_contributions()` for the multipliers selected here.
 .formula_modifiers <- function(design, priors, nulls) {
   input <- function(law) attr(law, "multiply_by", exact = TRUE)
   result <- list()
@@ -28,6 +29,30 @@
 
 # These matrices include columns only for the chosen location design.
 # In particular, bridge callers may supply auxiliary dimensions.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Location coefficients in predictor units
+#'
+#' @section Model and estimand of a slope contribution:
+#' For draw \eqn{r} of the fitted coefficients \eqn{b_r}, let
+#' \eqn{m_{rj}} be one, a fixed multiplier or a parameter in that draw.
+#' The formula coefficient of column \eqn{j} is \eqn{c_{rj}=m_{rj}b_{rj}},
+#' before any replacement by `gaussian$coefficients`.
+#'
+#' @section Derivation:
+#' Select the design columns of `draws` in fitted order and multiply each
+#' marked column by its constant or the column named in `model$modifiers`.
+#'
+#' @section What must not change:
+#' `.formula_modifiers()` assigns one multiplier across branches. The prior
+#' and bridge still use the raw coefficient.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-joint-design.R` and `tests/testthat/test-maths-t11.R`
+#' @noRd
 bt_contributions <- function(model, draws) {
   if (!inherits(model, "bt_model") || is.null(model$design)) .model_stop("Supply a fitted regression specification.")
   ids <- model$design$ids
@@ -49,6 +74,40 @@ bt_contributions <- function(model, draws) {
 # A raw coefficient remains in its own units. Its centering shift enters
 # lower-order terms on the contribution scale. Equal modifiers on both
 # terms cancel identically, even when their current value is zero.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Original units with slope multipliers
+#'
+#' Recover coefficients for unscaled predictors while retaining each
+#' slope's declared units.
+#'
+#' @section Model and estimand of the original coefficient inputs:
+#' For one draw let \eqn{b} be the raw coefficients, \eqn{D} the diagonal
+#' matrix of their multipliers and \eqn{X} the fitted design. With original
+#' design \eqn{X_0}, seek inputs \eqn{a} such that
+#' \eqn{X_0 D_0 a=XDb}, where \eqn{D_0} keeps the slope multipliers and
+#' uses one for an induced constant.
+#'
+#' @section Derivation:
+#' 1. `bt_basis()` gives `basis` \eqn{M} with \eqn{X=X_0 M}.
+#'    Form `effective` by `bt_contributions()` and start `result` at
+#'    \eqn{MDb}. This supplies all rows without a multiplier.
+#' 2. On a modified row \eqn{j}, all incoming terms must share its
+#'    declared multiplier. Factor it out before evaluation.
+#'    \deqn{(MDb)_j=m_j\sum_k M_{jk}b_k,\qquad a_j=\sum_k M_{jk}b_k.}
+#'    For example, \eqn{m b(x-c)/s} gives slope input \eqn{b/s} and
+#'    intercept shift \eqn{-m b c/s}.
+#'
+#' @section What must not change:
+#' Use `raw` for the factored sum even at \eqn{m_j=0}. Equality of two
+#' sampled values does not establish a shared multiplier.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `maths/checks/regression-inputs.wl` and `tests/testthat/test-joint-design.R`
+#' @noRd
 bt_basis_inputs <- function(model, draws) {
   effective <- bt_contributions(model, draws)
   basis <- bt_basis(model$design)
@@ -69,6 +128,81 @@ bt_basis_inputs <- function(model, draws) {
 
 # A design has one owner. The compiler and prediction both use its exact
 # columns, even when JAGS needs different internal identifiers.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Regression likelihood and prior coordinates
+#'
+#' Bind the training design to the observation model and its replay.
+#'
+#' @section Model and estimand of the regression posterior:
+#' Given design \eqn{X} and data \eqn{y}, let \eqn{u} include coefficients,
+#' gates, scales and explicit auxiliaries. The default formula contribution
+#' is \eqn{\eta=Xc}, with \eqn{c_j=m_j b_j} for raw coefficient \eqn{b_j}
+#' and multiplier \eqn{m_j}. Gaussian, latent and row likelihoods can
+#' replace \eqn{c} with `gaussian$coefficients`. For a common SD with
+#' log-scale slopes \eqn{\gamma} and slope design rows \eqn{S_i},
+#' \deqn{\sigma_i=\tau\exp(S_i\gamma),\qquad p(u\mid y)\propto L(y\mid\eta,\sigma,u)\,F(y,u)\,\pi(u).}
+#' The caller defines the joint likelihood. Separate component SDs can
+#' replace the common scale. The factor \eqn{F} is one unless an improper
+#' prior has a replacement. A Gaussian reduction targets the marginal
+#' posterior after integrating the group innovations.
+#'
+#' @section Derivation:
+#' 1. Expand term priors to `design$ids`. Bind each alias to its owner.
+#'    The rank screen takes the original design columns selected by
+#'    `.law_improper()`. A null direction leaves \eqn{Xb} unchanged.
+#'    The screen can reject a proper posterior because it ignores multipliers,
+#'    observations using aliases and replacement factors. Full rank alone
+#'    does not establish propriety.
+#' 2. `contribution` uses the same multipliers as `bt_contributions()`.
+#'    Sum its products with `X` to form `eta`. For `scale`, exponentiate
+#'    the sum over `XS` and multiply by the natural SD `tau` to get
+#'    `spread`. The compiler allows negative `spread` because it checks
+#'    neither the prior nor the null of the common `tau` for nonnegative
+#'    support. If `improper` replaces the prior of `tau`, `relative`
+#'    exposes \eqn{\exp(S_i\gamma)} to the factor without depending on
+#'    \eqn{\tau}. The prior stays on \eqn{\tau}, so this calculation
+#'    requires no density transformation. See `bt_component_scales()`
+#'    for the alternative predictors.
+#' 3. For `bt_gaussian()`, `.gaussian_code()` binds `btBeta` (possibly
+#'    replaced by `gaussian$coefficients`), `btScale` \eqn{s} and
+#'    relative `btLoading` \eqn{A}. With offset \eqn{o}, group design
+#'    \eqn{Z}, relative precision \eqn{W} and independent standard normal
+#'    vectors \eqn{z,e}, the model is
+#'    \deqn{y=o+X\beta+sZA z+sW^{-1/2}e.}
+#'    Put \eqn{r=W^{1/2}(y-o-X\beta)/s}, \eqn{B=W^{1/2}ZA},
+#'    \eqn{H=I+B^\top B} and \eqn{h=B^\top r}. Completing the square gives
+#'    \deqn{\|r-Bz\|^2+\|z\|^2=r^\top r-h^\top H^{-1}h+(z-H^{-1}h)^\top H(z-H^{-1}h).}
+#'    Integrating cancels the normal prior constant and leaves the
+#'    determinant factor \eqn{|H|^{-1/2}}. The reduced observation node
+#'    scores the same density as `bt_gaussian_loglik()`.
+#'    \deqn{L=(2\pi s^2)^{-n/2}|W|^{1/2}|H|^{-1/2}\exp[-(r^\top r-h^\top H^{-1}h)/2].}
+#'    No group column is sampled in this fit. For each retained parameter
+#'    row `bt_gaussian_effects()` can recover a joint draw of
+#'    \eqn{z\mid y,\beta,s,A\sim N(H^{-1}h,H^{-1})}. Physical effects
+#'    are \eqn{sAz}.
+#' 4. With `bt_latent_gaussian()` the Gaussian update instead conditions
+#'    on augmented row statistics. Keep conditional innovations as
+#'    `auxiliary` and supply the original observation equations for `replay`.
+#'    With `bt_rows()`, `.rows_code()` builds the predictors and replay
+#'    conditional on the explicit group innovations. Both routes score
+#'    the original rows given the effects.
+#' 5. Pass the observation body, input data and sources to `.compile_model()`.
+#'    Ordinary auxiliary laws use `.auxiliary_statements()`. Replay of
+#'    a bound effect uses the saved innovation in the same position.
+#'
+#' @section What must not change:
+#' A reduction replaces the observation statements. Include each observation
+#' once. Keep the residual SD outside the Gaussian factorization. The reduced
+#' route excludes separate scale designs and `improper` replacements.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-maths-t11.R`, `tests/testthat/test-gaussian-reduced.R`,
+#' `tests/testthat/test-latent-sampler.R` and `tests/testthat/test-rows.R`
+#' @noRd
 bt_regression <- function(design, likelihood, data, priors, nulls = list(), derived = character(),
                           scale = NULL, auxiliary = list(), component_scales = NULL, auxiliary_charts = NULL,
                           aliases = NULL, expanded = FALSE, gaussian = NULL, gate_prior = NULL, improper = NULL) {
@@ -234,6 +368,26 @@ bt_regression <- function(design, likelihood, data, priors, nulls = list(), deri
   if (is.null(gaussian) && !length(model$structured$grams)) model else bt_model_modules(model, "BayesTools")
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Formula contribution at supplied settings
+#'
+#' @section Model and estimand of the formula value:
+#' For each joint coefficient draw \eqn{r} and predictor setting \eqn{i},
+#' return the original formula value \eqn{\eta_{ri}=\sum_j X_{ij}m_{rj}b_{rj}}.
+#' It excludes replacement expressions, offsets and group effects, so it
+#' can differ from the fitted predictor.
+#'
+#' @section Derivation:
+#' Multiply the rows from `bt_contributions()` by the transpose of the
+#' training matrix or the matrix `bt_design_at()` makes with the fitted basis.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-joint-design.R` and `tests/testthat/test-maths-t11.R`
+#' @noRd
 bt_formula_at <- function(fit, newdata = NULL, coefficients = NULL) {
   .require_fit(fit)
   design <- fit$model$design
@@ -280,6 +434,37 @@ bt_formula_at <- function(fit, newdata = NULL, coefficients = NULL) {
   }
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Component standard deviations at predictor settings
+#'
+#' @section Model and estimand of a component SD:
+#' For component \eqn{k}, draw \eqn{r} and setting \eqn{i}, the SD is
+#' \deqn{\sigma_{kri}=s_{kr}\exp(X_{ki}\gamma_{kr}),}
+#' where \eqn{X_{ki}} excludes the intercept, \eqn{\gamma_{kr}} contains
+#' log SD slopes and \eqn{s_{kr}\ge0} is the natural baseline SD.
+#' Not stated in the component specification is how to combine separate
+#' axis SDs into one baseline.
+#'
+#' @section Derivation:
+#' 1. Without `axis_ids`, use `root$id` for `base`. With separate axes
+#'    the scalar column is still required, but `base` is the RMS of the axis SDs,
+#'    \eqn{s_{kr}=\sqrt{\sum_{a=1}^q s_{kra}^2/q}}, matching the scale
+#'    factored out by `evaluate_covariance_factors()`.
+#' 2. Multiply the slope draws by the transposed slope design to get `eta`.
+#'    Multiply `base` by `exp(eta)`, repeating the baseline unchanged when
+#'    there are no slopes. `bt_regression()` writes the same expression.
+#'
+#' @section What must not change:
+#' A zero baseline gives zero at every setting. Apply the exponential to
+#' the SD before forming any variance.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-joint-design.R`
+#' @noRd
 bt_component_scales <- function(model, draws, newdata = NULL) {
   if (!inherits(model, "bt_model") || !length(model$component_scales) ||
       !is.matrix(draws) || !is.numeric(draws) || !nrow(draws) || !.valid_ids(colnames(draws))) {
@@ -306,6 +491,34 @@ bt_component_scales <- function(model, draws, newdata = NULL) {
 
 # A centered Gaussian may be a more convenient sampled coordinate than
 # its innovation. Keep the latter as the public variable and bridge input.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Centered sampling of a normal innovation
+#'
+#' @section Model and estimand of a centered auxiliary:
+#' Conditional on the model parameters, let \eqn{z\sim N(0,1)} and
+#' \eqn{u=\mu+s z} for \eqn{s>0}. Sample the physical value \eqn{u}
+#' while retaining the standard normal innovation for output and evidence.
+#'
+#' @section Derivation:
+#' 1. The inverse is \eqn{z=(u-\mu)/s} with derivative \eqn{1/s}.
+#'    Thus the density at `chart$node` is
+#'    \deqn{p(u\mid\mu,s)=\frac{1}{s\sqrt{2\pi}}\exp[-(u-\mu)^2/(2s^2)].}
+#'    Emit `dnorm` with mean `chart$mean` and precision \eqn{s^{-2}}.
+#' 2. Store the inverse in `nodes[i]`. Replay reconstructs \eqn{u}.
+#'    In innovation coordinates \eqn{du=s\,dz} cancels the density's
+#'    \eqn{1/s}, leaving the standard normal law for `.bridge_binding()`.
+#'
+#' @section What must not change:
+#' The center and scale cannot depend on this innovation. An uncharted
+#' auxiliary keeps its law from `bt_law_jags()`.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `maths/checks/regression-inputs.wl` and `tests/testthat/test-auxiliary-charts.R`
+#' @noRd
 .auxiliary_statements <- function(laws, nodes, charts) {
   if (!is.null(charts) && (!is.list(charts) ||
       (length(charts) && (!.valid_ids(names(charts)) || !all(names(charts) %in% names(laws)))))) {
