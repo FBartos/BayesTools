@@ -243,9 +243,11 @@ test_that("the text of a number does not depend on the other rows", {
   }
   design <- bt_design(~ I(age + dose) + I(age - dose) + ifelse(age > 20, age, 0L), d, scale = FALSE, center = FALSE)
   new <- data.frame(age = c(2e9, -2e9, 30.25), dose = c(2e9, 2e9, 1))
+  design_logical <- bt_design(~ factor(ifelse(age > 10, age, FALSE)), d)
+  expect_identical(each(design_logical, data.frame(age = c(10, 30))), c("0", "30"))
   expect_equal(bt_design_at(design, new)[, -1L], cbind(new$age + new$dose, new$age - new$dose, c(2e9, 0, 30.25)), ignore_attr = TRUE)
   expect_error(bt_design_at(bt_design(~ log(age), d), data.frame(age = c(1, 2.5, -1, -1.5))), "2 of 4 rows", class = "BayesTools_design_input")
-  expect_error(bt_design(~ factor(dose, levels = c("50000", "1e+05", "2e+05")), d), "no level for 100000, 200000", class = "BayesTools_design_level")
+  expect_error(bt_design(~ factor(dose, levels = c("50000", "1e+05", "2e+05")), d), "spelling of the values", class = "BayesTools_design_level")
 })
 
 test_that("a design keeps the number format of its session", {
@@ -253,8 +255,9 @@ test_that("a design keeps the number format of its session", {
   new <- data.frame(age = 35, site = c(100000, 1.5), home = c("100000", "1,5"))
   for (parsing in c("declared", "R")) {
     old <- options(scipen = 999, OutDec = ",")
-    design <- tryCatch(bt_design(~ age + factor(site == home), d, contrast = "treatment", formula_parsing = parsing), finally = options(old))
+    design <- tryCatch(bt_design(~ log(age) + factor(site == home), d, contrast = "treatment", formula_parsing = parsing), finally = options(old))
     original <- bt_original_design(design, d)
+    expect_error(bt_original_design(design, d[4:1, ]), "training data", class = "BayesTools_design_input")
     expect_equal(unname(bt_design_at(design, new)[, 3L]), c(1, 1))
     expect_equal(unname(bt_design_at(original$design, new) %*% original$basis), unname(bt_design_at(design, new)))
     expect_identical(options("scipen", "OutDec"), old)
