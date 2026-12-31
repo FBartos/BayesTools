@@ -316,8 +316,7 @@ prior_random <- function(..., sd = NULL, covariance = NULL, cor = NULL, monitor 
 #' \eqn{\rho^{|t_j-t_k|}} for `index` \eqn{t}. In `us` the free correlations have
 #' the LKJ density proportional to \eqn{|R|^{\eta-1}} by default, with identity
 #' inside a multi-column unit. Two axes can instead use a scalar law.
-#' Separate axis SDs determine the covariance directly. Not stated
-#' in the sources is how to normalize these SDs when all are zero.
+#' A caller supplying separate axis SDs determines the scales directly.
 #'
 #' @section Derivation:
 #' 1. For `us`, `diag`, `hcs` and `har` with \eqn{q>1} distinct SDs,
@@ -325,9 +324,10 @@ prior_random <- function(..., sd = NULL, covariance = NULL, cor = NULL, monitor 
 #'    in `bt_program()`. For `sd_index` \eqn{a(j)}, set
 #'    \eqn{d_j=\sqrt{mP_{a(j)}}}, where `variance_multiplier` \eqn{m=q} for
 #'    mean variance or \eqn{1} for total variance. Other blocks use \eqn{d_j=1}.
-#'    With separate `axis_ids`, `evaluate_covariance_factors()` instead
-#'    divides each supplied SD by \eqn{\sqrt{\sum_a s_a^2/q}} to factor out
-#'    the common RMS, returning zero multipliers if all are zero.
+#'    For a caller-supplied plan with `axis_ids`, `evaluate_covariance_factors()`
+#'    divides the distinct SDs by their RMS \eqn{\sqrt{\sum_a s_a^2/q}}.
+#'    For zero covariance with all SDs zero, it uses denominator one
+#'    and returns zero multipliers by convention.
 #' 2. Scalar bounds are \eqn{(l,1)}, with \eqn{l=-1/(p-1)} for compound symmetry
 #'    from eigenvalues \eqn{1-\rho,1+(p-1)\rho}, \eqn{l=0} for continuous time
 #'    (zero allowed), and \eqn{l=-1} otherwise. The default scalar density
@@ -362,7 +362,9 @@ prior_random <- function(..., sd = NULL, covariance = NULL, cor = NULL, monitor 
 #' Symmetrize only off-diagonal kernels. Apply the common scale outside this plan.
 #'
 #' @section Decisions:
-#' None recorded
+#' Meandif and orthonormal factor terms are exchangeable units (2026-10-30).
+#' A unit shares one SD and has zero internal correlations. The restricted
+#' LKJ law retains correlations with other columns.
 #'
 #' @section Checks:
 #' * `tests/testthat/test-covariance.R`
@@ -376,7 +378,6 @@ prior_random <- function(..., sd = NULL, covariance = NULL, cor = NULL, monitor 
 #' @param weights,allocation Dirichlet concentrations and SD convention.
 #' @param design,units Training design and exchangeable columns.
 #' @return A plan of primitive laws, fixed kernels, expressions and factor information.
-#' @name bt_covariance
 #' @noRd
 NULL
 
@@ -743,7 +744,6 @@ bt_covariance <- function(Z, groups, structure, correlation = NULL, labels = col
 #' @param prefix,label Coordinate prefix and optional gate label.
 #' @param inclusion Probability of including all correlations together.
 #' @return A matrix of node names with structural zeros.
-#' @name bt_correlation_factor
 #' @noRd
 NULL
 

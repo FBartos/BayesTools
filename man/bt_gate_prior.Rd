@@ -67,6 +67,11 @@ ones named by each gate. Gates with a missing state are summed out.}
 \item{given}{condition the sum on all named gates being open.}
 
 \item{offset}{number added to the sum when the total is open.}
+\item{nodes}{maximum number of nodes for interior sums. Zero, the smallest
+nonzero sum and the largest sum are kept separately. With more interior sums,
+a Gauss rule with \eqn{m} nodes matches polynomial moments through degree
+\eqn{2m-1} on the log scale for nonnegative support and on the original
+scale if any sum is negative.}
 
 \item{nodes}{\code{Inf} to keep the discrete distribution, or an integer of
 at least two limiting the interior sums. Zero, the lowest nonzero
@@ -122,6 +127,11 @@ Declares a prior under which inclusion gates depend on each other: a shared
 inclusion rate, a gate that closes all others, or weights of configurations.
 }
 \details{
+With a shared rate and no extra weights the probability of a configuration
+depends only on its number of open gates. An explicit configuration table
+allows up to twenty gates besides the total. Without a total, configurations
+of positive probability must be connected by single gate changes.
+Dilution that requires rank checks allows up to twelve gated terms.
 Without configuration weights a shared rate needs only the number
 of open gates. Independent gates without restrictions need no
 enumeration, even with unequal probabilities. Configuration weights
@@ -141,8 +151,10 @@ all groups, and those of the included terms that read only some of the
 predictors of a group out of this group, so that \code{x:z} loses \code{x} and
 \code{z}. The columns of each group are orthonormalized, and the weight is the
 determinant of the cross-product of all these columns. It penalizes the overlap between predictors, but not
-between the terms of one predictor. Models with linearly dependent columns, such as
-those of \code{x} and \code{poly(x, 2)} next to an intercept, have probability zero.
+between the terms of one predictor. A term that loses rank after projection
+off the base raises an error. Linearly dependent combinations of terms, such as
+\code{x} and \code{poly(x, 2)} next to an intercept, have probability zero
+even at power zero.
 The smallest singular value of the columns, without the first base column and
 scaled to unit length, decides: up to 1e-13 they are dependent, and from there to
 1e-9 rounding errors can hide a dependence, which is an error. The same limits

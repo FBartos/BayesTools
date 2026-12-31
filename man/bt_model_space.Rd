@@ -15,6 +15,23 @@ is named by a gate outside any joint gate prior, receives the logical matrix of 
 whether the gate has an effect in each row. This can depend only on gates that are not
 in \code{effective} or have an earlier function, whose gates are closed where they have no effect.}
 }
+\details{
+Posterior probabilities are shares of the draws. A Bayes factor compares the posterior
+with the prior odds. Draws that all agree on a gate or a model bound its posterior odds
+by their number; \code{\link{bt_gaussian_inclusion}()} estimates the odds of the terms of
+a Gaussian or generalized linear regression without this bound. The Bayes factor is missing when the
+prior excludes or requires a gate or a model.
+
+A closed total of \code{\link{bt_gate_prior}()} closes the other gates of this prior here:
+a term counts as included when its own gate and the total are open.
+\code{bt_gaussian_inclusion()} compares the states of its own gate.
+
+States that differ only in a gate without effect are one model, in which this gate
+is closed. For a gate in \code{effective}, the posterior probability and Bayes
+factor use draws where it has an effect. Both are missing if there are no such
+draws. The reported prior is the declared gate probability. It equals the
+conditional prior when the gate has positive probability of being applicable.
+}
 \value{
 A list with
 \item{states}{a logical matrix with the open gates of every draw.}

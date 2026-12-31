@@ -17,8 +17,11 @@
 #' Builds the gates and partitions used by `bt_variance_allocation()` and `bt_r2_budget()`.
 #'
 #' @section Model and estimand of a gated coordinate and a partition:
-#' A primitive with inclusion probability \eqn{p} and active law \eqn{F} has law
-#' \eqn{(1-p)\delta_0+pF}. For a split with \eqn{K} children and concentrations
+#' A primitive with reference probability \eqn{p} and active law \eqn{F} has
+#' independent reference law \eqn{(1-p)\delta_0+pF}. Under `bt_gate_prior()`
+#' replace \eqn{p} by the raw gate marginal for the primitive and by the
+#' effective marginal for an effect masked by the total.
+#' For a split with \eqn{K} children and concentrations
 #' \eqn{\alpha_j}, let \eqn{A=\sum_j\alpha_j}. The target on the first \eqn{K-1}
 #' fractions, with \eqn{s_K=1-\sum_{j<K}s_j}, is
 #' \deqn{f(s)=\frac{\Gamma(A)}{\prod_j\Gamma(\alpha_j)}\prod_j s_j^{\alpha_j-1},\qquad s_j>0.}
@@ -55,7 +58,6 @@
 #'
 #' @param priors Named existing laws.
 #' @return An environment of coordinates, gates, expressions and constructors.
-#' @name bt_program
 #' @noRd
 NULL
 

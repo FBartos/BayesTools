@@ -6,9 +6,9 @@
 # prior of the full model. When the declaration redistributes, every
 # configuration of the gates has the prior of the model with its open leaves
 # only: the units with an open leaf divide the whole budget, and the open
-# leaves of a unit divide its share. In the table of leaves, 'amount' is the
-# variance of an open leaf in units of the residual variance, and 'variance'
-# is zero when the leaf is closed.
+# leaves of a unit divide its share. Multiply 'amount' by the leaf state
+# for its effective variance in residual units. Only random leaves apply
+# the gate directly to the 'variance' node.
 #
 # One Dirichlet law allocates the budget to units. With the exact kernel, a
 # unit is a term with all its leaves, which divide its share. With the normal
@@ -105,7 +105,6 @@
 #' @param prefix,before Predictor name and preceding coefficient count.
 #' @param smooths Terms with a common Gaussian scale.
 #' @return The compiled units, leaf expressions, gate identities, prior factors and design maps.
-#' @name bt_r2_budget
 #' @noRd
 NULL
 
@@ -623,7 +622,10 @@ bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list()
 #' 3. A smooth uses independent normals times
 #'    \eqn{\sigma\sqrt{v/\mathrm{tr}(M)}}. `bt_r2_sampler()` records the
 #'    corresponding coefficient maps, gates, active halves and random
-#'    loading rows per partition cell for joint updates.
+#'    loading rows per partition cell for joint updates. It returns
+#'    `NULL` unless the total and each explicit split are ungated,
+#'    untruncated Beta coordinates with a logit node or matching site.
+#'    Nonempty random leaves sharing a block require explicit rows.
 #'
 #' @section What must not change:
 #' Normalize the direction only for ordinary exact terms. A Gaussian
@@ -640,7 +642,6 @@ bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list()
 #' @param program,budget Destination and compiled budget.
 #' @param term,scale Fixed term and residual SD or its node.
 #' @return Coefficient node names in design order.
-#' @name bt_r2_coefficients
 #' @noRd
 NULL
 
@@ -721,7 +722,6 @@ bt_r2_coefficients <- function(program, budget, term, scale = 1) {
 #' @param moments,owner Mean squares and SD labels by column.
 #' @param scale,stem Residual SD or its node and optional name prefix.
 #' @return Node names, relative scales and factors for the marginal law.
-#' @name bt_r2_sds
 #' @noRd
 NULL
 
@@ -799,7 +799,6 @@ bt_r2_sds <- function(program, budget, term, block, moments, owner = rep("sd", l
 #' @param weights,weight Observation weights and extra log weights of patterns.
 #' @param gates,rate Formula switches and optional common rate.
 #' @return A joint law or NULL when there are no relevant switches.
-#' @name bt_r2_gate_prior
 #' @noRd
 NULL
 
@@ -976,7 +975,6 @@ bt_r2_states <- function(budget, events) {
 #'
 #' @param budget,values,events Compiled plan, evaluated quantities and aligned switch rows.
 #' @return Realized totals, leaf variances, term shares, indicators and within-term ratios.
-#' @name bt_r2_draws
 #' @noRd
 NULL
 
@@ -1058,9 +1056,11 @@ bt_r2_draws <- function(budget, values, events) {
 #' the whole budget, a leaf, a term or its random part. The target \eqn{X} is
 #' its realized explained fraction, one leaf's SD, or a contrast of one
 #' fixed term in residual units. Let \eqn{A} mean that any selected leaf is
-#' included. Return the law given \eqn{A} if `conditional`, otherwise
+#' included. For \eqn{P(A)>0} the target is the law given \eqn{A} if
+#' `conditional`, otherwise
 #' \deqn{\mathcal L(X)=(1-P(A))\delta_0+P(A)\mathcal L(X\mid A).}
-#' Integrate over the other switches and shares. No observation likelihood enters.
+#' If \eqn{P(A)=0} only the marginal exists, a point at zero.
+#' Extra independent shares multiply the selected variance or fraction.
 #'
 #' @section Derivation:
 #' 1. For a contrast \eqn{w}, `.r2_contrast()` uses spherical symmetry in
@@ -1074,7 +1074,9 @@ bt_r2_draws <- function(budget, values, events) {
 #'    if \eqn{b=0}. `.complement_law()` reflects a fixed share \eqn{L} into
 #'    \eqn{1-L} with unit absolute Jacobian, reversed bounds, swapped Beta
 #'    shapes or reflected normal mean. Keep the corresponding block
-#'    fraction for a single random leaf.
+#'    fraction for a single random leaf. The analytic calculation treats
+#'    multiple random leaves of one unit as its entire random part, even
+#'    for an unsupported proper subset.
 #' 3. For whole units switching together let \eqn{C} be total concentration,
 #'    \eqn{a} the selected concentration and \eqn{b} the other open concentration.
 #'    Conditional on the open set, independent Gamma sums give
@@ -1087,18 +1089,23 @@ bt_r2_draws <- function(budget, values, events) {
 #'    any within-unit factors. SDs and coefficients use the full allocation
 #'    law, counting all other units in \eqn{b}, since closing a neighbor
 #'    leaves their scale unchanged. Under redistribution set \eqn{S=1},
-#'    using open shapes. The included whole then has the total law.
+#'    using open shapes. For a selection covering all potentially open
+#'    leaves, the redistributed fraction shortcut returns the total law
+#'    given inclusion, omitting any extra shares.
 #' 5. For dependent shares `.r2_share_draws()` samples gates and normalized
 #'    Gamma amounts, then splits halves and blocks with the declared
 #'    action. For removal keep the paired selected and retained fractions
 #'    for realized values. For redistribution divide by the retained sum.
-#'    Discard closed draws before averaging. A multidimensional exact
+#'    The code keeps positive selected shares as a proxy for inclusion,
+#'    so a fixed zero multiplier discards every draw. A multidimensional exact
 #'    contrast includes a squared direction share. Reflect its SD law
 #'    with equal signs, halving the positive tail and off-zero density.
 #' 6. `.r2_included()` takes one minus the joint probability of all
 #'    selected gates closed, accounting for compulsory leaves and the
 #'    total. `.atom_mixture()` gives the closed point mass \eqn{1-P(A)}
-#'    or omits it under conditioning. `gap` flags a possible
+#'    or omits it under conditioning. Joint restrictions can make
+#'    \eqn{A} impossible without preventing a conditional result or a
+#'    marginal density of \eqn{0\cdot\infty} (`NaN`). `gap` flags a possible
 #'    gap for a one-dimensional exact direction with positive lower total
 #'    when no permanently competing share ensures access to zero.
 #'
@@ -1119,7 +1126,6 @@ bt_r2_draws <- function(budget, values, events) {
 #' @param weights,scale Contrast weights and scale multiplier.
 #' @param shares,draws Extra independent fractions and number of draws for dependent shares.
 #' @return A function giving density, strict tails and point mass at thresholds.
-#' @name bt_r2_law
 #' @noRd
 NULL
 
@@ -1325,12 +1331,15 @@ bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quan
 #'
 #' @section Model and estimand of point masses given the gates:
 #' Given the gates of `bt_r2_budget()`, determine whether the selected
-#' quantity is supported on points. Closure gives zero. With a fixed
+#' quantity is supported on points. Closure or a total or share fixed
+#' at zero gives a point at zero. With a fixed
 #' total, fixed fractions can also give nonzero points. A scalar exact
 #' coefficient with fixed magnitude has two possible signs.
 #'
 #' @section Derivation:
-#' 1. `bt_r2_states()` identifies closed selections. For positive totals,
+#' 1. `bt_r2_states()` identifies closed selections. The code does not
+#'    check for fixed zero multipliers, so it can miss these atoms when
+#'    another factor varies. For positive multipliers,
 #'    an active continuous total, varying extra share or continuous
 #'    direction leaves a continuous component. For a contrast across
 #'    terms require atomic contributions from each.
@@ -1358,7 +1367,6 @@ bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quan
 #' @param leaves,quantity,weights Target rows, quantity and optional contrast.
 #' @param shares Additional within-leaf laws.
 #' @return A logical indicator per configuration row.
-#' @name bt_r2_atoms
 #' @noRd
 NULL
 

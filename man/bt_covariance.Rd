@@ -6,6 +6,7 @@
 \alias{bt_covariance_code}
 \alias{bt_correlation_factor}
 \title{Compile a random coefficient covariance}
+\description{Resolve a design and group kernel into a common set of matrices and scalar weights. Evaluate the same expressions in JAGS or on named R draws. For heterogeneous variances the squared multipliers across distinct SDs have mean one by default and sum one with \code{total_variance}.}
 \usage{
 bt_covariance(
   Z,
