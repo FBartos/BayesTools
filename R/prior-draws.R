@@ -65,9 +65,9 @@ bt_prior_draws <- function(model, draws, ids = names(model$priors)) .prior_draws
   }
   if (!is.null(unit)) {
     id <- model$structured$budget$id
-    size <- .unit_sd(model$structured$budget, values)
-    values[, id] <- values[, id] / size
-    budget$multiple[, id] <- budget$multiple[, id] / size
+    size <- .log_unit(model$structured$budget, values)
+    values[, id] <- .rescale(values[, id], -size)
+    budget$multiple[, id] <- .rescale(budget$multiple[, id], -size)
   }
   take <- function(x) matrix(x[, owners], draws, dimnames = list(NULL, ids))
   list(values = take(values), gates = gates, points = take(points), budget = budget)

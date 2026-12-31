@@ -7,6 +7,7 @@
 \alias{bt_total_budget_polar}
 \alias{bt_total_budget_share}
 \alias{bt_total_budget_fraction}
+\alias{bt_total_budget_part}
 \title{Divide a total SD between the terms of a regression and the residual}
 \usage{
 bt_total_budget(design, r2, total, inclusion = 1, total_inclusion = 1,
@@ -28,6 +29,8 @@ bt_total_budget_polar(budget, part = c("total", "R2"), draws, open,
 bt_total_budget_share(budget)
 
 bt_total_budget_fraction(law, shares)
+
+bt_total_budget_part(model, log_factor = NULL, ids = character())
 }
 \arguments{
 \item{design}{a \code{\link{bt_design}()}. All terms besides the intercept
@@ -50,7 +53,7 @@ term explains.}
 the coordinate \code{id} times a function of other parameters, such as the mean variance of
 random effects with separate SDs. It has the names \code{ids} of these
 parameters, the \code{node} of the model code with the value of the function, and the
-function \code{value} of a matrix of draws.}
+function \code{log_value} that gives its logarithm for a matrix of draws.}
 \item{budget}{the declaration that \code{bt_total_budget()} returns.}
 \item{draws}{matrix of draws with the coefficients and the residual SD as columns.}
 \item{open}{names of the included terms, or a logical matrix with one row per
@@ -67,6 +70,10 @@ coordinates. It returns the log posterior without the prior of the budget.}
 \item{law}{the prior of an SD in a budget, such as \code{budget$priors$tau}.}
 \item{shares}{list of independent priors between zero and one, or of draws of
 positive factors of the variance.}
+\item{model}{a compiled model of the budget, see \code{\link{bt_regression}()}.}
+\item{log_factor}{function of a matrix of prior draws that returns the logarithm of
+a factor of the residual SD.}
+\item{ids}{names of the coordinates that \code{log_factor} uses.}
 }
 \description{
 The usual residual SD, such as the heterogeneity of a meta-regression, has a
@@ -99,7 +106,7 @@ over the line.
 }
 \value{
 \code{bt_total_budget()} returns a declaration. \code{bt_total_budget_draws()}
-returns the \code{total}, \code{explained} and \code{residual} SD, \code{R2} and
+returns the \code{total}, \code{explained} and \code{residual} SD, \code{R2}, which is missing without a total, and
 the \code{shares} of the terms, and \code{bt_total_budget_density()} the joint
 log density of the coefficients of the open terms and the residual SD. It is
 constant for effects below 1e-8 of the residual SD, because it can be zero or
@@ -114,7 +121,9 @@ which the residual SD, the total and the share stay in their ranges.
 coordinates, or of the share, which changes their division between the terms and
 the residual. \code{bt_total_budget_share()} returns the prior of the share of the
 open terms if there are any, and \code{bt_total_budget_fraction()} the prior of an SD
-times the roots of the \code{shares}.
+times the roots of the \code{shares}. \code{bt_total_budget_part()} returns the prior of the
+residual SD of a model times a factor, averaged over the other parameters that
+the unit variance and the factor depend on.
 }
 \seealso{\code{\link{bt_r2_budget}()} for budgets relative to a given residual SD.}
 \examples{

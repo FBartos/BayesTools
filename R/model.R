@@ -190,7 +190,7 @@ bt_model <- function(syntax, data, priors, nodes = names(priors), groups = names
   }
   bindings <- c(setNames(nodes, ids), derived)
   monitor <- c(unname(bindings), unname(gates), unname(logit_nodes),
-               unlist(branch_logits, use.names = FALSE), unlist(mixtures, use.names = FALSE))
+               unlist(branch_logits, use.names = FALSE), unlist(mixtures, use.names = FALSE), structured$choice)
   if (anyDuplicated(monitor) || any(monitor %in% names(data))) .model_stop("Duplicate model binding.")
   body <- sub("^\\s*model\\s*\\{", "", syntax)
   program <- paste(c("model {", code, body), collapse = "\n")
@@ -240,7 +240,7 @@ bt_model <- function(syntax, data, priors, nodes = names(priors), groups = names
     bindings = bindings, monitor = monitor, design = design,
     scale = scale, auxiliary = auxiliary, structured = structured, modifiers = modifiers,
     component_scales = component_scales, aliases = aliases, reduced = reduced, sites = sites, gate_prior = gate_prior, improper = improper)
-  if (!is.null(budget$unit_variance)) fields$priors[[budget$id]] <- .unit_law(structure(fields, class = "bt_model"))
+  if (!is.null(budget$unit_variance)) fields$priors[[budget$id]] <- bt_total_budget_part(structure(fields, class = "bt_model"))
   bt_record("bt_model", fields)
 }
 
@@ -340,6 +340,10 @@ bt_refit <- function(fit, sample, adapt = 0L, cores = 1L, discard_previous = FAL
       choices[[id]][[state]] <- branch
     }
   }
+  # The component of a mixture as the prior of a divided total is not a state of
+  # the model, because its joint density sums over them.
+  node <- model$structured$choice
+  component <- if (!is.null(node)) as.integer(unlist(lapply(execution$chains, function(x) x[, node]), use.names = FALSE))
   if (length(model$structured$monitor)) {
     atoms[, names(model$structured$monitor)] <- .structured_masks(model$structured, events)
   }
@@ -349,7 +353,7 @@ bt_refit <- function(fit, sample, adapt = 0L, cores = 1L, discard_previous = FAL
   population <- bt_draws(chains, events = events, atoms = atoms, generation = generation)
   bt_record("bt_fit", list(schema = 1L, model = model, execution = execution,
                            generation = generation, source = source,
-                           population = population, events = events, choices = choices))
+                           population = population, events = events, choices = choices, total_component = component))
 }
 
 bt_project <- function(fit, weights, conditional = FALSE, event = NULL) {

@@ -651,7 +651,7 @@ test_that("the residual variance can depend on other parameters", {
   design <- bt_design(~ x, data)
   value <- function(draws) mean(1 - late) + mean(late) * exp(2 * draws[, "g"])
   half <- prior("normal", list(0, .5), list(0, Inf))
-  budget <- bt_total_budget(design, prior_R2(), half, unit_variance = list(ids = "g", node = "unitVariance", value = value))
+  budget <- bt_total_budget(design, prior_R2(), half, unit_variance = list(ids = "g", node = "unitVariance", log_value = function(draws) log(value(draws))))
   model <- bt_regression(design, c("unitVariance <- (1 - meanLate) + meanLate * exp(2 * g)",
                                    "for(i in 1:N){ y[i] ~ dnorm(eta[i], 1 / (v[i] + pow(tau * exp(g * late[i]), 2))) }"),
                          list(y = data$y, v = data$v, late = late, meanLate = mean(late)), list(intercept = prior("normal", list(0, 1)), g = prior("normal", list(0, .5))),
@@ -690,4 +690,75 @@ test_that("the residual variance can depend on other parameters", {
   expect_lt(max(abs(bt_cdf(model$priors$tau, stats::quantile(exact, p)) - p)), .01)
   expect_equal(bt_linear_probability(model, stats::setNames(c(1, 1), c(id, "tau")), .3)$above,
                mean(sample(c(-1, 1), n, TRUE) * whole * sqrt(share / mean(x^2)) + exact > .3), tolerance = .02)
+})
+
+test_that("the joint density of several draws has the unit variance of each draw", {
+  design <- bt_design(~ x + z, data.frame(x = c(-1, 0, 1, 2), z = c(1, -1, 0, 1)))
+  half <- prior("normal", list(0, .5), list(0, Inf))
+  budget <- bt_total_budget(design, prior_R2(inclusion = .5), half, total_inclusion = .5,
+                            unit_variance = list(ids = "g", node = "unitVariance", log_value = function(draws) 2 * draws[, "g"]))
+  draws <- cbind(mu_x = c(.1, -.2, .3), mu_z = c(.2, .1, -.1), tau = c(.3, .2, .4), g = c(-1, 0, 1.5))
+  each <- vapply(1:3, function(i) bt_total_budget_density(budget, draws[i, , drop = FALSE]), 0)
+  expect_equal(bt_total_budget_density(budget, draws), each)
+  plain <- bt_total_budget(design, prior_R2(inclusion = .5), half, total_inclusion = .5)
+  moved <- draws
+  moved[, "tau"] <- draws[, "tau"] * exp(draws[, "g"])
+  expect_equal(each, bt_total_budget_density(plain, moved) + draws[, "g"])
+  open <- matrix(TRUE, 3L, 3L, dimnames = list(NULL, c("x", "z", "tau")))
+  expect_equal(bt_total_budget_density(budget, draws, open), each)
+  open[2L, ] <- FALSE
+  expect_equal(bt_total_budget_density(budget, draws, open)[2L], 0)
+})
+
+test_that("the priors of a divided total are exact at zero", {
+  design <- bt_design(~ x, data.frame(x = c(-1, 0, 1, 2)))
+  half <- prior("normal", list(0, .5), list(0, Inf))
+  budget <- bt_total_budget(design, prior_R2(prior("uniform", list(.25, 1))), half)
+  size <- 1 / sqrt(budget$basis$x$moment[1L])
+  # The mean of 1 / sqrt(share) over the uniform share, and half of it for each sign
+  exact <- 2 * stats::dnorm(0, 0, .5) / 2 * mean((stats::qunif((1:1e5 - .5) / 1e5, .25, 1))^-.5) / size
+  expect_equal(exp(bt_log_density(budget$priors$mu_x, 0)), exact, tolerance = .001)
+  expect_equal(exp(bt_log_density(budget$priors$mu_x, 1e-5)), exact, tolerance = .03)
+
+  density <- function(share, inclusion, formula = ~ x + z, ...) {
+    design <- bt_design(formula, data.frame(x = c(-1, 0, 1, 2), z = c(1, -1, 0, 1)))
+    exp(bt_log_density(bt_total_budget_share(bt_total_budget(design, prior_R2(share, inclusion = inclusion, ...), half)), 0))
+  }
+  # One term has the whole share if it is included.
+  expect_equal(density(prior("beta", list(1, 1)), .5, ~ x), 1)
+  # One of two terms has a uniform part of the share, with the probability 2 / 3.
+  expect_equal(density(prior("beta", list(2, 2)), .5), 2 / 3 * 3, tolerance = .02)
+  expect_equal(density(prior("beta", list(1, 1)), .5), Inf)
+  expect_equal(density(prior("beta", list(1, 1)), list(x = 1, z = .5), concentration = c(x = 2, z = 1)), .5 * 1 + .5 * 2, tolerance = .02)
+})
+
+test_that("a divided total keeps its components, its support and its inclusion", {
+  data <- split_data
+  design <- bt_design(~ x, data)
+  half <- function(sd) prior("normal", list(0, sd), list(0, Inf))
+  code <- "for(i in 1:N){ y[i] ~ dnorm(eta[i], 1 / (v[i] + pow(tau, 2))) }"
+  fit <- function(budget, ...) {
+    model <- bt_regression(design, code, list(y = data$y, v = data$v), list(intercept = prior("normal", list(0, 1))), budget = budget, ...)
+    bt_fit(model, chains = 2, burnin = 200, sample = 2000, adapt = 200, seed = 1, silent = TRUE)
+  }
+  mixture <- fit(bt_total_budget(design, prior_R2(), bt_mixture(list(half(1), half(.2)))))
+  expect_setequal(mixture$total_component, 1:2)
+  total <- bt_total_budget_draws(mixture$model$structured$budget, as.matrix(bt_samples(mixture$population)))$total
+  expect_gt(mean(total[mixture$total_component == 1L]), 1.2 * mean(total[mixture$total_component == 2L]))
+
+  compulsory <- bt_total_budget(design, prior_R2(), half(.5), total_inclusion = .4)
+  model <- bt_regression(design, code, list(y = data$y, v = data$v), list(intercept = prior("normal", list(0, 1))), budget = compulsory)
+  expect_equal(unname(bt_model_inclusion(model)["x"]), .4)
+  expect_equal(unname(bt_model_inclusion(model, given = TRUE)["x"]), 1)
+
+  limited <- bt_total_budget(design, prior_R2(), prior("uniform", list(0, .6)),
+                             unit_variance = list(ids = "g", node = "unitVariance", log_value = function(draws) rep(log(.04), nrow(draws))))
+  model <- bt_regression(design, c("unitVariance <- .04 + 0 * g", sub("pow(tau, 2)", ".04 * pow(tau, 2)", code, fixed = TRUE)), list(y = data$y, v = data$v),
+                         list(intercept = prior("normal", list(0, 1)), g = prior("normal", list(0, 1))), budget = limited)
+  expect_equal(range(bt_continuous_support(model, c(tau = 1))), c(0, Inf))
+  expect_equal(range(bt_continuous_support(model, c(tau = -1))), c(-Inf, 0))
+  # sqrt(1 - share) * total / .2
+  set.seed(1)
+  exact <- .6 * stats::runif(2e5) * sqrt(stats::runif(2e5)) / .2
+  expect_equal(bt_cdf(model$priors$tau, 1), mean(exact < 1), tolerance = .01)
 })

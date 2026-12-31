@@ -304,6 +304,12 @@ bt_model_inclusion <- function(model, given = FALSE) {
     if (given && !is.null(joint$total)) p[joint$terms] <- p[joint$terms] / p[[joint$total]]
     inclusion[joint$gates] <- p[joint$gates]
   }
+  # A closed total also closes the terms without a gate.
+  budget <- model$structured$budget
+  if (inherits(budget, "bt_total_budget") && !given) {
+    sure <- setdiff(names(budget$terms), budget$gate_prior$gates)
+    inclusion[sure] <- budget$terms[sure] * budget$total_inclusion
+  }
   inclusion
 }
 
