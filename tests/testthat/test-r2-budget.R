@@ -63,13 +63,78 @@ test_that("the prior laws of a budget describe its compiled quantities", {
       close(draws$values[[case$sd[i]]], law(row(c("sd(1 | g)", "sd(x | g)", "sd(1 | h)")[i]), "sd", scale = 1 / sqrt(case$moment[i])))
     }
     if (leaves$probability[row("f")] > 0) {
-      contrast <- stats::setNames(c(.7, if (case$budget$kernel == "exact") -1.3 else 0), case$design$ids[3:4])
+      contrast <- stats::setNames(c(.7, -1.3), case$design$ids[3:4])
       b <- drop(vapply(case$coefficients[3:4], function(id) draws$values[[id]], numeric(n)) %*% contrast)
       close(b, law(quantity = "coefficient", weights = contrast))
       open <- b != 0
       at <- stats::quantile(b[open], c(.2, .8), names = FALSE)
       expect_equal(law(quantity = "coefficient", weights = contrast, conditional = TRUE)(at)$below, c(.2, .8), tolerance = .03)
     }
+  }
+})
+
+test_that("the variance of a factor with exchangeable contrasts counts all levels equally", {
+  set.seed(1)
+  d <- data.frame(g = factor(rep(c("a", "b", "c"), c(2, 4, 12))), h = factor(rep_len(c("u", "v"), 18)), t = factor(rep_len(c("p", "q", "p"), 18)),
+                  x = stats::rexp(18), z = stats::rnorm(18))
+  w <- stats::runif(18)
+  # The definition: every row of the data with every level of the factors
+  balanced <- function(design, term, weights) {
+    factors <- intersect(c("g", "h"), strsplit(term, ":", fixed = TRUE)[[1L]])
+    cells <- expand.grid(design$levels[factors], stringsAsFactors = FALSE)
+    rows <- do.call(rbind, lapply(seq_len(nrow(cells)), function(i) {
+      d[factors] <- lapply(stats::setNames(nm = factors), function(v) factor(cells[i, v], levels(d[[v]])))
+      bt_design_at(design, d)[, design$terms == term, drop = FALSE]
+    }))
+    stats::cov.wt(rows, rep(if (is.null(weights)) rep(1, 18) else weights, nrow(cells)), method = "ML")$cov
+  }
+  for (contrast in c("meandif", "orthonormal")) for (center in list(TRUE, FALSE, "columns")) for (weights in list(NULL, w)) {
+    design <- bt_design(~ poly(x, 2) * g + x:z:g + g:h + t:g:x, d, contrast = c(g = contrast, h = contrast, t = "treatment"), center = center, weights = weights)
+    for (term in c("g", "poly(x, 2):g", "x:z:g", "g:h", "g:t:x")) {
+      term <- intersect(design$terms, c(term, "t:g:x", "x:g:t", "x:t:g", "g:x:t"))[1L]
+      expect_equal(.r2_basis(design, term, weights, "exact")$moment, balanced(design, term, weights), ignore_attr = TRUE)
+    }
+  }
+  # Other factors count their rows, also in the levels of the data.
+  design <- bt_design(~ g, d, contrast = "treatment")
+  expect_equal(.r2_basis(design, "g", NULL, "exact")$moment, stats::cov.wt(design$matrix[, 2:3], method = "ML")$cov, ignore_attr = TRUE)
+  d$g <- factor(d$g, levels = c("a", "b", "c", "never"))
+  design <- bt_design(~ g, d)
+  expect_equal(.r2_basis(design, "g", NULL, "exact")$moment, diag(3) / 3, ignore_attr = TRUE)
+  d$g[] <- "a"
+  expect_error(.r2_basis(bt_design(~ g, d), "g", NULL, "exact"), "varying predictors", class = "BayesTools_r2_error")
+})
+
+test_that("a factor with exchangeable contrasts has one exact share with every kernel", {
+  d <- data.frame(g = factor(rep(c("a", "b", "c", "d"), c(1, 2, 5, 12))), x = sin(1:20))
+  for (contrast in c("meandif", "orthonormal", "treatment")) for (kernel in c("exact", "normal", "laplace")) {
+    design <- bt_design(~ x + g, d, contrast = contrast)
+    p <- bt_program()
+    budget <- bt_r2_budget(p, prior_R2(kernel = kernel, concentration = .5), design, c(x = 1, g = 1))
+    one <- contrast != "treatment" || kernel == "exact"
+    expect_equal(unname(budget$alpha), c(.5, if (one) .5 else 1.5))
+    beta <- c(p$define("coefficient1"), bt_r2_coefficients(p, budget, "x"), bt_r2_coefficients(p, budget, "g"))
+    p$primitive("intercept", prior("normal", list(0, 1)))
+    model <- bt_regression(design, bt_program_code(p), list(), p$priors,
+                           gaussian = list(likelihood = bt_gaussian(design, cos(1:20)), sd = "1", coefficients = beta))
+    set.seed(1)
+    draws <- vapply(names(model$priors), function(id) bt_rng(model$priors[[id]], 50), numeric(50))
+    values <- bt_program_values(p, draws, design)
+    law <- function(w, at) unlist(bt_r2_law(model, budget, quantity = "coefficient", weights = w)(at)[c("density", "below")])
+    if (contrast == "treatment") {
+      # Each coefficient has a share for its own variance in the rows of the data.
+      if (kernel == "exact") next
+      size <- sqrt(diag(.r2_basis(design, "g", NULL, kernel)$moment))
+      each <- vapply(1:3, function(j) law(stats::setNames(1, design$ids[2 + j]), c(.2, 1) / size[j]) / rep(c(size[j], 1), each = 2L), numeric(4))
+      expect_equal(each, each[, c(1, 1, 1)])
+      next
+    }
+    levels <- vapply(beta[3:5], function(id) values[[id]], numeric(50)) %*% t(design$contrasts$g)
+    expect_equal(rowMeans(levels^2), values[[budget$leaves$amount[2L]]])
+    # All levels and all differences of two levels have the same prior.
+    laws <- function(weights) apply(weights, 1L, function(w) law(stats::setNames(w, design$ids[3:5]), c(.2, 1)))
+    C <- design$contrasts$g
+    for (law in list(laws(C), laws(C[c(1, 1, 2, 4), ] - C[c(2, 4, 3, 3), ]))) expect_equal(law, law[, c(1, 1, 1, 1)])
   }
 })
 

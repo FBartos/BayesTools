@@ -32,7 +32,8 @@ fraction. The default is uniform. A point at one is inadmissible.}
 \item{concentration}{A positive scalar or positive vector named by variance unit.
 With the exact kernel give one concentration per term, counting both
 parts of a spline as \code{s(x)}. With the other kernels the concentration
-applies to each coefficient or random-effect SD. Name random parts
+applies to each coefficient or random-effect SD, and once to a term with meandif or
+orthonormal contrasts. Name random parts
 separately, for example \code{"sd(x | g)"}. With the exact kernel a named
 concentration can reserve variance for a term absent from the
 formula. Its share follows \code{gate_action}. The other kernels need
@@ -66,7 +67,8 @@ for the entire budget.}
 \code{"normal"} and \code{"laplace"}. The coefficients of a term explain exactly
 its part of the variance, or each coefficient has a normal or Laplace prior with
 a variance set by its part and its predictor variance (R2D2).
-Smooth terms have a common SD under all three kernels.}
+Terms with meandif or orthonormal contrasts have the exact kernel in every
+budget, and smooth terms a common SD.}
 
 \item{dilution}{Nonnegative exponent for determinant dilution of the
 model prior. The default of zero leaves inclusion probabilities unmodified. The
@@ -117,7 +119,9 @@ open. An empty model has zero signal from the budget under either rule.
 For an ordinary fixed term the exact kernel allocates variance to its
 whole contribution on the training rows. The metric centers its design
 columns and divides the weighted cross-product by the sum of observation
-weights (by the row count with equal weights). Factor levels therefore
+weights (by the row count with equal weights). The levels of factors with
+meandif or orthonormal contrasts count equally instead, as in a balanced design, so
+that all levels have the same prior for any number of rows per level. The levels of other factors
 count according to their observed frequencies. The direction is uniform
 on the unit sphere in the standardized coordinates. With the normal and
 Laplace kernels a column with empirical variance \code{v} and allocated share
@@ -126,8 +130,8 @@ scale is the square root of half that variance.
 
 The budget adds the variances assigned to its parts. Cross-products
 between different terms do not enter this sum. With mutually orthogonal
-ordinary fixed terms and the exact kernel, the variance of their sum
-matches the allocation in every draw. Correlated terms can give a
+ordinary fixed terms, equally frequent factor levels and the exact kernel, the variance of their sum
+matches the allocation in every draw. Correlated terms and unequal frequencies can give a
 different variance. Random effects and smooths contribute through their
 assigned SDs. The block \code{weights} here are distinct from the observation
 weights passed to \code{\link[=bt_r2_budget]{bt_r2_budget()}}.

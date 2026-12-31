@@ -261,11 +261,13 @@ test_that("budgets with normal and Laplace coefficients join the sampler", {
     expect_lt(max(abs(colMeans(x) - exact) / (apply(batch, 2, stats::sd) / sqrt(40) + 2e-4)), 4.5, label = paste(kernel, action))
   }
   # A factor and a sparse allocation against separate updates
-  for (kernel in c("normal", "laplace")) {
-    case <- budget_model(prior_R2(kernel = kernel, concentration = .4, inclusion = list(f = .5)), FALSE, c(x = 1, f = .5))
+  for (kernel in c("normal", "laplace")) for (contrast in c("meandif", "treatment")) {
+    case <- budget_model(prior_R2(kernel = kernel, concentration = .4, inclusion = list(f = .5)), FALSE, c(x = 1, f = .5), contrast)
     parts <- bt_r2_sampler(case$model, case$budget)
     declare <- function(parts) bt_gaussian_sampler(case$model, budget = parts, sd = "sigma", coefficients = stats::setNames(list(1), case$design$ids[1]))
     expect_same_posterior(case$model, declare(parts))
+    expect_length(parts$units, if (contrast == "meandif") 2L else 3L)
+    if (contrast == "meandif") next
     # The declaration, not the name of a coordinate, states its design column.
     parts$units[[1L]]$columns <- 3L
     parts$units[[2L]]$columns <- 2L
@@ -285,7 +287,7 @@ test_that("budgets with normal and Laplace coefficients join the sampler", {
   # Binomial data, for which half of the updates start from an approximation.
   # The gates exclude the model with both terms, one of which has two parts.
   d$f <- factor(rep(c("a", "b", "c"), each = 8))
-  design <- bt_design(~ x + f, d, scale = FALSE)
+  design <- bt_design(~ x + f, d, scale = FALSE, contrast = "treatment")
   trials <- rep(c(2, 5, 9), 8)
   successes <- stats::rbinom(24, trials, stats::plogis(-1 + .6 * d$x))
   for (kernel in c("exact", "laplace")) {

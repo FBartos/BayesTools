@@ -35,7 +35,8 @@
 #' \eqn{R\in(0,1)} has the prior `total` of `prior_R2()`, and
 #' \eqn{\phi\sim\mathrm{Dirichlet}(\alpha)} divides it between the terms
 #' \eqn{j=1,\ldots,k}. Let \eqn{M_j} be the variance matrix of the columns of term
-#' \eqn{j} over the rows of the design (`.r2_basis()`), \eqn{u_j} a uniform
+#' \eqn{j} over the rows of the design, with equal weights of all levels of a factor with
+#' meandif or orthonormal contrasts (`.r2_basis()`), \eqn{u_j} a uniform
 #' direction on the unit sphere of its \eqn{d_j} columns, and \eqn{g_j} its
 #' inclusion. Under removal
 #' \deqn{V_j=T^2R\,g_j\phi_j,\qquad \beta_j=\sqrt{V_j}\,M_j^{-1/2}u_j,\qquad \tau^2=T^2-\sum_jV_j.}
@@ -69,7 +70,7 @@
 #' \eqn{T}.
 #'
 #' @section Decisions:
-#' `2026-12-31-heterogeneity-prior-is-the-total`
+#' `2026-12-31-heterogeneity-prior-is-the-total`, `2026-12-31-factor-share-of-r2-priors`
 #'
 #' @section Checks:
 #' * `tests/testthat/test-total-budget.R`
@@ -112,7 +113,7 @@ bt_total_budget <- function(design, r2, total, inclusion = 1, total_inclusion = 
   if (!setequal(names(alpha), own)) .total_stop("Name concentrations by every term: ", paste(own, collapse = ", "), ".")
   weights <- .r2_weights(weights, nrow(design$matrix))
   columns <- lapply(stats::setNames(nm = own), function(term) design$ids[design$terms == term])
-  basis <- lapply(columns, function(ids) .r2_basis(design$terms[match(ids[1L], design$ids)], design$matrix[, ids, drop = FALSE], weights, "exact"))
+  basis <- lapply(stats::setNames(nm = own), function(term) .r2_basis(design, term, weights, "exact"))
   budget <- structure(list(id = id, total = total, share = r2$total, alpha = alpha[own], terms = terms, total_inclusion = total_inclusion,
                  weights = weights,
                  redistribute = r2$gate_action == "redistribute" && any(terms < 1), columns = columns, basis = basis,
@@ -165,7 +166,7 @@ bt_total_budget <- function(design, r2, total, inclusion = 1, total_inclusion = 
   all(vapply(names(budget$columns), function(term) {
     ids <- design$ids[design$terms == term]
     identical(ids, budget$columns[[term]]) &&
-      isTRUE(all.equal(.r2_basis(term, design$matrix[, ids, drop = FALSE], budget$weights, "exact")$moment, budget$basis[[term]]$moment,
+      isTRUE(all.equal(.r2_basis(design, term, budget$weights, "exact")$moment, budget$basis[[term]]$moment,
                        check.attributes = FALSE))
   }, NA)) && setequal(names(budget$columns), setdiff(design$terms, "intercept"))
 }

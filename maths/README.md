@@ -387,7 +387,7 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | --- | --- |
 | [`bt_r2_budget()`](functions/bt_r2_budget.md) | Variance assigned to each leaf of a regression |
 | [`bt_explained_variance()`](functions/bt_explained_variance.md) | Variance explained by the terms of a design |
-| [`.r2_basis()`](functions/dot-r2_basis.md) | Empirical metric of a fixed term |
+| [`.r2_basis()`](functions/dot-r2_basis.md) | Metric of a fixed term |
 | [`bt_r2_coefficients()`](functions/bt_r2_coefficients.md) | Coefficients for a fixed leaf |
 | [`bt_r2_sds()`](functions/bt_r2_sds.md) | Random slope scales from an assigned variance |
 | [`bt_r2_gate_prior()`](functions/bt_r2_gate_prior.md) | Joint inclusion of budget leaves |

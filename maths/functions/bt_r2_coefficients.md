@@ -31,6 +31,7 @@ on the sphere, a fair sign for one column. With $`M=R^\top R`$ use
 Substitution cancels both triangular factors. `norm` adds one
 inside the root for the zero vector via `.r2_zero()`, leaving
 the zero numerator and avoiding division by zero.
+A term with meandif or orthonormal contrasts has this law for every kernel.
 
 **Step 2.** For ordinary kernel cells set $`v_j`$ to the adjusted budget variance
 times cell `fractions`. Use $`\beta_j=\sigma z_j\sqrt{v_j/M_{jj}}`$,
@@ -48,12 +49,13 @@ Nonempty random leaves sharing a block require explicit rows.
 
 ## What must not change
 
-Normalize the direction only for ordinary exact terms. A Gaussian
+Normalize the direction only for ordinary exact terms and for factors with
+exchangeable contrasts. A Gaussian
 smooth shares one scale. The priors are on the input coordinates.
 
 ## Decisions
 
-None recorded
+`2026-12-31-factor-share-of-r2-priors`
 
 ## Checks
 
