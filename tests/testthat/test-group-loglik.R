@@ -55,6 +55,19 @@ test_that("Student groups with several clusters of responses keep every mode", {
     expect_lt(own$quadrature_change, .01)
   }
 
+  # Two correlated predictors, a - b and a + b, with the SDs 1.5 and .8 of a and b
+  y <- c(-.75, -.74, -.76, 1, 1.01, .99, -.68, -.70, -.74, .94, 1, .95)
+  x <- rep(c(-1, 1), each = 6)
+  at <- seq(-6, 6, by = .02)
+  for (shift in c(0, 1.6)) {
+    own <- bt_group_loglik(group_record("student", y + shift), matrix(0, 12, 1), rep(1, 12),
+                           list(list(Z = cbind(1, x), loadings = array(diag(c(1.5, .8)), c(1, 2, 2)))), .1, 4)
+    rows <- function(y) vapply(at, function(u) group_density("student", y + shift, NULL, u, .1, 4), 0)
+    h <- outer(rows(y[1:6]), rows(y[7:12]), "+") +
+      outer(at, at, function(u, v) stats::dnorm((u + v) / 2, 0, 1.5, log = TRUE) + stats::dnorm((v - u) / 2, 0, .8, log = TRUE) - log(2))
+    expect_lt(abs(own$values - max(h) - log(sum(exp(h - max(h))) * .02^2)), .002)
+  }
+
   # One row with a large value of x supports another solution, although the first one is close to every response.
   y <- c(rep(.16, 10), -.18)
   x <- c(rep(1, 10), 10)

@@ -48,11 +48,20 @@ precision in place of observed curvature, which can be negative.
 steps until height does not fall. The last center is $`b`$.
 For Student data $`h`$ can have several modes. $`\ell_i`$ is
 concave only for $`|e_i|<s\sqrt{a}`$. `centers` starts another
-search from every center found and every row, at the point closest to
-the center that gives the row a zero residual. This also reaches
-combinations of the solutions of different effects. It leaves out a
+search from every center $`b_k`$ found and every row, at the point
+closest to $`b_k`$ that gives the row a zero residual $`e_i`$:
+
+```math
+b_k+\frac{Mf_ie_i}{f_i^\top Mf_i},\qquad M\in\{I,H_k^{-1}\}
+```
+
+with $`f_i`$ the loadings of the row. The metric $`H_k`$ keeps rows
+that $`b_k`$ explains in other directions in place, so that the
+searches reach combinations of the solutions of different effects,
+also of correlated predictors. It leaves out a
 start whose predictors are all within $`s\sqrt{a}/2`$ of an earlier
-start or its center, does not continue from a center with
+start or its center, ends a search that comes as close to a known
+center, does not continue from a center with
 $`m_k`$ of step 5 below $`e^{-20}`$ of the largest, and drops
 those below $`e^{-16}`$. A center is a stationary point, which can
 be a saddle point between two maxima.

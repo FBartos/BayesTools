@@ -7,7 +7,7 @@
 // out. The effects move the linear predictor of the rows by F z with standard
 // normal z. Center the Gauss-Hermite product rule at the last accepted iterate
 // from zero. Student rows that this center does not explain start further
-// searches, and the integrand is divided between the centers that they find.
+// searches, as do the centers that these find, and the integrand is divided between the centers that they find.
 namespace bt {
 namespace reduced {
 
@@ -64,6 +64,7 @@ inline std::vector<Factor> factors(const Rows& d, const std::vector<std::size_t>
 
 class GroupQuadrature {
   std::size_t n_ = 0, r_ = 0;
+  double largest_ = 0.;  // squared length of a row of F
   std::vector<double> F_, eta_, z_, H_, g_, step_, trial_, C_, G_, E_, level_, bound_, product_, sum_;
 
   // One normal approximation to a part of the integrand of Student rows
@@ -81,6 +82,20 @@ class GroupQuadrature {
     return sum;
   }
 
+  // Whether the predictors of all rows at a and b differ by at most 'near'
+  // See bt::reduced::GroupQuadrature::centers().
+  bool close(const std::vector<double>& a, const std::vector<double>& b, double near) const {
+    double length = 0.;
+    for (std::size_t j = 0; j < r_; ++j) length += (a[j] - b[j])*(a[j] - b[j]);
+    if (length*largest_ <= near*near) return true;
+    for (std::size_t i = 0; i < n_; ++i) {
+      double x = 0.;
+      for (std::size_t j = 0; j < r_; ++j) x += F_[i + n_*j]*(a[j] - b[j]);
+      if (std::abs(x) > near) return false;
+    }
+    return true;
+  }
+
   // F becomes lower triangular with r columns and the same F F'. The number of
   // dimensions is then at most the number of rows.
   // See bt::reduced::GroupQuadrature::integrate().
@@ -92,6 +107,7 @@ class GroupQuadrature {
       for (std::size_t j = 0; j < q; ++j) s += F_[i + n_*j]*F_[i + n_*j];
       largest = std::max(largest, s);
     }
+    largest_ = largest;
     std::vector<double> row(q);
     r_ = 0;
     for (std::size_t i = 0; i < n_; ++i) {
@@ -163,14 +179,15 @@ class GroupQuadrature {
     factor();
   }
 
-  // Returns false once the search from 'start' comes close to a known center.
+  // Returns false once the search from 'start' comes close to a known center,
+  // with all predictors within 'near' of it.
   // See bt::reduced::GroupQuadrature::integrate().
   bool find_mode(const Rows& d, const std::size_t* rows, double sd, const Shape& shape, std::vector<double> start,
-                 const std::vector<Center>& known = {}) {
+                 const std::vector<Center>& known = {}, double near = 0.) {
     z_ = std::move(start);
     double now = height(d, rows, z_, sd, shape);
     for (int iteration = 0; iteration < 100; ++iteration) {
-      for (const Center& center : known) if (distance(center, z_) < .1) return false;
+      for (const Center& center : known) if (distance(center, z_) < .1 || close(z_, center.z, near)) return false;
       slopes(d, rows, sd, shape);
       step_ = g_;
       for (std::size_t j = 0; j < r_; ++j) {
@@ -217,8 +234,9 @@ class GroupQuadrature {
   }
 
   // Centers of the integrand of Student rows. From each center, a search starts
-  // where the predictor of one row equals its response. Starts within half of
-  // sd sqrt(shape) of an earlier one in the predictors of all rows are left out.
+  // at the closest points where the predictor of one row equals its response.
+  // Starts within half of sd sqrt(shape) of an earlier one in the predictors of
+  // all rows are left out.
   // See bt::reduced::GroupQuadrature::integrate().
   std::vector<Center> centers(const Rows& d, const std::size_t* rows, double sd, const Shape& shape) {
     std::vector<Center> out;
@@ -229,48 +247,38 @@ class GroupQuadrature {
       top = std::max(top, out.back().log_mass);
     };
     const double near = .5*sd*std::sqrt(shape.value);
-    std::vector<double> size(n_, 0.);
-    double largest = 0.;
-    for (std::size_t i = 0; i < n_; ++i) {
-      for (std::size_t j = 0; j < r_; ++j) size[i] += F_[i + n_*j]*F_[i + n_*j];
-      largest = std::max(largest, size[i]);
-    }
     std::vector<std::vector<double>> tried;
-    std::vector<double> move(r_);
-    const auto close = [&](const std::vector<double>& a, const std::vector<double>& b) {
-      double length = 0.;
-      for (std::size_t j = 0; j < r_; ++j) { move[j] = a[j] - b[j]; length += move[j]*move[j]; }
-      if (length*largest <= near*near) return true;
-      for (std::size_t i = 0; i < n_; ++i) {
-        double x = 0.;
-        for (std::size_t j = 0; j < r_; ++j) x += F_[i + n_*j]*move[j];
-        if (std::abs(x) > near) return false;
-      }
-      return true;
-    };
     add();
     for (std::size_t c = 0; c < out.size(); ++c) {
       // Combinations with a center of a negligible share are negligible too.
       if (c && out[c].log_mass < top - 20.) continue;
-      const std::vector<double> from = out[c].z;
+      const std::vector<double> from = out[c].z, C = out[c].C;
       tried.push_back(from);
-      std::vector<std::pair<double, std::vector<double>>> start;
-      for (std::size_t i = 0; i < n_; ++i) {
-        if (size[i] == 0.) continue;
-        double e = d.y[rows[i]] - eta_[i];
-        for (std::size_t j = 0; j < r_; ++j) e -= F_[i + n_*j]*from[j];
-        if (e*e*largest <= near*near*size[i]) continue;
-        std::vector<double> z = from;
-        for (std::size_t j = 0; j < r_; ++j) z[j] += F_[i + n_*j]*e/size[i];
-        if (!close(z, from)) start.emplace_back(height(d, rows, z, sd, shape), std::move(z));
-      }
-      std::sort(start.begin(), start.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
-      for (auto& own : start) {
+      std::vector<double> toward(r_), part(r_), z;
+      // Two metrics give the closest point: that of the prior, and that of the
+      // approximation, which leaves rows explained in other directions in place.
+      for (int metric = 0; metric < (r_ > 1 ? 2 : 1); ++metric) for (std::size_t i = 0; i < n_; ++i) {
+        double length = 0., e = d.y[rows[i]] - eta_[i];
+        for (std::size_t j = 0; j < r_; ++j) { toward[j] = F_[i + n_*j]; e -= toward[j]*from[j]; }
+        if (metric) {
+          for (std::size_t k = 0; k < r_; ++k) {
+            part[k] = 0.;
+            for (std::size_t j = 0; j <= k; ++j) part[k] += C[j + r_*k]*toward[j];
+          }
+          for (std::size_t j = 0; j < r_; ++j) {
+            toward[j] = 0.;
+            for (std::size_t k = j; k < r_; ++k) toward[j] += C[j + r_*k]*part[k];
+          }
+        }
+        for (std::size_t j = 0; j < r_; ++j) length += F_[i + n_*j]*toward[j];
+        if (!(length > 0.)) continue;
+        z = from;
+        for (std::size_t j = 0; j < r_; ++j) z[j] += toward[j]*e/length;
         bool known = false;
-        for (const std::vector<double>& z : tried) if (close(own.second, z)) { known = true; break; }
+        for (const std::vector<double>& own : tried) if (close(z, own, near)) { known = true; break; }
         if (known) continue;
-        tried.push_back(own.second);
-        if (find_mode(d, rows, sd, shape, own.second, out)) add();
+        tried.push_back(z);
+        if (find_mode(d, rows, sd, shape, z, out, near)) add();
       }
     }
     out.erase(std::remove_if(out.begin(), out.end(), [&](const Center& own) { return own.log_mass < top - 16.; }), out.end());
@@ -456,11 +464,16 @@ public:
   //'    steps until height does not fall. The last center is \eqn{b}.
   //'    For Student data \eqn{h} can have several modes. \eqn{\ell_i} is
   //'    concave only for \eqn{|e_i|<s\sqrt{a}}. `centers` starts another
-  //'    search from every center found and every row, at the point closest to
-  //'    the center that gives the row a zero residual. This also reaches
-  //'    combinations of the solutions of different effects. It leaves out a
+  //'    search from every center \eqn{b_k} found and every row, at the point
+  //'    closest to \eqn{b_k} that gives the row a zero residual \eqn{e_i}:
+  //'    \deqn{b_k+\frac{Mf_ie_i}{f_i^\top Mf_i},\qquad M\in\{I,H_k^{-1}\}}
+  //'    with \eqn{f_i} the loadings of the row. The metric \eqn{H_k} keeps rows
+  //'    that \eqn{b_k} explains in other directions in place, so that the
+  //'    searches reach combinations of the solutions of different effects,
+  //'    also of correlated predictors. It leaves out a
   //'    start whose predictors are all within \eqn{s\sqrt{a}/2} of an earlier
-  //'    start or its center, does not continue from a center with
+  //'    start or its center, ends a search that comes as close to a known
+  //'    center, does not continue from a center with
   //'    \eqn{m_k} of step 5 below \eqn{e^{-20}} of the largest, and drops
   //'    those below \eqn{e^{-16}}. A center is a stationary point, which can
   //'    be a saddle point between two maxima.
