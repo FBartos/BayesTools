@@ -141,9 +141,9 @@ test_that("the joint density in a state of the gates follows the draws", {
   # The product of two independent beta variables whose shapes add up is a beta variable.
   budget <- split_model(~ x + f, prior_R2(prior("beta", list(3, 2)), concentration = c(x = 1, f = 2)), c(x = .5, f = .5))$budget
   r <- c(1e-6, .01, .3, .8, .999)
-  expect_equal(BayesTools:::.budget_share_density(budget, "x")(r), stats::dbeta(r, 1, 4, log = TRUE), tolerance = 1e-6)
+  expect_equal(BayesTools:::.budget_share_density(budget, "x")(log(r), log1p(-r)), stats::dbeta(r, 1, 4, log = TRUE), tolerance = 1e-6)
   budget <- split_model(~ x + f, prior_R2(prior("beta", list(1, 1), list(.2, .9))), c(x = .5, f = .5))$budget
-  whole <- stats::integrate(function(r) exp(BayesTools:::.budget_share_density(budget, "x")(r)), 0, .9, subdivisions = 500L)$value
+  whole <- stats::integrate(function(r) exp(BayesTools:::.budget_share_density(budget, "x")(log(r), log1p(-r))), 0, .9, subdivisions = 500L)$value
   expect_equal(whole, 1, tolerance = 1e-5)
 })
 
@@ -184,7 +184,7 @@ test_that("a total that cannot be divided is refused", {
 test_that("the density of an explained share is a product of beta variables at all shapes", {
   density <- function(share, concentration, r) {
     budget <- split_model(~ x + f, prior_R2(share, concentration = concentration), c(x = .5, f = .5))$budget
-    BayesTools:::.budget_share_density(budget, "x")(r)
+    BayesTools:::.budget_share_density(budget, "x")(log(r), log1p(-r))
   }
   r <- c(1e-6, .1, .5, .9, .999)
   # Beta(a + b, c) times Beta(a, b) is Beta(a, b + c)
@@ -335,4 +335,65 @@ test_that("the limits along a line are where the density ends", {
   }
   still <- bt_total_budget_line(budget, draws, 0 * direction, open)
   expect_true(all(is.na(still[, c("center", "scale")])) && all(is.infinite(still[, c("lower", "upper")])))
+})
+
+test_that("the density has its limits at coefficients of zero", {
+  design <- bt_design(~ x, data.frame(x = c(-1, 1, -1, 1)), scale = FALSE)
+  total <- prior("normal", list(0, .5), list(0, Inf))
+  at <- function(share, concentration = 1, x = 0, tau = .3, ...) {
+    budget <- bt_total_budget(design, prior_R2(prior("beta", share), concentration = concentration), total)
+    bt_total_budget_density(budget, cbind(mu_x = x, tau = tau), ...)
+  }
+  # (R, T) = (x^2 / T^2, T) has the density 2 dnorm(T) / (2 sqrt(R)) for Beta(1/2, 1), and dR dT = 2 |x| tau / T^3 dx dtau, over two signs
+  expect_equal(at(list(.5, 1)), log(2 * stats::dnorm(.3, 0, .5) / (2 * .3)), tolerance = 1e-8)
+  for (concentration in c(.2, .5, 2)) {
+    expect_equal(at(list(.5, 1), concentration), at(list(.5, 1)))
+    expect_identical(at(list(1, 1), concentration), -Inf)
+  }
+  expect_identical(at(list(.2, 1)), Inf)
+  expect_identical(at(list(1, 1), tau = 0), -Inf)
+  # shares near one, whose complement is below the precision of the share
+  far <- at(list(1, .5), x = 1, tau = 1e-9)
+  expect_equal(far, at(list(1, .5), x = 1, tau = 1e-6), tolerance = 1e-6)
+  expect_equal(at(list(1, 1), open = "tau"), bt_log_density(total, .3))
+  budget <- bt_total_budget(design, prior_R2(), total)
+  expect_error(bt_total_budget_density(budget, cbind(tau = .3)), class = "BayesTools_total_budget_error")
+  expect_error(bt_total_budget_line(budget, cbind(mu_x = 1, tau = .3), cbind(mu_x = 1, tau = 0), cbind(tau = TRUE)),
+               class = "BayesTools_total_budget_error")
+})
+
+test_that("contrasts of a divided total distinguish models, events and rounded points", {
+  effect <- prior("normal", list(0, 1))
+  design <- bt_design(~ x, data.frame(x = c(-1, 1, -1, 1)), scale = FALSE)
+  budget <- bt_total_budget(design, prior_R2(), prior("normal", list(0, .5), list(0, Inf)))
+  model <- function(...) bt_regression(design, "y ~ dnorm(eta[1],1)", list(y = 0), list(intercept = effect, u = effect), budget = budget, ...)
+  weights <- c(mu_x = 1, u = 1, mu_intercept = -1)
+  free <- model()
+  alias <- model(aliases = c(u = "mu_intercept"))
+  density <- function(model, weights) bt_linear_probability(model, weights, .1)$density
+  expect_equal(density(alias, weights), density(alias, c(mu_x = 1)))
+  expect_gt(density(alias, weights), 2 * density(free, weights))
+  expect_equal(density(alias, weights), density(alias, c(mu_x = 1)))
+
+  case <- split_model(~ x, terms = c(x = .4), total_inclusion = .5, null = prior("point", list(0)))
+  x <- stats::setNames(1, case$id("x"))
+  expect_equal(bt_linear_probability(case$model, x, 0, TRUE, event = "intercept")$atom, .8, tolerance = .02)
+  either <- bt_linear_partition(case$model, x, 0, TRUE, event = c("intercept", "x"))
+  expect_equal(either[2L], 1 - .2 / (1 - .5 * .8), tolerance = .02)
+
+  point <- split_model(~ x, terms = c(x = .4), intercept = prior("point", list(.1)))
+  weights <- stats::setNames(c(1, 3), c(point$id("x"), point$id("intercept")))
+  expect_equal(bt_linear_probability(point$model, weights, .3), bt_linear_probability(point$model, weights, 3 * .1), tolerance = 1e-8)
+  expect_equal(bt_linear_probability(point$model, weights, .3, FALSE)$atom, .6, tolerance = .02)
+})
+
+test_that("a coefficient that cannot be near zero has two intervals", {
+  design <- bt_design(~ x, data.frame(x = c(-1, 1, -1, 1)), scale = FALSE)
+  budget <- bt_total_budget(design, prior_R2(prior("beta", list(1, 1), list(.2, .8))), prior("uniform", list(.3, .7)))
+  model <- bt_regression(design, "y ~ dnorm(eta[1],1)", list(y = 0), list(intercept = prior("normal", list(0, 1))), budget = budget)
+  expect_error(bt_continuous_support(model, c(mu_x = 1)), "disconnected")
+  expect_equal(bt_continuous_support(model, c(mu_x = 1), at = .3), c(.3 * sqrt(.2), .7 * sqrt(.8)))
+  expect_equal(bt_continuous_support(model, c(mu_x = 1), at = -.3), -c(.7 * sqrt(.8), .3 * sqrt(.2)))
+  expect_error(bt_continuous_support(model, c(mu_x = 1), at = .1), "outside")
+  expect_equal(bt_continuous_support(model, c(tau = 1)), c(.3 * sqrt(.2), .7 * sqrt(.8)))
 })

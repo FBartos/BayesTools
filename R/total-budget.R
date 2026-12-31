@@ -90,11 +90,12 @@ bt_total_budget <- function(design, r2, total, terms = NULL, total_inclusion = 1
 # states of gates by name. For terms with the common size s and the realized
 # share r of all terms, the multiple of the total is between
 # -s sqrt(r) + w sqrt(1 - r) and s sqrt(r) + w sqrt(1 - r).
+# These are one or two intervals, the rows of the result.
 .budget_range <- function(budget, weights, open = logical()) {
   state <- c(budget$terms, stats::setNames(budget$total_inclusion, budget$id)) == 1
   known <- names(state)[state | names(state) %in% names(open)]
   state[names(state) %in% names(open)] <- open[intersect(names(state), names(open))]
-  if (budget$id %in% known && !state[[budget$id]]) return(c(0, 0))
+  if (budget$id %in% known && !state[[budget$id]]) return(rbind(c(0, 0)))
   terms <- names(budget$terms)
   present <- setdiff(terms, known[!state[known]])
   size <- sqrt(sum(vapply(present, function(term) {
@@ -110,13 +111,18 @@ bt_total_budget <- function(design, r2, total, terms = NULL, total_inclusion = 1
   value <- function(r, s) s * sqrt(r) + residual * sqrt(1 - r)
   best <- if (size > 0 || residual != 0) size^2 / (size^2 + residual^2) else 0
   inside <- min(max(best, share[1L]), share[2L])
-  multiple <- range(value(c(share, inside), size), value(c(share, inside), -size))
-  range(ifelse(multiple == 0, 0, multiple * budget$total$lower), ifelse(multiple == 0, 0, multiple * budget$total$upper))
+  ends <- function(size) {
+    multiple <- range(vapply(size, function(s) value(c(share, inside), s), numeric(3)))
+    range(ifelse(multiple == 0, 0, multiple * budget$total$lower), ifelse(multiple == 0, 0, multiple * budget$total$upper))
+  }
+  # A single coefficient has one of two values, and other terms all between them.
+  if (length(present) == 1L && present %in% certain && length(budget$columns[[present]]) == 1L) rbind(ends(size), ends(-size)) else rbind(ends(c(size, -size)))
 }
 
 # The priors of the coordinates of a budget. They have no law of their own.
 .budget_laws <- function(budget) {
   law <- function(part, bounds, probability) {
+    bounds <- range(bounds)
     structure(list(distribution = "budget", part = part, budget = budget, lower = bounds[1L], upper = bounds[2L], weight = probability),
               class = c("budget_law", "structured_law", "bt_law"))
   }
@@ -243,7 +249,7 @@ bt_total_budget <- function(design, r2, total, terms = NULL, total_inclusion = 1
 # need the same draws many times.
 .last_budget_contrast <- new.env(parent = emptyenv())
 .budget_contrast <- function(model, weights, conditional, event, also = character()) {
-  key <- digest::digest(list(model$priors, model$nulls, model$inclusion, model$groups, model$gate_prior, weights, conditional, event, also),
+  key <- digest::digest(list(model$priors, model$nulls, model$inclusion, model$groups, model$aliases, model$gates, model$gate_prior, weights, conditional, event, also),
                         algo = "xxhash64", serializeVersion = 2L)
   if (!identical(key, .last_budget_contrast$key)) {
     .last_budget_contrast$value <- .simulate_budget_contrast(model, weights, conditional, event, also)
@@ -260,7 +266,9 @@ bt_total_budget <- function(design, r2, total, terms = NULL, total_inclusion = 1
   ids <- names(weights)
   own <- intersect(ids, budget$ids)
   others <- setdiff(ids, own)
-  prior <- bt_with_seed(1L, .prior_draws(model, draws, union(ids, also)))
+  # One coordinate of each gate of the event gives the draws of the gate.
+  deciding <- names(model$groups)[match(intersect(opens, names(model$gates)), model$groups)]
+  prior <- bt_with_seed(1L, .prior_draws(model, draws, unique(c(ids, also, if (conditional) deciding))))
   gates <- .budget_events(budget, prior$gates)
   keep <- rep(TRUE, draws)
   if (conditional && length(opens) && all(opens %in% names(model$gates))) {
@@ -318,12 +326,13 @@ bt_total_budget <- function(design, r2, total, terms = NULL, total_inclusion = 1
 .budget_probability <- function(model, weights, at, conditional = TRUE, event = NULL, tails = TRUE) {
   contrast <- .budget_contrast(model, weights, conditional, event)
   out <- vapply(at, function(x) {
-    total <- c(density = 0, below = sum(contrast$atoms < x), above = sum(contrast$atoms > x), atom = sum(contrast$atoms == x))
+    atoms <- bt_on_bounds(contrast$atoms, x)
+    total <- c(density = 0, below = sum(atoms < x), above = sum(atoms > x), atom = sum(atoms == x))
     for (part in contrast$parts) {
       z <- (x - part$offset) / part$scale
       p <- if (tails) bt_law_probability(part$law, z) else list(density = exp(bt_log_density(part$law, z)), below = NA_real_, above = NA_real_)
       up <- part$scale > 0
-      total <- total + part$weight * c(if (isTRUE(part$own) && any(part$offset == x)) NA_real_ else sum(p$density / abs(part$scale)),
+      total <- total + part$weight * c(if (isTRUE(part$own) && any(bt_on_bounds(part$offset, x) == x)) NA_real_ else sum(p$density / abs(part$scale)),
                                        sum(ifelse(up, p$below, p$above)), sum(ifelse(up, p$above, p$below)), 0)
     }
     total / contrast$n
@@ -412,11 +421,7 @@ bt_total_budget_draws <- function(budget, draws) {
 # density gamma(d/2) V^(1-d/2) / pi^(d/2) given the variance V.
 bt_total_budget_density <- function(budget, draws, open = names(budget$terms)) {
   if (!inherits(budget, "bt_total_budget")) .total_stop("Supply a bt_total_budget() declaration.")
-  if (!is.matrix(draws) || !is.numeric(draws) || !budget$id %in% colnames(draws)) .total_stop("Supply draws of the coordinates of the budget.")
-  parts <- c(names(budget$terms), budget$id)
-  if (if (is.matrix(open)) !setequal(colnames(open), parts) || !is.logical(open) || nrow(open) != nrow(draws) else !all(open %in% parts)) {
-    .total_stop("Name the open terms, or supply one logical column for each term and the residual.")
-  }
+  .check_open(budget, draws, open)
   if (is.matrix(open)) {
     out <- numeric(nrow(draws))
     key <- drop(open %*% 2^(seq_len(ncol(open)) - 1))
@@ -428,24 +433,49 @@ bt_total_budget_density <- function(budget, draws, open = names(budget$terms)) {
     return(out)
   }
   tau <- draws[, budget$id]
-  if (!length(open)) return(bt_log_density(budget$total, tau))
   open <- intersect(names(budget$terms), open)
+  if (!length(open)) return(bt_log_density(budget$total, tau))
+  if (!all(unlist(budget$columns[open]) %in% colnames(draws))) .total_stop("Supply draws of the coordinates of the open terms.")
   variance <- vapply(open, function(term) .budget_variance(budget, term, draws), numeric(nrow(draws)))
   dim(variance) <- c(nrow(draws), length(open))
   size <- lengths(budget$columns[open])
   alpha <- budget$alpha[open]
-  explained <- rowSums(variance)
-  total <- explained + tau^2
-  # A power of zero is one, also of a coefficient of zero.
-  power <- function(log_value, by) if (all(by == 0)) 0 else drop(log_value[, by != 0, drop = FALSE] %*% by[by != 0])
-  dirichlet <- lgamma(sum(alpha)) - sum(lgamma(alpha)) + power(cbind(log(variance), log(explained)), c(alpha - size / 2, 1 - sum(alpha)))
   direction <- sum(lgamma(size / 2) - size / 2 * log(pi)) +
     sum(vapply(budget$basis[open], function(x) as.numeric(determinant(x$moment)$modulus), 0)) / 2
+  # A power of zero is one, also of a coefficient of zero.
+  power <- function(log_value, by) if (all(by == 0)) 0 else drop(log_value[, by != 0, drop = FALSE] %*% by[by != 0])
+  share <- .budget_share_density(budget, open)
+  at <- function(variance, tau) {
+    explained <- rowSums(variance)
+    total <- explained + tau^2
+    dirichlet <- if (length(open) == 1L) (1 - size / 2) * log(explained) else {
+      lgamma(sum(alpha)) - sum(lgamma(alpha)) + power(cbind(log(variance), log(explained)), c(alpha - size / 2, 1 - sum(alpha)))
+    }
+    drop(bt_log_density(budget$total, sqrt(total)) + share(log(explained) - log(total), 2 * log(tau) - log(total)) + dirichlet + direction +
+      log(tau) - 1.5 * log(total))
+  }
   out <- rep(-Inf, length(tau))
-  use <- tau > 0
-  out[use] <- (bt_log_density(budget$total, sqrt(total)) + .budget_share_density(budget, open)(explained / total) + dirichlet + direction +
-    log(pmax(tau, 0)) - 1.5 * log(total))[use]
+  some <- rowSums(variance) > 0
+  use <- tau > 0 & some
+  if (any(use)) out[use] <- at(variance[use, , drop = FALSE], tau[use])
+  use <- tau > 0 & !some
+  if (any(use)) {
+    # Without any effect the density is the limit from small effects.
+    small <- function(size) at(matrix(size * tau[use]^2, sum(use), length(open)), tau[use])
+    near <- small(1e-200)
+    change <- near - small(1e-100)
+    out[use] <- ifelse(is.nan(change) | abs(change) < 1e-6, near, ifelse(change > 0, Inf, -Inf))
+  }
   out
+}
+
+.check_open <- function(budget, draws, open) {
+  if (!is.matrix(draws) || !is.numeric(draws) || !budget$id %in% colnames(draws)) .total_stop("Supply draws of the coordinates of the budget.")
+  parts <- c(names(budget$terms), budget$id)
+  valid <- if (is.matrix(open)) is.logical(open) && !anyNA(open) && nrow(open) == nrow(draws) && identical(sort(colnames(open)), sort(parts)) else {
+    is.character(open) && all(open %in% parts)
+  }
+  if (!valid) .total_stop("Name the open terms, or supply one logical column for each term and the residual.")
 }
 
 # Where the coordinates 'draws' can move along 'direction'. The total variance
@@ -462,6 +492,7 @@ bt_total_budget_line <- function(budget, draws, direction, open = names(budget$t
   if (!valid(draws) || !valid(direction) || !identical(dim(draws), dim(direction))) {
     .total_stop("Supply draws and directions of all coordinates of the budget.")
   }
+  .check_open(budget, draws, open)
   terms <- names(budget$terms)
   parts <- c(terms, budget$id)
   if (!is.matrix(open)) open <- matrix(parts %in% c(open, budget$id), nrow(draws), length(parts), byrow = TRUE, dimnames = list(NULL, parts))
@@ -488,9 +519,12 @@ bt_total_budget_line <- function(budget, draws, direction, open = names(budget$t
   sides <- vapply(limits, .quadratic_limits, matrix(0, nrow(draws), 2L))
   dim(sides) <- c(nrow(draws), 2L, length(limits))
   center <- ifelse(total[, 3L] > 0, -total[, 2L] / (2 * total[, 3L]), NA_real_)
-  least <- total[, 1L] - total[, 2L]^2 / (4 * total[, 3L])
-  scale <- sqrt(pmax(least, 0) / total[, 3L])
-  usable <- is.finite(center) & is.finite(scale) & scale > 1e-8 * abs(center)
+  # The minimum comes from the coordinates at the center, without cancellation.
+  lowest <- draws + ifelse(is.na(center), 0, center) * direction
+  least <- lowest[, budget$id]^2
+  for (term in terms) least <- least + open[, term] * .budget_variance(budget, term, lowest)
+  scale <- sqrt(least / total[, 3L])
+  usable <- is.finite(center) & is.finite(scale) & least > 1e-24 * total[, 1L]
   cbind(center = ifelse(usable, center, NA_real_), scale = ifelse(usable, scale, NA_real_),
         lower = apply(sides[, 1L, , drop = FALSE], 1L, max), upper = apply(sides[, 2L, , drop = FALSE], 1L, min))
 }
@@ -513,7 +547,8 @@ bt_total_budget_line <- function(budget, draws, direction, open = names(budget$t
   cbind(pmax(left[, 1L], left[, 2L]), pmin(right[, 1L], right[, 2L]))
 }
 
-# The log density of the share of the variance that belongs to the open terms.
+# The log density of the share of the variance that belongs to the open terms,
+# as a function of the logarithms of the share and of the rest.
 # When the residual receives the shares of the closed ones, it is the share r of
 # all terms times a beta variable x, by double exponential quadrature over the
 # latter. Both factors and their complements have logarithms without rounding,
@@ -521,7 +556,13 @@ bt_total_budget_line <- function(budget, draws, direction, open = names(budget$t
 .budget_share_density <- function(budget, open) {
   closed <- setdiff(names(budget$terms), open)
   share <- budget$share
-  if (budget$redistribute || !length(closed)) return(function(r) bt_log_density(share, r))
+  if (budget$redistribute || !length(closed)) {
+    return(function(log_r, log_rest) {
+      r <- exp(log_r)
+      inside <- r >= share$lower & r <= share$upper
+      ifelse(inside, .share_log_density(share, cbind(log_r), cbind(log_rest)), -Inf)
+    })
+  }
   a <- sum(budget$alpha[open])
   b <- sum(budget$alpha[closed])
   slowest <- min(1, b, if (share$distribution == "beta") unlist(share$parameters))
@@ -556,11 +597,11 @@ bt_total_budget_line <- function(budget, draws, direction, open = names(budget$t
     out
   }
   if (share$lower > 0 || share$upper < 1) {
-    return(function(r) unlist(lapply(split(r, ceiling(seq_along(r) / 5000)), exact), use.names = FALSE))
+    return(function(log_r, log_rest) unlist(lapply(split(exp(log_r), ceiling(seq_along(log_r) / 5000)), exact), use.names = FALSE))
   }
   grid <- seq(-40, 30, by = .1)
   smooth <- stats::splinefun(grid, exact(stats::plogis(grid)), method = "natural")
-  function(r) ifelse(r > 0 & r < 1, smooth(stats::qlogis(r)), -Inf)
+  function(log_r, log_rest) smooth(log_r - log_rest)
 }
 
 # The log density of a share from the logarithms of the share and the rest

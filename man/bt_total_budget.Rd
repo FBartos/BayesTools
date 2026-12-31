@@ -61,7 +61,7 @@ of densities there does not compare models without the term. Such a density is
 missing.
 
 Along a line through a draw, the joint density has two scales if the other
-coordinates are small. It is smooth in
+coordinates are small. Apart from powers of single coefficients at zero, it is smooth in
 \code{asinh((step - center) / scale)} with the elements of
 \code{bt_total_budget_line()}, which numerical integration over the line can use.
 }

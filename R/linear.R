@@ -113,9 +113,12 @@ bt_continuous_support <- function(model, weights, conditional = FALSE, event = N
   shared <- intersect(names(weights)[weights != 0], budget$ids)
   ids <- setdiff(names(parts$weights), c(ordered$ids, budget$ids))
   intervals <- lapply(seq_len(nrow(parts$open)),function(row) {
-    origin <- c(ordered$lower[row],ordered$upper[row])
-    if (length(shared)) origin <- .sum_ends(origin, .budget_range(budget, weights[shared], parts$open[row, ]))
-    if (!length(ids)) return(matrix(origin,nrow=1L))
+    origin <- rbind(c(ordered$lower[row],ordered$upper[row]))
+    if (length(shared)) {
+      ranges <- .budget_range(budget, weights[shared], parts$open[row, ])
+      origin <- .sum_ends(origin[rep(1L, nrow(ranges)), , drop = FALSE], ranges)
+    }
+    if (!length(ids)) return(origin)
     active <- lapply(ids,function(id) {
       if (parts$open[row,parts$groups[[id]]]) model$priors[[id]] else model$nulls[[id]]
     })
@@ -126,7 +129,7 @@ bt_continuous_support <- function(model, weights, conditional = FALSE, event = N
         if (weights[[id]] == 0) next
         law <- case$laws[[j]]
         support <- if (inherits(law,"structured_law")) model$structured$bounds[id,] else c(law$lower,law$upper)
-        bounds <- .sum_ends(bounds, range(weights[[id]] * support))
+        bounds <- .sum_ends(bounds, matrix(range(weights[[id]] * support), nrow(bounds), 2L, byrow = TRUE))
       }
       bounds
     }))
