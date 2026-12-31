@@ -1552,8 +1552,8 @@ bt_total_budget_polar <- function(budget, part = c("total", "R2"), draws, open, 
     y <- matrix(log(c), length(c), length(end))
     pmax(x, y) + log1p(exp(-abs(x - y)))
   }
-  # The density of a small share is a sum of two powers, one for each factor, or of a
-  # power and its product with a logarithm for equal powers. Two values, at the
+  # Extrapolate the density of a small share by two powers, one for each factor, or by
+  # a power and its product with a logarithm for equal powers. Two values, at the
   # logarithms -40 and -30, determine their coefficients.
   orders <- c(a, if (share$lower > 0) Inf else bt_zero_order(share))
   order <- min(orders)
