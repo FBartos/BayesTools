@@ -33,6 +33,10 @@ test_that("group labels do not depend on the display options and tables can be e
   withr::with_options(list(scipen = 999, digits = 3), expect_identical(bt_group_text(labels), text))
   suppressWarnings(withr::with_options(list(OutDec = ","), expect_identical(bt_group_text(labels), text)))
   expect_identical(bt_group_text(factor(c("b", NA))), c("b", NA))
+  # long IDs, which read.csv() returns as doubles
+  id <- 1234567890123450 + 1:3
+  expect_identical(bt_group_text(id), c("1234567890123451", "1234567890123452", "1234567890123453"))
+  expect_identical(bt_match_groups(data.frame(id = rev(id)), "id", bt_group_key(data.frame(id), "id")), 3:1)
   # dates are the text of their factor
   expect_identical(bt_group_text(as.Date(c("2024-01-14", NA))), c("2024-01-14", NA))
   empty <- data.frame(study = character())

@@ -47,8 +47,8 @@ new in every grouping variable, so do not use a label of a fitted group.
 \item Any other label is an error, because it can be a typing mistake.
 }
 
-Labels are compared as text. Numbers have up to 15 digits, so \code{100} and
-\code{1e+02} are one label. Elapsed times are compared in seconds and
+Labels are compared as text. Whole numbers below 2^53 have all of their
+digits and other numbers up to 15, so \code{100} and \code{1e+02} are one label. Elapsed times are compared in seconds and
 clock times as instants.
 }
 \examples{

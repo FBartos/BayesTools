@@ -23,8 +23,8 @@
 #'   new in every grouping variable, so do not use a label of a fitted group.
 #' * Any other label is an error, because it can be a typing mistake.
 #'
-#' Labels are compared as text. Numbers have up to 15 digits, so `100` and
-#' `1e+02` are one label. Elapsed times are compared in seconds and
+#' Labels are compared as text. Whole numbers below 2^53 have all of their
+#' digits and other numbers up to 15, so `100` and `1e+02` are one label. Elapsed times are compared in seconds and
 #' clock times as instants.
 #'
 #' @returns `bt_group_text()` and `bt_group_key()` return a character vector with
@@ -47,7 +47,7 @@ bt_group_key <- function(data, columns) {
   key
 }
 
-# Text to 15 digits: elapsed times in seconds, times as instants, and the digits
+# Text to 15 digits, and to 16 for whole numbers such as long IDs: elapsed times in seconds, times as instants, and the digits
 # of a number such as 1e+05, which R writes for a double and not for an integer.
 #' @rdname bt_group_key
 bt_group_text <- function(x) {
@@ -55,7 +55,7 @@ bt_group_text <- function(x) {
   if (inherits(x, "difftime")) x <- as.numeric(x, units = "secs")
   if (inherits(x, "POSIXct")) x <- as.numeric(x)
   # The options scipen and OutDec change as.character().
-  text <- if (is.double(x) && !is.object(x)) sprintf("%.15g", x) else as.character(x)
+  text <- if (is.double(x) && !is.object(x)) sprintf(ifelse(is.finite(x) & x == trunc(x) & abs(x) < 2^53, "%.0f", "%.15g"), x) else as.character(x)
   text[is.na(x)] <- NA_character_
   power <- grep("^-?[0-9]+([.][0-9]+)?e[+-][0-9]+$", text)
   number <- as.numeric(text[power])
