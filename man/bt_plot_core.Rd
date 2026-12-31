@@ -249,8 +249,8 @@ between which the axis line is not drawn, for example before a tick
 labelled \code{"Inf"}. The labels \code{"Inf"} and \code{"-Inf"} show the infinity sign.}
 
 \item{...}{For \code{combine_plots()}, two or more objects coercible to plots
-of one kind, separately or in a list. Fixed horizontal tick positions
-and labels must agree. For rendering, supply named style options
+of one kind, separately or in a list. Fixed horizontal tick positions,
+labels and axis gaps must agree. For rendering, supply named style options
 such as \code{alpha}, \code{colour}, \code{linetype}, \code{linewidth}, \code{shape},
 \code{fill} and \code{size}. For the theme, additional theme elements.}
 

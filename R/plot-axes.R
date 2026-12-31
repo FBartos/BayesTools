@@ -108,8 +108,8 @@
 #' @param theme Optional \pkg{ggplot2} theme replacing `theme_bayestools()`.
 #' @param frame Axis frame style: `"floating"` (default), `"box"`, or `"none"`.
 #' @param ... For `combine_plots()`, two or more objects coercible to plots
-#'   of one kind, separately or in a list. Fixed horizontal tick positions
-#'   and labels must agree. For rendering, supply named style options
+#'   of one kind, separately or in a list. Fixed horizontal tick positions,
+#'   labels and axis gaps must agree. For rendering, supply named style options
 #'   such as `alpha`, `colour`, `linetype`, `linewidth`, `shape`,
 #'   `fill` and `size`. For the theme, additional theme elements.
 #' @param i Panel indices or names in a plot collection.

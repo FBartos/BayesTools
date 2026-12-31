@@ -67,7 +67,8 @@
 #'    adds power \eqn{q-1} on the active side. The integral diverges
 #'    when \eqn{A_1+A_3+q\le1}, including logarithmic equality.
 #'    At an interior contact with vertex one the corresponding condition
-#'    is \eqn{A_2+A_3+q\le1}. Step 3 bypasses the middle-knot check, so it
+#'    is \eqn{A_2+A_3+q\le1}. Step 2 checks it only if a quadrature node is
+#'    close to that vertex, and step 3 bypasses the middle-knot check, so both
 #'    can give finite sums at a divergent knot.
 #'    When replacing the outer shapes \eqn{a,b} by `a_use` and `b_use`
 #'    denoted \eqn{a',b'}, `w1_vec` restores the original law by
