@@ -763,7 +763,8 @@ NULL
 #' `bt_design_at()` returns a numeric matrix in the same column order.
 #' `bt_design_levels()` returns a data frame with the levels of the categorical
 #' predictors at each row of `newdata`, including those that are calls. A value
-#' without a level in the training data is missing.
+#' without a level in the training data is missing, but an unknown label of a
+#' categorical column that a call reads is an error.
 #' `bt_grid()` returns a predictor data frame varying the selected
 #' factors over their levels and selected continuous predictors over their
 #' training mean and one standard deviation either side. Other predictors
@@ -771,9 +772,13 @@ NULL
 #' predictor that is a call, within the range of the training data.
 #' For categorical calls on numeric inputs it uses observed examples of
 #' the resulting levels, for several inputs from the same row. Factors that
-#' share a column with such a call take it from the same row as well. A term
-#' is refused if these settings do not give every combination of its levels. A
-#' numeric grid requires distinct finite settings.
+#' share a column with such a call take one row for each combination of their
+#' levels. Combinations that the data do not have are taken from crossed
+#' settings of the columns. A numeric predictor of the term that reads such a
+#' column is crossed over its values in the observed rows. A term is refused
+#' if these settings do not give every combination of the levels in the data.
+#' A level without data is left out unless they give all of its combinations.
+#' A numeric grid requires distinct finite settings.
 #'
 #' `bt_formula_axes()` returns a list with one element per predictor of
 #' the formula, with its data columns `sources`, whether it is
@@ -1050,7 +1055,11 @@ bt_grid <- function(design, term) {
     }
     values
   }
-  cross <- function(columns) expand.grid(lapply(stats::setNames(nm = columns), settings), KEEP.OUT.ATTRS = FALSE, stringsAsFactors = FALSE)
+  cross <- function(columns, rows = list()) {
+    values <- c(lapply(stats::setNames(nm = columns), settings), rows)
+    if (prod(lengths(values)) > 1e5) .design_stop(paste0("Cannot construct reference settings for '", term, "'. Its columns have more than 100,000 combinations."))
+    expand.grid(values, KEEP.OUT.ATTRS = FALSE, stringsAsFactors = FALSE)
+  }
   complete <- function(levels) nrow(unique(levels)) == prod(vapply(levels, function(x) length(unique(x)), 1L))
   observed <- function(set) {
     x <- Filter(function(x) all(set %in% names(x$levels)), design$combinations)[[1L]]
@@ -1071,27 +1080,43 @@ bt_grid <- function(design, term) {
   crossed <- vapply(sets, function(set) any(unlist(reads[set]) %in% numeric), NA)
   combinations <- lapply(sets[!crossed], function(set) {
     data <- observed(set)
-    seen <- .design_levels(design, data, set)
-    # Columns that were not observed together can also give a combination of
-    # levels, and a level that the data do not have.
-    data <- rbind(data, cross(names(data)))
-    levels <- .design_levels(design, data, set)
-    keep <- !duplicated(levels) & stats::complete.cases(levels)
-    if (!complete(levels[keep, , drop = FALSE])) {
-      keep <- keep & Reduce(`&`, Map(`%in%`, levels, seen))
-      if (!complete(levels[keep, , drop = FALSE])) refuse(set)
+    levels <- seen <- .design_levels(design, data, set)
+    if (nrow(seen) < prod(vapply(seen, nlevels, 1L))) {
+      # Columns that were not observed together can also give a combination of
+      # levels, and a level that the data do not have.
+      other <- tryCatch({
+        rows <- cross(names(data))
+        list(data = rows, levels = .design_levels(design, rows, set))
+      }, BayesTools_design_error = function(e) NULL)
+      data <- rbind(data, other$data)
+      levels <- rbind(levels, other$levels)
+      keep <- !duplicated(levels) & stats::complete.cases(levels)
+      data <- data[keep, , drop = FALSE]
+      levels <- levels[keep, , drop = FALSE]
     }
-    data[keep, , drop = FALSE][do.call(order, unname(rev(as.list(levels[keep, , drop = FALSE])))), , drop = FALSE]
+    # Leave out the levels without data that lack a combination, those that
+    # lack the most first.
+    while (!complete(levels)) {
+      share <- lapply(set, function(v) {
+        count <- table(as.character(levels[[v]]))
+        count[!names(count) %in% seen[[v]]] / prod(vapply(levels[set != v], function(x) length(unique(x)), 1L))
+      })
+      if (!length(unlist(share))) refuse(set)
+      i <- which.min(vapply(share, function(x) min(x, Inf), 1))
+      keep <- levels[[set[i]]] != names(which.min(share[[i]]))
+      data <- data[keep, , drop = FALSE]
+      levels <- levels[keep, , drop = FALSE]
+    }
+    data[do.call(order, unname(rev(as.list(levels)))), , drop = FALSE]
   })
   # The settings of a crossed column are those of the observed combinations.
   for (set in sets[crossed]) for (v in names(rows <- observed(set))) {
-    if (is.null(design$references[[v]]$values) && is.null(design$levels[[v]])) shared[[v]] <- sort(unique(c(shared[[v]], rows[[v]])))
+    if (is.numeric(rows[[v]])) shared[[v]] <- sort(unique(c(shared[[v]], rows[[v]])))
   }
   together <- unlist(lapply(combinations, names))
   rows <- lapply(combinations, function(x) seq_len(nrow(x)))
   names(rows) <- sprintf(".row%d", seq_along(rows))
-  grid <- expand.grid(c(lapply(stats::setNames(nm = setdiff(design$inputs, together)), settings), rows),
-                      KEEP.OUT.ATTRS = FALSE, stringsAsFactors = FALSE)
+  grid <- cross(setdiff(design$inputs, together), rows)
   for (i in seq_along(combinations)) grid[names(combinations[[i]])] <- combinations[[i]][grid[[paste0(".row", i)]], , drop = FALSE]
   for (set in sets[crossed]) {
     levels <- .design_levels(design, grid, set)

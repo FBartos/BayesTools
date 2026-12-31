@@ -150,7 +150,8 @@ basis for each categorical axis of each term. R-coded designs retain
 \code{bt_design_at()} returns a numeric matrix in the same column order.
 \code{bt_design_levels()} returns a data frame with the levels of the categorical
 predictors at each row of \code{newdata}, including those that are calls. A value
-without a level in the training data is missing.
+without a level in the training data is missing, but an unknown label of a
+categorical column that a call reads is an error.
 \code{bt_grid()} returns a predictor data frame varying the selected
 factors over their levels and selected continuous predictors over their
 training mean and one standard deviation either side. Other predictors
@@ -158,9 +159,13 @@ take their first level or training mean. It varies the data columns of a
 predictor that is a call, within the range of the training data.
 For categorical calls on numeric inputs it uses observed examples of
 the resulting levels, for several inputs from the same row. Factors that
-share a column with such a call take it from the same row as well. A term
-is refused if these settings do not give every combination of its levels. A
-numeric grid requires distinct finite settings.
+share a column with such a call take one row for each combination of their
+levels. Combinations that the data do not have are taken from crossed
+settings of the columns. A numeric predictor of the term that reads such a
+column is crossed over its values in the observed rows. A term is refused
+if these settings do not give every combination of the levels in the data.
+A level without data is left out unless they give all of its combinations.
+A numeric grid requires distinct finite settings.
 
 \code{bt_formula_axes()} returns a list with one element per predictor of
 the formula, with its data columns \code{sources}, whether it is

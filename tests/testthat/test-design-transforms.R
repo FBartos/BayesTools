@@ -127,8 +127,35 @@ test_that("factors that share columns take every combination of their levels fro
   grid <- bt_grid(design, utils::tail(design$terms, 1L))
   expect_identical(as.integer(cut((grid$x + grid$z) / 2, c(0, 4, 5, 10))), rep(1:3, 2))
   expect_identical(grid$z > grid$x, rep(c(FALSE, TRUE), each = 3))
-  design <- bt_design(~ cut((x + z) / 2, c(0, 5, 10, 90)) * factor(z > x), d)
-  expect_identical(nrow(bt_grid(design, utils::tail(design$terms, 1L))), 4L)
+  # They give the band from 5 to 6 only with z above x, and the last one never.
+  design <- bt_design(~ cut((x + z) / 2, c(0, 4, 5, 6, 10, 90)) * factor(z > x), d)
+  grid <- bt_grid(design, utils::tail(design$terms, 1L))
+  expect_identical(as.integer(cut((grid$x + grid$z) / 2, c(0, 4, 5, 6, 10, 90))), rep(c(1L, 2L, 4L), 2))
+  expect_identical(qr(bt_design_at(design, grid))$rank, 6L)
+})
+
+test_that("complete combinations of the data need no other settings", {
+  # The other settings would change the type of the function or be too many.
+  d <- data.frame(age = rep(c(32, 48, 64), 4), onset = rep(c(30, 40, 45), 4))
+  design <- bt_design(~ factor(ifelse(age >= onset, age - onset, "unknown")), d)
+  expect_equal(bt_grid(design, design$terms[2L]), d[1:3, ], ignore_attr = "row.names")
+  set.seed(1)
+  items <- as.data.frame(matrix(sample(1:10, 1700, TRUE), 100))
+  score <- paste0("cut((", paste(names(items), collapse = " + "), ") / 17, c(0, 5, 5.5, 6, 10))")
+  design <- bt_design(stats::as.formula(paste("~", score)), items)
+  expect_identical(nrow(bt_grid(design, design$terms[2L])), 4L)
+  design <- bt_design(stats::as.formula(paste("~ V1 *", score)), items)
+  expect_error(bt_grid(design, utils::tail(design$terms, 1L)), "combinations", class = "BayesTools_design_input")
+})
+
+test_that("integer and double values of a column have the same levels", {
+  d <- expand.grid(platelets = c(100000L, 200000L), dose = c(1, 4), rep = 1:6)
+  for (type in c("integer", "double")) {
+    storage.mode(d$platelets) <- type
+    design <- bt_design(~ factor(platelets / dose > 90000) * factor(platelets), d)
+    expect_identical(nrow(bt_grid(design, utils::tail(design$terms, 1L))), 4L)
+    expect_identical(bt_design_at(design, data.frame(platelets = 100000, dose = 4)), bt_design_at(design, data.frame(platelets = 100000L, dose = 4)))
+  }
 })
 
 test_that("a numeric predictor is crossed with the factor that reads its column", {
@@ -136,12 +163,17 @@ test_that("a numeric predictor is crossed with the factor that reads its column"
   design <- bt_design(~ x * factor(x > z), d, scale = FALSE)
   expect_equal(bt_grid(design, "x:factor(x > z)"), expand.grid(x = c(1, 2), z = c(0, 3)), ignore_attr = TRUE)
   # The settings give every combination that the data have.
-  set.seed(1)
+  set.seed(2)
   d <- data.frame(age = round(runif(40, 20, 60)), onset = round(runif(40, 10, 50)))
   design <- bt_design(~ age * factor(age > onset) * factor(onset > 35), d)
-  expect_identical(nrow(unique(bt_design_levels(design, d))), 4L)
-  grid <- bt_grid(design, "age:factor(age > onset):factor(onset > 35)")
-  expect_identical(nrow(unique(bt_design_levels(design, grid))), 4L)
+  first <- d[!duplicated(bt_design_levels(design, d)), ]
+  expect_identical(nrow(first), 4L)
+  crossed <- expand.grid(lapply(first, function(x) sort(unique(x))))
+  term <- "age:factor(age > onset):factor(onset > 35)"
+  expect_equal(bt_grid(design, term), crossed, ignore_attr = TRUE)
+  # factor(onset) in another term keeps all of these settings.
+  design <- bt_design(~ age * factor(age > onset) * factor(onset > 35) + factor(onset), d)
+  expect_equal(bt_grid(design, term), crossed, ignore_attr = TRUE)
 })
 
 test_that("levels at new rows use the quantities of the training data", {
