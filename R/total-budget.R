@@ -199,10 +199,10 @@ bt_total_budget_part <- function(model, multiple = NULL, ids = character()) {
     draws <- if (length(used)) bt_prior_draws(model, 40000L, used)$values else matrix(0, 40000L, 0L)
     factor <- if (is.null(multiple)) list(draws = draws, log_factor = 0) else multiple(draws)
     if (!is.list(factor) || !is.numeric(factor$draws) || !identical(dim(factor$draws), dim(draws)) || !is.numeric(factor$log_factor) ||
-        !length(factor$log_factor) %in% c(1L, nrow(draws)) || anyNA(factor$log_factor) || any(factor$log_factor == Inf)) {
+        !NROW(factor$log_factor) %in% c(1L, nrow(draws)) || NCOL(factor$log_factor) != 1L || anyNA(factor$log_factor) || any(factor$log_factor == Inf)) {
       .total_stop("Return the matrix of draws and the logarithm of a factor for each of them.")
     }
-    factor$log_factor - .log_unit(budget, factor$draws)
+    as.vector(factor$log_factor) - .log_unit(budget, factor$draws)
   })
   # A heavy tail can exceed the largest number.
   .multiply_law(budget$priors[[budget$id]], list(.group_multiples(exp(pmin(log_scale, log(.Machine$double.xmax) / 2)))))
@@ -822,9 +822,11 @@ bt_total_budget_line <- function(budget, draws, direction, open = names(budget$t
         speed = sqrt(total[, 3L]))
 }
 
-# Groups of draws for proposals of their own, from the numbers in 'group'. Draws of
-# a group with few values join the nearest group, as their spread is not known.
-.proposal_groups <- function(group, x, least = 50L) {
+# Groups of draws for proposals of their own, from the numbers in 'group'. A
+# proposal of several groups fits none of them, and their errors can cancel in the
+# check of the normalization. Only groups with too few values for a proposal join
+# the nearest group.
+.proposal_groups <- function(group, x, least = 10L) {
   groups <- sort(unique(group))
   size <- vapply(groups, function(own) length(unique(x[group == own])), 0L)
   groups <- groups[size >= least]
