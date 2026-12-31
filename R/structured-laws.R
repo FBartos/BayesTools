@@ -1405,7 +1405,8 @@ bt_structured_draws <- function(fit, term, quantity = c("coefficients", "levels"
     return(if (conditional) out else out * on)
   }
   if (quantity == "levels") {
-    axes <- names(design$levels)[names(design$levels) %in% strsplit(label, ":", fixed = TRUE)[[1L]]]
+    # The label of a distributional formula has one prefix, its variables have one each.
+    axes <- names(design$levels)[colSums(design$columns[ids, names(design$levels), drop = FALSE] != 0) > 0]
     if (!length(axes)) return(read(ids))
     # The levels have one effect for each column of a polynomial.
     wide <- .design_wide(design, label)

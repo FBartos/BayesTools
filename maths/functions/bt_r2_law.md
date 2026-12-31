@@ -13,8 +13,9 @@ Builds a threshold function from [`bt_r2_probability()`](bt_r2_probability.md) o
 ## Model and estimand of a marginal budget law
 
 Under the joint gate and allocation prior of [`bt_r2_budget()`](bt_r2_budget.md), select
-the whole budget, a leaf, a term or its random part. The target $`X`$ is
-its realized explained fraction, one leaf's SD, or a contrast of one
+the whole budget, a leaf, a term or some of its random blocks. The target $`X`$ is
+its realized explained fraction, the SD of one leaf or the combined SD of the
+selected blocks (the root of the sum of their variances), or a contrast of one
 fixed term in residual units. Let $`A`$ mean that any selected leaf is
 included. For $`P(A)>0`$ the target is the law given $`A`$ if
 `conditional`, otherwise
@@ -40,9 +41,8 @@ $`a`$ versus remaining shape $`b`$, a $`\mathrm{Beta}(a,b)`$ or one
 if $`b=0`$. `.complement_law()` reflects a fixed share $`L`$ into
 $`1-L`$ with unit absolute Jacobian, reversed bounds, swapped Beta
 shapes or reflected normal mean. Keep the corresponding block
-fraction for a single random leaf. The analytic calculation treats
-multiple random leaves of one unit as its entire random part, even
-for an unsupported proper subset.
+fraction for a single random leaf. For several random leaves of a unit
+use the share of the selected blocks in its random part, one if all are selected.
 
 **Step 3.** For whole units switching together let $`C`$ be total concentration,
 $`a`$ the selected concentration and $`b`$ the other open concentration.
@@ -62,15 +62,19 @@ any within-unit factors. SDs and coefficients use the full allocation
 law, counting all other units in $`b`$, since closing a neighbor
 leaves their scale unchanged. Under redistribution set $`S=1`$,
 using open shapes. For a selection covering all potentially open
-leaves, the redistributed fraction shortcut returns the total law
-given inclusion, omitting any extra shares.
+leaves without extra shares, the redistributed fraction is the total
+given inclusion. Several of the random blocks of a term have the sum of
+their Dirichlet weights: with weights $`w`$, their fraction is
+$`\mathrm{Beta}(\sum_{A}w,\sum_{A^c}w)`$.
 
-**Step 5.** For dependent shares `.r2_share_draws()` samples gates and normalized
+**Step 5.** For dependent shares, and for the fixed part of a term with some of its
+random blocks, `.r2_share_draws()` samples gates and normalized
 Gamma amounts, then splits halves and blocks with the declared
 action. For removal keep the paired selected and retained fractions
 for realized values. For redistribution divide by the retained sum.
-The code keeps positive selected shares as a proxy for inclusion,
-so a fixed zero multiplier discards every draw. A multidimensional exact
+The gates of the draws select those with an included leaf. The SD
+of several leaves with gates needs these draws under removal, too, since
+their sum depends on which of them are open. A multidimensional exact
 contrast includes a squared direction share. Reflect its SD law
 with equal signs, halving the positive tail and off-zero density.
 

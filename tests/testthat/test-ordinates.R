@@ -1173,3 +1173,60 @@ test_that("ordered effects in units of a parameter have their atoms", {
   expect_equal(probability(normal, 0, conditional = FALSE, nulls = list(g = zero))[["atom"]], .5)
   expect_equal(probability(prior("point", list(1)), .5), c(density = 2, below = .5, above = .5, atom = 0))
 })
+
+test_that("three weights with small concentrations keep their whole probability", {
+  n <- 2e5
+  for (alpha in list(c(1, .01, .01), c(.01, .01, .01), c(1, .1, .1), c(.5, .02, .05))) for (weights in list(c(1, 2, 4), c(-1, 2, 4))) {
+    # Gamma variables on the log scale do not underflow.
+    draws <- bt_with_seed(1, vapply(alpha, function(a) log(stats::rgamma(n, a + 1)) + log(stats::runif(n)) / a, numeric(n)))
+    draws <- exp(draws - apply(draws, 1, max))
+    share <- drop(draws %*% weights) / rowSums(draws)
+    for (total in list(prior("uniform", list(1, 2)), prior("normal", list(0, 1)))) {
+      at <- c(-.7, 1.5)
+      own <- .ordered_dirichlet3_product_prob(total, weights, alpha, at)
+      expect_equal(own$below + own$above, c(1, 1), tolerance = 1e-6)
+      for (i in seq_along(at)) {
+        t <- at[i] / share
+        probability <- bt_law_probability(total, t)
+        below <- ifelse(share > 0, probability$below, probability$above)
+        density <- probability$density / abs(share)
+        expect_lt(abs(mean(below) - own$below[i]), 4.5 * stats::sd(below) / sqrt(n) + 1e-5)
+        expect_lt(abs(mean(density) - own$density[i]), 4.5 * stats::sd(density) / sqrt(n) + 1e-3 * own$density[i] + 1e-12)
+      }
+    }
+  }
+})
+
+test_that("three weights keep their density where the first weight reaches a bound of the total", {
+  # For a uniform total on [0, 1] the density at y in (0, 1] is E(1 / S), S = 1 + R (1 + 2 Z), with
+  # Beta variables R and Z of shapes (.02, 1) and (.01, .01). Substitute R = x^50.
+  z <- function(r) vapply(r, function(r) {
+    side <- function(f) stats::integrate(function(t) f(t^100) * 100 * exp(-lbeta(.01, .01)) * (1 - t^100)^(-.99), 0, .5^(1/100), rel.tol = 1e-10)$value
+    side(function(u) 1 / (1 + r * (1 + 2 * u))) + side(function(u) 1 / (1 + r * (3 - 2 * u)))
+  }, 0)
+  exact <- stats::integrate(function(x) z(x^50), 0, 1, rel.tol = 1e-9)$value
+  at <- c(.5, 1 - 1e-7, 1 - 1e-12, 1)
+  own <- .ordered_dirichlet3_product_prob(prior("uniform", list(0, 1)), c(1, 2, 4), c(1, .01, .01), at)
+  expect_equal(own$density, rep(exact, 4), tolerance = 1e-6)
+  # Just beyond it S has to exceed the threshold, P(R > r) = 1 - r^.02.
+  own <- .ordered_dirichlet3_product_prob(prior("uniform", list(0, 1)), c(1, 2, 4), c(1, .01, .01), 1 + 2e-6)
+  expect_equal(own$density, exact - mean(c(1e-6, 2e-6, 2e-6/3)^.02), tolerance = .02)
+
+  # Laws that jump, vanish or have a pole at the bound
+  n <- 4e5
+  alpha <- c(.5, .1, .2)
+  draws <- bt_with_seed(1, vapply(alpha, function(a) log(stats::rgamma(n, a + 1)) + log(stats::runif(n)) / a, numeric(n)))
+  draws <- exp(draws - apply(draws, 1, max))
+  share <- drop(draws %*% c(.3, 1, 2)) / rowSums(draws)
+  rest <- drop(draws %*% c(0, .7, 1.7)) / rowSums(draws)
+  for (total in list(prior("uniform", list(.1, .7)), prior("beta", list(2, 1.5)), prior("beta", list(2, .9)))) {
+    y <- .3 * total$upper
+    density <- if (total$distribution == "uniform") (y / share >= .1) / .6 else {
+      shape <- total$parameters
+      y / share * (rest / share)^(shape$beta - 1) / beta(shape$alpha, shape$beta)
+    }
+    density <- density / share
+    own <- .ordered_dirichlet3_product_prob(total, c(.3, 1, 2), alpha, y)$density
+    expect_lt(abs(mean(density) - own), 4.5 * stats::sd(density) / sqrt(n) + 1e-3 * own)
+  }
+})

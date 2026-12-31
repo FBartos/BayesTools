@@ -520,36 +520,42 @@ bt_gate_sum <- function(prior, values, given = character(), offset = 0, nodes = 
   values <- values[prior$terms]
   condition <- setdiff(given, prior$total)
   counts <- isTRUE(prior$exchangeable)
-  merge <- function(value, open, mass) {
+  # 'size' is the sum of the magnitudes. A smaller rest of opposite values is zero.
+  merge <- function(value, open, mass, size) {
     keep <- mass > 0
-    value <- signif(value[keep], 12)
-    key <- match(value, value) + length(value)*open[keep]
+    value <- ifelse(abs(value[keep]) <= 1e-12*size[keep], 0, value[keep])
+    near <- signif(value, 12)
+    key <- match(near, near) + length(value)*open[keep]
     first <- !duplicated(key)
-    list(value = value[first], open = open[keep][first],
+    list(value = value[first], open = open[keep][first], size = size[keep][first],
          mass = as.vector(rowsum(mass[keep], match(key, key[first]), reorder = TRUE)))
   }
   if (is.null(prior$stride) || counts) {
     # Independent gates carry their probabilities, exchangeable ones the
     # number of configurations.
-    out <- list(value = 0, open = 0, mass = 1)
+    out <- list(value = 0, open = 0, mass = 1, size = 0)
     for (id in prior$terms) {
       p <- if (counts) c(1, 1) else c(1 - prior$reference[[id]], prior$reference[[id]])
       if (id %in% condition) p[1L] <- 0
-      out <- merge(c(out$value, out$value + values[[id]]), c(out$open, out$open + counts), c(p[1L]*out$mass, p[2L]*out$mass))
+      out <- merge(c(out$value, out$value + values[[id]]), c(out$open, out$open + counts), c(p[1L]*out$mass, p[2L]*out$mass),
+                   c(out$size, out$size + abs(values[[id]])))
       if (length(out$mass) > 65536L) .model_stop("The gates have too many different values.", "BayesTools_gate_prior_unavailable")
     }
     if (counts) out$mass <- out$mass*.gate_open_cells(prior)[1 + out$open]
     else if (!is.null(prior$total)) out$mass <- out$mass*prior$reference[[prior$total]]
   } else {
     mass <- .gate_open_cells(prior)*(.gate_sums(prior$terms %in% condition) == length(condition))
-    out <- list(value = .gate_sums(values), open = 0*mass, mass = mass)
+    out <- list(value = .gate_sums(values), open = 0*mass, mass = mass, size = .gate_sums(abs(values)))
   }
   out$value <- out$value + offset
+  out$size <- out$size + abs(offset)
   if (!is.null(prior$total) && !length(given)) {
     out$value <- c(out$value, 0)
+    out$size <- c(out$size, 0)
     out$mass <- c(out$mass, 1 - prior$reference[[prior$total]])
   }
-  out <- merge(out$value, 0*out$value, out$mass)
+  out <- merge(out$value, 0*out$value, out$mass, out$size)
+  out$value <- signif(out$value, 12)
   if (!length(out$mass)) .model_stop("No configuration opens these gates.", "BayesTools_gate_prior_error")
   order <- order(out$value)
   value <- out$value[order]

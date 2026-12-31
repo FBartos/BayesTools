@@ -44,13 +44,13 @@ unknown additive constant $`\sum_j\log C_j`$ on the log scale.
    Otherwise include the state prior-to-proposal mass ratio in the
    scores of both bridge samples.
 4. `.mark_improper()` records the sorted IDs and laws of improper prior
-   owners and auxiliaries from `.improper_priors()` for `.evidence_rows()`.
+   owners, auxiliaries and `extra` coordinates from `.improper_priors()`
+   for `.evidence_rows()`.
 
 ## What must not change
 
 The unknown constants cancel only for shared improper measures in the
 same units. Names alone cannot establish that the units or factors agree.
-The comparison check misses improper laws supplied through `extra`.
 
 ## Decisions
 

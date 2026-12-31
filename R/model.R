@@ -655,8 +655,8 @@ NULL
 #' @details
 #' Only draws that include a gated coordinate count. A sparse Beta variable is
 #' checked on the logit scale when its logit is monitored in
-#' `model$logit_nodes`. Point laws, mixtures and coordinates declared
-#' structurally fixed are skipped.
+#' `model$logit_nodes`. In mixtures, draws at a point component do not count.
+#' Point laws and coordinates declared structurally fixed are skipped.
 #'
 #' @returns A character vector.
 #'
@@ -673,10 +673,17 @@ bt_frozen <- function(fit, minimum = 100L) {
   draws <- function(node) unlist(lapply(fit$execution$chains, function(chain) chain[, node]), use.names = FALSE)
   Filter(function(id) {
     law <- model$priors[[id]]
-    if (identical(law$distribution, "point") || inherits(law, "bt_mixture") || isTRUE(unname(model$structured$atom[id]))) return(FALSE)
+    if (identical(law$distribution, "point") || isTRUE(unname(model$structured$atom[id]))) return(FALSE)
     x <- draws(if (id %in% names(model$logit_nodes)) model$logit_nodes[[id]] else model$bindings[[id]])
+    keep <- rep(TRUE, length(x))
     group <- model$groups[[id]]
-    if (group %in% names(model$gates)) x <- x[fit$events[, group]]
+    if (group %in% names(model$gates)) keep <- keep & fit$events[, group]
+    # The spikes of a mixture repeat their value by design.
+    if (inherits(law, "bt_mixture")) {
+      points <- vapply(law$laws, function(part) part$distribution == "point", NA)
+      keep <- keep & !points[fit$choices[[id]]$on]
+    }
+    x <- x[keep]
     length(x) >= minimum && all(x == x[1L])
   }, intersect(names(model$priors), names(model$bindings)))
 }

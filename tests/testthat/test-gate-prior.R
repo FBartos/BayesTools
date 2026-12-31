@@ -556,3 +556,15 @@ test_that("heredity excludes interactions without their lower-order terms", {
   expect_error(bt_gate_heredity(lower, "some"), "heredity", class = "BayesTools_gate_prior_error")
   expect_error(bt_gate_prior(p[-1], weight = bt_gate_heredity(lower)), "all gates", class = "BayesTools_gate_prior_error")
 })
+
+test_that("opposite values of two gates cancel", {
+  gates <- bt_gate_prior(c(a = .5, b = .5))
+  for (value in c(.5, 1/3, .1, 1e-8, 7e5/3)) {
+    expect_equal(bt_gate_sum(gates, c(a = value, b = -value)), data.frame(value = c(-value, 0, value), probability = c(.25, .5, .25)))
+  }
+  sums <- bt_gate_sum(bt_gate_prior(c(a = .5, b = .5, c = .5)), c(a = .1, b = .2, c = -.3))
+  expect_identical(sum(sums$value == 0), 1L)
+  expect_equal(sums$probability[sums$value == 0], .25)
+  # An offset can cancel as well. Small values stay.
+  expect_equal(bt_gate_sum(gates, c(a = 1/3, b = 1e-9), offset = -1/3)$value, c(-1/3, -1/3 + 1e-9, 0, 1e-9))
+})

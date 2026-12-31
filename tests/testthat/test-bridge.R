@@ -105,3 +105,38 @@ test_that("bridge rank and repetition diagnostics retain counts and failed ident
   expect_s3_class(err, "BayesTools_marglik_repetition_failure")
   expect_identical(err$repetitions$repetition, 2L)
 })
+
+test_that("improper priors of extra coordinates enter the comparison", {
+  skip_if_not_installed("rjags")
+  fit <- bt_fit(bt_model("model { y ~ dnorm(mu, 1) }", list(y = .1), list(mu = prior("normal", list(0, 1)))),
+                chains = 2L, sample = 300L, seed = 1L)
+  gated <- bt_fit(bt_model("model { y ~ dnorm(mu, 1) }", list(y = .1), list(mu = prior("normal", list(0, 1))),
+                           nulls = list(mu = prior("point", list(0)))), chains = 2L, sample = 300L, seed = 1L)
+  likelihood <- function(x) stats::dnorm(.1, x[["mu"]], 1, log = TRUE) + stats::dnorm(x[["z"]], 0, 1, log = TRUE)
+  bridge <- function(fit, law) {
+    extra <- function(draws) list(values = matrix(bt_with_seed(3, stats::rnorm(nrow(draws))), dimnames = list(NULL, "z")), laws = list(z = law))
+    bt_bridge(fit, likelihood, extra = extra, seed = 1L)$bridge
+  }
+  for (own in list(fit, gated)) {
+    flat <- bridge(own, prior_jeffreys("location"))
+    proper <- bridge(own, prior("normal", list(0, 1)))
+    expect_identical(flat$improper_priors, c(z = "flat"))
+    expect_null(proper$improper_priors)
+    expect_error(bf(flat, proper), "'z'", class = "BayesTools_improper_prior_mismatch")
+    expect_s3_class(bf(flat, flat), "bt_bf")
+  }
+
+  # Discrete states with different improper priors have no relative probability.
+  state <- rep_len(c("A", "B"), nrow(as.matrix(fit$population)))
+  states <- function(flat) {
+    extra <- function(key, rows, physical) {
+      list(values = matrix(bt_with_seed(3, stats::rnorm(length(rows))), dimnames = list(NULL, "z")),
+           laws = list(z = if (key %in% flat) prior_jeffreys("location") else prior("normal", list(0, 1))))
+    }
+    bt_bridge(fit, likelihood, discrete = list(state = state, log_prior = log(c(A = .5, B = .5)), extra = extra), seed = 1L)$bridge
+  }
+  expect_error(states("A"), class = "BayesTools_improper_prior_mismatch")
+  expect_error(states("B"), class = "BayesTools_improper_prior_mismatch")
+  expect_identical(states(c("A", "B"))$improper_priors, c(z = "flat"))
+  expect_null(states(character())$improper_priors)
+})

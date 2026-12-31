@@ -21,7 +21,17 @@
   out <- lapply(seq_along(names), function(i) {
     get(names[i], envir = if (names[i] %in% .transform_splines) asNamespace("splines") else if (in_stats[i]) asNamespace("stats") else baseenv())
   })
-  list2env(c(stats::setNames(out, names), typed = .transform_typed, smooth_part = .smooth_part), parent = emptyenv())
+  own <- list("+" = .transform_double(`+`), "-" = .transform_double(`-`), "*" = .transform_double(`*`), typed = .transform_typed, smooth_part = .smooth_part)
+  list2env(utils::modifyList(stats::setNames(out, names), own), parent = emptyenv())
+}
+
+# Sums and products of integers, which can overflow
+.transform_double <- function(operator) {
+  function(e1, e2) {
+    if (missing(e2)) return(operator(e1))
+    if (is.integer(e1) && is.integer(e2)) e1 <- as.double(e1)
+    operator(e1, e2)
+  }
 }
 
 # ifelse() has the type of the branches that the rows select. Its values take
@@ -31,7 +41,8 @@
   if (is.character(value) || type == "logical" && !is.logical(value)) {
     stop("ifelse() has ", type, " values in the training data and other values in the new data.", call. = FALSE)
   }
-  if (type == "numeric") as.double(value) else value
+  if (type == "logical") return(value)
+  if (type == "integer" && all(.transform_whole(value), na.rm = TRUE)) as.integer(value) else as.double(value)
 }
 
 # See `.transform_bind()` for evaluation of the trained expression.
@@ -194,7 +205,7 @@
     if (name == "cut" && length(node$breaks) < 2L) .transform_stop(label, "Supply the break points of cut(), not their number.")
     if (name == "ifelse") {
       value <- evaluate(node)
-      node <- call("typed", node, if (is.character(value)) "character" else if (is.numeric(value)) "numeric" else "logical")
+      node <- call("typed", node, if (is.character(value)) "character" else if (is.integer(value)) "integer" else if (is.numeric(value)) "numeric" else "logical")
     } else if (name == "poly") {
       # poly() reads a second predictor with one row as the degree.
       if (sum(rows) > 1L) node[[1L]] <- quote(polym)
@@ -229,9 +240,13 @@
     if (is.logical(x)) "logical" else if (is.numeric(x) && (!is.object(x) || inherits(x, "AsIs"))) "numeric" else "other"
 }
 
+# Values that an integer column can have
+.transform_whole <- function(x) x == trunc(x) & abs(x) <= .Machine$integer.max
+
 # The data columns of a call with the types and levels of the training data. A
 # comparison or poly() of an ordered factor depends on all of its levels, and
-# not on those of the new data.
+# not on those of the new data. As text, 100000 is "100000" in an integer column
+# and "1e+05" in a double one.
 # See `.transform_bind()` for restoration of fitted types and levels.
 .transform_restore <- function(transform, data) {
   missing <- setdiff(transform$sources, names(data))
@@ -245,7 +260,11 @@
         if (type == "numeric") "numeric" else "categorical", " values of ", name, ".")
     }
     levels <- transform$levels[[name]]
-    if (is.null(levels)) return(x)
+    if (is.null(levels)) {
+      if (now != "numeric") return(x)
+      integer <- if (is.null(transform$types)) is.integer(x) else name %in% transform$integer && all(.transform_whole(x))
+      return(if (integer) as.integer(x) else as.double(x))
+    }
     x <- as.character(x)
     if (!all(x %in% levels)) .design_stop(paste("Missing or unknown factor level for", name), "BayesTools_design_level")
     switch(type, character = x, logical = x == "TRUE", factor(x, levels = levels, ordered = type == "ordered"))
@@ -253,14 +272,26 @@
 }
 
 # Coordinates of one transformed predictor: a numeric vector or matrix, or a
-# categorical vector
+# categorical vector. With 'unknown', a value without a fitted level is missing.
 # See `.transform_bind()` for evaluation with training quantities held fixed.
-.transform_values <- function(transform, data) {
+.transform_values <- function(transform, data, unknown = FALSE) {
   columns <- .transform_restore(transform, data)
   label <- transform$label
   n <- nrow(data)
-  value <- tryCatch(.transform_eval(transform$bound, columns), error = function(e) .transform_stop(label, conditionMessage(e)))
-  if (is.logical(value) && anyNA(value)) value <- as.double(value)
+  # Numbers as text have the format of the session that built the design.
+  old <- options(transform$text)
+  on.exit(options(old))
+  evaluate <- function(columns) {
+    tryCatch(.transform_eval(transform$bound, columns), error = function(e) .transform_stop(label, conditionMessage(e)))
+  }
+  # Fractions in an integer column do not change the text of its other rows.
+  groups <- if (n && length(transform$integer)) split(seq_len(n), lapply(data[transform$integer], .transform_whole), drop = TRUE)
+  if (length(groups) > 1L) {
+    parts <- lapply(unname(groups), function(rows) evaluate(.transform_restore(transform, data[rows, , drop = FALSE])))
+    back <- order(unlist(groups))
+    value <- if (is.matrix(parts[[1L]])) do.call(rbind, parts)[back, , drop = FALSE] else do.call(c, parts)[back]
+  } else value <- evaluate(columns)
+  if (!unknown && is.logical(value) && anyNA(value)) value <- as.double(value)
   if (is.numeric(value)) {
     if (length(dim(value)) == 2L && ncol(value) > 1L) {
       value <- matrix(value, nrow(value), dimnames = list(NULL, colnames(value)))
@@ -270,7 +301,11 @@
     if (bad) .transform_stop(label, "It has no finite value in ", bad, " of ", n, " rows.")
   } else {
     if (!.design_categorical(value) || length(value) != n) .transform_stop(label, "It needs one value per row.")
-    if (anyNA(value)) .design_stop(paste("Missing or unknown factor level for", label), "BayesTools_design_level")
+    if (!unknown && anyNA(value)) {
+      given <- identical(transform$call[[1L]], quote(factor)) && length(transform$call) > 2L
+      .design_stop(paste0("Missing or unknown factor level for ", label, if (given)
+        ". Write the levels in the call as text with the spelling of the values, such as \"100000\""), "BayesTools_design_level")
+    }
   }
   value
 }
@@ -280,6 +315,8 @@
   transform <- list(label = label, call = call, sources = .transform_sources(call, label, names(data)))
   columns <- .transform_restore(transform, data)
   transform$types <- vapply(columns, .transform_type, "")
+  transform$integer <- names(columns)[vapply(columns, is.integer, NA)]
+  transform$text <- options("scipen", "OutDec")
   # New rows with a level that the training data do not have are refused, as
   # for a factor that is a predictor itself.
   transform$levels <- lapply(columns[transform$types != "numeric"], function(x) {
