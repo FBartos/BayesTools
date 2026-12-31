@@ -57,14 +57,20 @@ bt_density_control <- function(method = "qCMDE", control = NULL) {
 }
 
 # The fitted proposal depends only on the nuisance chart. A rank-deficient
-# predictor block has the same span as its independent QR columns.
-.chen_weight <- function(x, nuisance, lo, hi, stratum = NULL) {
+# predictor block has the same span as its independent QR columns. Several strata
+# have proposals of their own. The weight is missing in those with fewer values
+# than 'least', whose proposal would not be reliable.
+.chen_weight <- function(x, nuisance, lo, hi, stratum = NULL, least = 50L) {
   type <- ifelse(is.finite(lo), 1L, 0L) + ifelse(is.finite(hi), 2L, 0L)
   keys <- if (is.null(stratum)) as.character(type) else paste(type, stratum, sep = ":")
   log_w <- rep(-Inf, length(x))
   fallback <- 0L
   for (key in unique(keys)) {
     i <- which(keys == key)
+    if (length(unique(stratum)) > 1L && length(unique(x[i])) < least) {
+      log_w[i] <- NA_real_
+      next
+    }
     kind <- type[i[1L]]
     z <- x[i]
     jac <- 0

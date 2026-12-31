@@ -71,7 +71,9 @@ exponentiating very large candidate values in the outer panels.}
 \code{inverse} supplies normalized \code{log_density} directly, bypassing
 row-kernel normalization and IWMDE proposal weighting.}
 \item{stratum}{Optional per-draw stratum identifier vector used to group
-disjoint branch scales during numerical normalization and IWMDE proposal fitting.}
+disjoint branch scales during numerical normalization and IWMDE proposal fitting.
+The rows of a stratum with fewer than 50 values use their normalized conditional
+density, as in qCMDE, because a proposal from so few values is not reliable.}
 \item{inverse}{Optional function of row indices and evaluation values for
 a conditional, one-to-one transformation. Return a list of the corresponding
 original coordinates (\code{value}) and log absolute inverse derivative

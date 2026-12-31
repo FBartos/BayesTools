@@ -831,5 +831,5 @@ test_that("a part of the residual uses the same draws as its unit variance", {
   p <- c(.01, .025, .5, .975, .99)
   expect_equal(bt_cdf(wide, bt_quantile(wide, p)), p, tolerance = 1e-5)
   for (share in list(c(1, Inf), c(0, 1))) expect_error(bt_total_budget_fraction(budget$priors$tau, list(share)), class = "BayesTools_total_budget_error")
-  for (result in list(1, list(draws = 1, log_factor = 0))) expect_error(bt_total_budget_part(model, function(draws) result, "g"), class = "BayesTools_total_budget_error")
+  for (result in list(1, list(draws = 1, log_factor = 0), list(draws = matrix(.5, 40000, 1, dimnames = list(NULL, "g")), log_factor = array(0, c(1, 1, 2))))) expect_error(bt_total_budget_part(model, function(draws) result, "g"), class = "BayesTools_total_budget_error")
 })

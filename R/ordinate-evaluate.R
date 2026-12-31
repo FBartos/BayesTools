@@ -157,6 +157,8 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
       r <- r_all[loc_idx]
       x_pool <- if (is.null(stratum)) x[!direct_mask] else x[!direct_mask & stratum == st_val]
       scale <- stats::sd(x_pool)
+      # A stratum of a single value has the scale of all draws.
+      if (!is.null(stratum) && !isTRUE(scale > 0)) scale <- stats::sd(x[!direct_mask])
       if (!is.finite(scale) || scale <= 0) .ordinate_error("Continuous target has no usable spread.")
       # Detect separated concentrations (recursive local-scale gaps) and sharp
       # embedded modes via a direct vectorized kernel scan across segment draws
@@ -985,7 +987,11 @@ bt_ordinate <- function(x, at, log_kernel = NULL, gaussian = NULL, nuisance = NU
     adjustment[nd_sel] <- log_w_all[rows[nd_sel]] - baseline
     # The integral of each importance-weighted row equals w(x)/p(x|nuisance).
     # Exclude direct rows that bypass proposal weighting via map$log_density.
-    check <- abs(mean(exp(adjustment[nd_sel] + log_mass[nd_sel])) - 1)
+    # Rows of strata without a proposal use their normalized conditional density.
+    exact_row <- is.na(adjustment)
+    adjustment[exact_row] <- -log_mass[exact_row]
+    own <- nd_sel[!exact_row[nd_sel]]
+    check <- if (length(own)) abs(mean(exp(adjustment[own] + log_mass[own])) - 1) else max(error)
   }
   mass <- 1
   mass_mcse <- 0

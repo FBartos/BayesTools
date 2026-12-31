@@ -199,7 +199,7 @@ bt_total_budget_part <- function(model, multiple = NULL, ids = character()) {
     draws <- if (length(used)) bt_prior_draws(model, 40000L, used)$values else matrix(0, 40000L, 0L)
     factor <- if (is.null(multiple)) list(draws = draws, log_factor = 0) else multiple(draws)
     if (!is.list(factor) || !is.numeric(factor$draws) || !identical(dim(factor$draws), dim(draws)) || !is.numeric(factor$log_factor) ||
-        !NROW(factor$log_factor) %in% c(1L, nrow(draws)) || NCOL(factor$log_factor) != 1L || anyNA(factor$log_factor) || any(factor$log_factor == Inf)) {
+        !length(factor$log_factor) %in% c(1L, nrow(draws)) || NROW(factor$log_factor) != length(factor$log_factor) || anyNA(factor$log_factor) || any(factor$log_factor == Inf)) {
       .total_stop("Return the matrix of draws and the logarithm of a factor for each of them.")
     }
     as.vector(factor$log_factor) - .log_unit(budget, factor$draws)
@@ -822,18 +822,6 @@ bt_total_budget_line <- function(budget, draws, direction, open = names(budget$t
         speed = sqrt(total[, 3L]))
 }
 
-# Groups of draws for proposals of their own, from the numbers in 'group'. A
-# proposal of several groups fits none of them, and their errors can cancel in the
-# check of the normalization. Only groups with too few values for a proposal join
-# the nearest group.
-.proposal_groups <- function(group, x, least = 10L) {
-  groups <- sort(unique(group))
-  size <- vapply(groups, function(own) length(unique(x[group == own])), 0L)
-  groups <- groups[size >= least]
-  if (length(groups) < 2L) return(NULL)
-  max.col(-abs(outer(group, groups, "-")), ties.method = "first")
-}
-
 # The bt_ordinate_plan() of a quantity 'x' of every draw that moves coordinates of
 # the budget by 'direction' per unit. 'log_kernel' has all factors of the
 # posterior besides the prior of the budget. The density is smooth in
@@ -869,7 +857,7 @@ bt_total_budget_plan <- function(budget, x, draws, direction, open, log_kernel, 
   plan <- bt_ordinate_plan(
     x = to(all, x), gaussian = gaussian, nuisance = nuisance, lower = to(all, lower), upper = to(all, upper),
     # IWMDE needs a proposal of its own for each of the two coordinates.
-    stratum = .proposal_groups(as.integer(smooth), x),
+    stratum = if (length(unique(smooth)) == 2L) as.integer(smooth),
     log_kernel = function(i, u) {
       value <- pmin(pmax(ifelse(smooth[i], center[i] + scale[i] * sinh(u), u), lower[i]), upper[i])
       out <- rep(-Inf, length(i))
@@ -941,7 +929,7 @@ bt_total_budget_polar <- function(budget, part = c("total", "R2"), draws, open, 
   plan <- bt_ordinate_plan(
     x = angle(now$R2), lower = angle(lower), upper = angle(budget$share$upper), nuisance = nuisance,
     # The prior of the share depends on the concentration of the open terms.
-    stratum = if (!budget$redistribute) .proposal_groups(signif(drop(states %*% budget$alpha), 12L), now$R2),
+    stratum = if (!budget$redistribute) signif(drop(states %*% budget$alpha), 12L),
     log_kernel = function(i, u) log_kernel(i, u) + log(pmax(sin(2 * u), .Machine$double.xmin)),
     inverse = function(i, at) {
       inside <- at >= lower[i] & at <= budget$share$upper
