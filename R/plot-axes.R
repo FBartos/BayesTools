@@ -92,7 +92,8 @@
 #'   and optionally `y2`. For layout resolution `legend` is a logical
 #'   override. For plot construction it is a list of legend settings.
 #'   With fixed tick positions, `gap` in the axis `x` gives two positions
-#'   between which the axis line is not drawn, for example before a tick `Inf`.
+#'   between which the axis line is not drawn, for example before a tick
+#'   labelled `"Inf"`. The labels `"Inf"` and `"-Inf"` show the infinity sign.
 #' @param spec,x,data A `bt_plot_spec`, `bt_plot_collection`, or coercible object.
 #' @param xlim,ylim,ylim2 Optional explicit horizontal, primary vertical, and secondary probability limits.
 #' @param x_range Default x-window policy: `"union"` (default) or `"posterior"`.

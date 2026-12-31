@@ -523,6 +523,14 @@ bt_device_state <- function() .bt_active_base_state()
   make.unique(keys, sep = "_")
 }
 
+# Ticks labelled 'Inf' show the infinity sign. Plotmath has it on every graphics device.
+.bt_axis_labels <- function(labels) {
+  if (!is.character(labels) || !any(labels %in% c("Inf", "-Inf"))) return(labels)
+  as.expression(lapply(labels, function(label) {
+    switch(label, `Inf` = quote(infinity), `-Inf` = quote(-infinity), label)
+  }))
+}
+
 # The parts of the x-axis line around a gap, which is not drawn. A tick that is alone
 # beyond the gap, such as 'Inf', has a short line of its own.
 .bt_axis_parts <- function(ax) {
@@ -560,7 +568,7 @@ bt_device_state <- function() .bt_active_base_state()
                                    las = ax_las, cex.axis = cex.axis), ax_clean), quote = TRUE)
   } else {
     ticks <- .bt_or(ax$ticks, graphics::axTicks(side))
-    labs <- .bt_or(ax$labels, .bt_format_ticks(ticks))
+    labs <- .bt_axis_labels(.bt_or(ax$labels, .bt_format_ticks(ticks)))
     parts <- .bt_axis_parts(ax)
     if (is.null(parts)) {
       do.call(graphics::axis, c(list(side = side, at = ticks, labels = labs,
@@ -1042,9 +1050,9 @@ ggplot_add.bt_gg_overlay <- function(object, plot, ...) {
   x_is_std <- isTRUE(ax_x$explicit) && !isTRUE(ax_x$categorical) && is.null(ax_x$fixed_ticks)
   y_is_std <- isTRUE(ax_y$explicit) && !isTRUE(ax_y$categorical) && is.null(ax_y$fixed_ticks)
   x_breaks <- if (x_is_std) ggplot2::waiver() else ax_x$ticks
-  x_labels <- if (x_is_std) ggplot2::waiver() else .bt_or(ax_x$labels, ggplot2::waiver())
+  x_labels <- if (x_is_std) ggplot2::waiver() else .bt_axis_labels(.bt_or(ax_x$labels, ggplot2::waiver()))
   y_breaks <- if (y_is_std) ggplot2::waiver() else ax_y$ticks
-  y_labels <- if (y_is_std) ggplot2::waiver() else .bt_or(ax_y$labels, ggplot2::waiver())
+  y_labels <- if (y_is_std) ggplot2::waiver() else .bt_axis_labels(.bt_or(ax_y$labels, ggplot2::waiver()))
 
   x_scale <- if (isTRUE(ax_x$reverse)) {
     ggplot2::scale_x_reverse(breaks = x_breaks, labels = x_labels,

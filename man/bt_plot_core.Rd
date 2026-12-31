@@ -245,7 +245,8 @@ describing the plot. Supply a list of layers and axes named \code{x}, \code{y}
 and optionally \code{y2}. For layout resolution \code{legend} is a logical
 override. For plot construction it is a list of legend settings.
 With fixed tick positions, \code{gap} in the axis \code{x} gives two positions
-between which the axis line is not drawn, for example before a tick \code{Inf}.}
+between which the axis line is not drawn, for example before a tick
+labelled \code{"Inf"}. The labels \code{"Inf"} and \code{"-Inf"} show the infinity sign.}
 
 \item{...}{For \code{combine_plots()}, two or more objects coercible to plots
 of one kind, separately or in a list. Fixed horizontal tick positions

@@ -746,7 +746,11 @@ test_that("the line of the x-axis leaves out a declared gap", {
   # A window that ends before the gap has an ordinary axis.
   expect_null(parts(panel(c(40, 46)), xlim = c(0, 30)))
   expect_equal(parts(combine_plots(panel(c(40, 46)), panel(c(40, 46)), labels = c("a", "b"))), alone)
-  drawn <- ggplot2::ggplot_build(bt_draw_plot(panel(c(40, 46)), "ggplot"))$data
+  expect_identical(.bt_axis_labels(c("-Inf", "0", "Inf")), as.expression(list(quote(-infinity), "0", quote(infinity))))
+  expect_identical(.bt_axis_labels(c("0", "1")), c("0", "1"))
+  chart <- ggplot2::ggplot_build(bt_draw_plot(panel(c(40, 46)), "ggplot"))
+  expect_identical(chart$layout$panel_params[[1L]]$x$get_labels()[[4L]], quote(infinity))
+  drawn <- chart$data
   expect_true(any(vapply(drawn, function(d) identical(as.numeric(d$xend), as.numeric(alone[, 2L])), logical(1))))
   grDevices::pdf(NULL)
   on.exit(grDevices::dev.off(), add = TRUE)
