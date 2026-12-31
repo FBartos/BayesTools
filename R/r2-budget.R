@@ -413,18 +413,9 @@ bt_r2_gate_prior <- function(model, budget, weights = NULL, weight = NULL, gates
     fixed <- names(included)[included == 1]
     always <- if (length(total)) fixed else character()
     own <- split(leaves$id, leaves$term)[intersect(unique(design$terms), names(included)[included > 0 & included < 1])]
-    base <- setdiff(unique(design$terms), c(names(own), always, names(included)[included == 0]))
-    X <- design$matrix
-    weights <- .r2_weights(weights, nrow(X))
-    if (!is.null(weights)) {
-      # Weights round values far from zero differently in every row.
-      if ("intercept" %in% base) {
-        columns <- design$terms != "intercept"
-        X[, columns] <- sweep(X[, columns, drop = FALSE], 2L, X[which(weights > 0)[1L], columns])
-      }
-      X <- X * sqrt(weights / sum(weights))
-    }
-    dilute <- function(terms, always) bt_gate_dilution(X, design$terms, design$sources, terms, r2$dilution, always, base)
+    absent <- names(included)[included == 0]
+    open <- c(names(own), always)
+    dilute <- function(terms, always) .dilution_weight(design, weights, r2$dilution, terms, always, absent, open)
     if (length(own)) {
       by_term <- dilute(names(own), always)
       weight <- function(states) by_term(do.call(cbind, lapply(own, function(id) {
@@ -437,6 +428,25 @@ bt_r2_gate_prior <- function(model, budget, weights = NULL, weight = NULL, gates
   }
   bt_gate_prior(model$inclusion[c(terms, own_weight, total)], rate = rate, total = if (length(total)) total,
                 required = length(total) && length(terms) && !length(compulsory), weight = weight)
+}
+
+# The log weight of the configurations of 'terms' from the correlations of their
+# columns. The terms in 'always' are open in every configuration and count,
+# and those in 'absent' are not part of the regression. The others besides 'open'
+# are its base.
+.dilution_weight <- function(design, weights, power, terms, always = character(), absent = character(), open = c(terms, always)) {
+  base <- setdiff(unique(design$terms), c(open, absent))
+  X <- design$matrix
+  weights <- .r2_weights(weights, nrow(X))
+  if (!is.null(weights)) {
+    # Weights round values far from zero differently in every row.
+    if ("intercept" %in% base) {
+      columns <- design$terms != "intercept"
+      X[, columns] <- sweep(X[, columns, drop = FALSE], 2L, X[which(weights > 0)[1L], columns])
+    }
+    X <- X * sqrt(weights / sum(weights))
+  }
+  bt_gate_dilution(X, design$terms, design$sources, terms, power, if (is.null(always)) character() else always, base)
 }
 
 # The 'budget' argument of bt_gaussian_sampler(), or NULL when the joint

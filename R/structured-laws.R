@@ -964,11 +964,11 @@ bt_ordered_contrast <- function(unit, weights) {
         if (x == 0) c(0, 0) else range(x * interval)
       }, numeric(2))
       on <- parts$open[, x$unit$term]
-      lo[on, ] <- sweep(lo[on, , drop = FALSE], 2L, extrema[1L, ], .sum_ends)
-      hi[on, ] <- sweep(hi[on, , drop = FALSE], 2L, extrema[2L, ], .sum_ends)
+      lo[on, ] <- sweep(lo[on, , drop = FALSE], 2L, extrema[1L, ], bt_add_constants)
+      hi[on, ] <- sweep(hi[on, , drop = FALSE], 2L, extrema[2L, ], bt_add_constants)
     }
-    lower <- .sum_ends(lower, apply(lo, 1L, min))
-    upper <- .sum_ends(upper, apply(hi, 1L, max))
+    lower <- bt_add_constants(lower, apply(lo, 1L, min))
+    upper <- bt_add_constants(upper, apply(hi, 1L, max))
   }
   list(lower = lower, upper = upper, ids = as.character(ids))
 }

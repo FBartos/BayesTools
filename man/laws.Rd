@@ -8,6 +8,8 @@
 \alias{bt_cdf}
 \alias{bt_quantile}
 \alias{bt_tail_index}
+\alias{bt_light_tails}
+\alias{bt_zero_order}
 \title{Declare and evaluate a scalar prior law}
 \description{The invchi law takes scale and degrees of freedom. Its reciprocal square has Gamma shape df/2 and rate df times scale squared divided by two.
 Use the same distribution, parameters and effective support for JAGS code,
@@ -32,7 +34,11 @@ bt_cdf(law, x)
 
 bt_quantile(law, p)
 
-bt_tail_index(law)
+bt_tail_index(law, side = 0)
+
+bt_light_tails(law)
+
+bt_zero_order(law)
 }
 \arguments{
 \item{distribution}{A distribution name from the list below.}
@@ -43,6 +49,7 @@ is enough for one-sided truncation. Limits intersect the natural support.}
 scale the density of the law.}
 \item{contrast}{Factor coding, one of \code{"meandif"}, \code{"orthonormal"},
 \code{"treatment"} (also \code{"dummy"}) or \code{"independent"}.}
+\item{side}{\code{-1} or \code{1} for the negative or positive values only.}
 \item{type}{Kind of the parameter: \code{"location"} for the density 1 on the
 real line, \code{"scale"} for \eqn{1/\sigma} on the positive numbers, and
 \code{"gamma_shape"} for \eqn{\sqrt{\psi_1(a) - 1/a}}, the Jeffreys prior of the
@@ -146,6 +153,9 @@ The remaining functions return numeric vectors with one result per input
 value or, for \code{bt_rng()}, one per requested draw. \code{bt_tail_index()}
 returns the order below which the absolute moments of the law are finite, \code{Inf} if
 all are. The mean needs an index above one and the variance an index above two.
+\code{bt_light_tails()} returns whether the law is normal or bounded.
+\code{bt_zero_order()} returns the power of a small distance from zero to which the
+probability within this distance is proportional, \code{Inf} if it vanishes faster.
 }
 \examples{
 tau <- prior("normal", list(mean = 0, sd = 0.25), truncation = list(lower = 0))

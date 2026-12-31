@@ -9,7 +9,8 @@ split_model <- function(formula, r2 = prior_R2(), terms = NULL, total_inclusion 
                         total = prior("normal", list(0, .5), list(0, Inf)),
                         intercept = prior("normal", list(0, 1)), null = NULL) {
   design <- bt_design(formula, data, contrast = "orthonormal", center = "columns")
-  budget <- bt_total_budget(design, r2, total, terms, total_inclusion)
+  if (!is.null(terms)) r2$inclusion <- as.list(terms)
+  budget <- bt_total_budget(design, r2, total, total_inclusion = total_inclusion)
   likelihood <- if (observed) "for(i in 1:N){ y[i] ~ dnorm(eta[i], 1 / (v[i] + tau^2)) }" else "zero ~ dnorm(eta[1], 1.0E-12)"
   model <- bt_regression(design, likelihood, if (observed) list(y = data$y, v = data$v) else list(zero = 0),
                          list(intercept = intercept), if (is.null(null)) list() else list(intercept = null), budget = budget)
@@ -174,7 +175,6 @@ test_that("a total that cannot be divided is refused", {
   expect_error(bt_total_budget(design, prior_R2(), prior("normal", list(0, 1))), class = "BayesTools_total_budget_error")
   expect_error(bt_total_budget(design, prior_R2(), prior("point", list(1))), class = "BayesTools_total_budget_error")
   expect_error(bt_total_budget(design, prior_R2(kernel = "normal"), half), class = "BayesTools_total_budget_unavailable")
-  expect_error(bt_total_budget(design, prior_R2(dilution = 1), half), class = "BayesTools_total_budget_unavailable")
   expect_error(bt_total_budget(design, prior_R2(concentration = c(z = 1)), half), class = "BayesTools_total_budget_error")
   budget <- bt_total_budget(design, prior_R2(), half)
   expect_error(bt_regression(design, "y ~ dnorm(eta[1], 1)", list(y = 0), stats::setNames(list(half, half), design$ids), budget = budget),
@@ -304,7 +304,7 @@ test_that("the limits along a line are where the density ends", {
   set.seed(1)
   for (action in c("remove", "redistribute")) {
     budget <- bt_total_budget(design, prior_R2(prior("beta", list(2, 2), list(.2, .7)), gate_action = action),
-                              prior("normal", list(0, 1), list(.1, 1.5)), terms = c(x = .5, z = .5))
+                              prior("normal", list(0, 1), list(.1, 1.5)), .5)
     n <- 60L
     open <- cbind(x = rep(c(TRUE, TRUE, FALSE), length.out = n), z = rep(c(TRUE, FALSE), length.out = n), tau = TRUE)
     colnames(open)[1:2] <- names(budget$terms)
@@ -401,7 +401,7 @@ test_that("the density of one of two terms agrees with a product of shares", {
   design <- bt_design(~ x + z, data.frame(x = c(-1, 1, -1, 1), z = c(-1, -1, 1, 1)), scale = FALSE)
   total <- prior("normal", list(0, .5), list(0, Inf))
   at <- function(x, z = 0, alpha = c(x = .5, z = 1), open = "x") {
-    budget <- bt_total_budget(design, prior_R2(concentration = alpha), total, terms = c(x = .5, z = .5))
+    budget <- bt_total_budget(design, prior_R2(concentration = alpha), total, inclusion = .5)
     bt_total_budget_density(budget, cbind(mu_x = x, mu_z = z, tau = .3), open)
   }
   # The product of a uniform and a beta(1/2, 1) variable has the density 1 / sqrt(r) - 1.
@@ -423,7 +423,7 @@ test_that("the density of one of two terms agrees with a product of shares", {
 test_that("supports of a bounded total follow the gates of other terms", {
   design <- bt_design(~ x, data.frame(x = c(-1, 1, -1, 1)), scale = FALSE)
   model <- function(terms, total_inclusion = 1, intercept = prior("normal", list(0, 1))) {
-    budget <- bt_total_budget(design, prior_R2(prior("beta", list(1, 1), list(.6, .8))), prior("uniform", list(.3, .4)), terms, total_inclusion)
+    budget <- bt_total_budget(design, prior_R2(prior("beta", list(1, 1), list(.6, .8))), prior("uniform", list(.3, .4)), terms[["x"]], total_inclusion)
     bt_regression(design, "y ~ dnorm(eta[1],1)", list(y = 0), list(intercept = intercept), budget = budget)
   }
   optional <- model(c(x = .5))
@@ -442,7 +442,7 @@ test_that("supports of a bounded total follow the gates of other terms", {
 
 test_that("constants that cancel leave a point at zero", {
   design <- bt_design(~ x, data.frame(x = c(-1, 1, -1, 1)), scale = FALSE)
-  budget <- bt_total_budget(design, prior_R2(), prior("normal", list(0, .5), list(0, Inf)), c(x = .4))
+  budget <- bt_total_budget(design, prior_R2(), prior("normal", list(0, .5), list(0, Inf)), .4)
   model <- bt_regression(design, "y ~ dnorm(eta[1],1)", list(y = 0), budget = budget,
                          list(intercept = prior("point", list(.1)), u = prior("point", list(.3))))
   expect_equal(bt_linear_probability(model, c(mu_x = 1, mu_intercept = 3, u = -1), 0, FALSE)$atom, .6, tolerance = .02)
@@ -452,9 +452,8 @@ test_that("a contrast of the effect and 13 optional terms has a support and an e
   set.seed(1)
   data <- as.data.frame(matrix(stats::rnorm(520), 40, 13))
   design <- bt_design(stats::reformulate(names(data)), data)
-  terms <- stats::setNames(rep(.5, 13), names(data))
   null <- prior("point", list(0), prior_weights = .5)
-  budget <- bt_total_budget(design, prior_R2(), prior("normal", list(0, .5), list(0, Inf)), terms, .5)
+  budget <- bt_total_budget(design, prior_R2(), prior("normal", list(0, .5), list(0, Inf)), .5, .5)
   model <- bt_regression(design, "y ~ dnorm(eta[1],1)", list(y = 0), list(intercept = prior("normal", list(0, 1), prior_weights = .5)),
                          list(intercept = null), budget = budget)
   weights <- stats::setNames(rep(1, 14), design$ids)
@@ -484,7 +483,7 @@ test_that("states stay apart in a model of many terms", {
   }
   # Draws of different states keep their own densities
   terms <- stats::setNames(rep(c(.5, 1), c(2, 58)), names(data))
-  budget <- bt_total_budget(design, prior_R2(), prior("uniform", list(0, 1)), terms)
+  budget <- bt_total_budget(design, prior_R2(inclusion = as.list(terms)), prior("uniform", list(0, 1)))
   draws <- matrix(.01, 2, 61, dimnames = list(NULL, budget$ids))
   open <- matrix(TRUE, 2, 61, dimnames = list(NULL, c(names(terms), budget$id)))
   open[2, "V1"] <- FALSE
@@ -502,7 +501,76 @@ test_that("bt_explained_variance() is the variance of the linear predictor over 
   expect_equal(result$total, rowMeans((value - rowMeans(value))^2))
   w <- c(1, 0, 2, 1, 1) / 5
   expect_equal(bt_explained_variance(design, draws, w)$total, drop((value - drop(value %*% w))^2 %*% w))
-  x <- draws[, 2] %*% t(design$matrix[, "x"])
-  expect_equal(result$terms[, "x"], rowMeans((x - rowMeans(x))^2))
+  x <- draws[, 2] %*% t(design$matrix[, 2])
+  expect_equal(unname(result$terms[, 1]), rowMeans((x - rowMeans(x))^2))
   expect_error(bt_explained_variance(design, draws[, -1]), class = "BayesTools_r2_error")
+})
+
+test_that("a shared inclusion rate and dilution change the probabilities of the models", {
+  data <- split_data
+  set.seed(2)
+  data$z <- data$x + stats::rnorm(13, 0, .4)
+  data$w <- c(-1, 1, 0, 1, -1, 0, 1, -1, 1, 0, -1, 0, 0)
+  shared <- prior("beta", list(1, 2))
+  slopes <- function(open, case, n = 4000L) {
+    # The marginal likelihood by simulation of the divided total
+    g <- data.frame(total = abs(stats::rnorm(n)) * .5, share = stats::runif(n))
+    part <- matrix(stats::rexp(3 * n), n)
+    part <- part / rowSums(part) * rep(open, each = n)
+    X <- case$design$matrix[, vapply(c("x", "z", "w"), case$id, "")]
+    size <- g$total * sqrt(g$share * part) / rep(sqrt(colMeans(sweep(X, 2, colMeans(X))^2)), each = n)
+    mean(exp(split_likelihood(size * sample(c(-1, 1), 3 * n, TRUE), g$total * sqrt(1 - g$share * rowSums(part)), X, data)))
+  }
+  states <- as.matrix(expand.grid(x = c(FALSE, TRUE), z = c(FALSE, TRUE), w = c(FALSE, TRUE)))
+  for (total_inclusion in c(.6, 1)) for (dilution in 0:1) {
+    case <- split_model(~ x + z + w, prior_R2(inclusion = shared, dilution = dilution), total_inclusion = total_inclusion, data = data)
+    prior <- vapply(rowSums(states), function(k) beta(1 + k, 2 + 3 - k) / beta(1, 2), 0)
+    if (dilution) prior <- prior * apply(states, 1, function(open) if (any(open)) det(stats::cor(data[c("x", "z", "w")])[open, open, drop = FALSE]) else 1)
+    prior <- prior / sum(prior)
+    joint <- case$budget$gate_prior
+    expect_equal(bt_gate_probability(joint, cbind(states, tau = TRUE)[, joint$gates, drop = FALSE]), total_inclusion * prior, tolerance = 1e-8)
+    fit <- split_fit(case, 10000)
+    evidence <- bt_with_seed(1L, apply(states, 1, slopes, case = case, n = 100000L))
+    zero <- if (total_inclusion < 1) mean(exp(split_likelihood(matrix(0, 1, 1), 0, matrix(0, 13, 1), data))) else 0
+    posterior <- c(total_inclusion * prior * evidence, (1 - total_inclusion) * zero)
+    posterior <- posterior / sum(posterior)
+    open <- fit$events[, c("x", "z", "w")]
+    expect_lt(max(abs(colMeans(open) - colSums(states * posterior[1:8]))), .02)
+    declared <- BayesTools:::.bridge_declared_states(fit, NULL)
+    expect_equal(declared$total, 8 + (total_inclusion < 1))
+    expect_equal(sum(exp(vapply(declared$descriptors, `[[`, 0, "log_prior"))), 1)
+  }
+})
+
+test_that("a mixture is a prior of the total", {
+  laws <- list(prior("normal", list(0, .5), list(0, Inf)), prior("invgamma", list(2, .3), prior_weights = 3))
+  case <- split_model(~ x, total = prior_mixture(laws))
+  draws <- as.matrix(bt_samples(split_fit(case)$population))
+  X <- case$design$matrix[, case$id("x"), drop = FALSE]
+  part <- lapply(laws, function(law) {
+    grid <- expand.grid(total = bt_quantile(law, split_grid(200)), share = split_grid(200), sign = c(-1, 1))
+    cbind(grid, b = grid$sign * grid$total * sqrt(grid$share / mean(X^2)), tau = grid$total * sqrt(1 - grid$share), weight = law$weight)
+  })
+  grid <- do.call(rbind, part)
+  weight <- grid$weight * exp(split_likelihood(cbind(grid$b), grid$tau, X))
+  own <- bt_total_budget_draws(case$budget, draws)
+  sampled <- cbind(draws[, case$id("x")], draws[, "tau"], own$total)
+  exact <- vapply(list(grid$b, grid$tau, grid$total), stats::weighted.mean, 0, w = weight)
+  expect_lt(max(abs(colMeans(sampled) - exact) / apply(sampled, 2, stats::sd)), .05)
+  # The density is the one of a mixture of declarations
+  point <- cbind(.2, .3)
+  colnames(point) <- c(case$id("x"), "tau")
+  each <- vapply(laws, function(law) bt_total_budget_density(split_model(~ x, total = law)$budget, point), 0)
+  expect_equal(exp(bt_total_budget_density(case$budget, point)), sum(exp(each) * c(1, 3)) / 4)
+  expect_error(split_model(~ x, total = prior_mixture(c(laws, list(prior("point", list(.2)))))), class = "BayesTools_total_budget_error")
+})
+
+test_that("a total away from zero has a support with many optional terms", {
+  set.seed(1)
+  data <- as.data.frame(matrix(stats::rnorm(800), 50, 16))
+  design <- bt_design(stats::reformulate(names(data)), data)
+  budget <- bt_total_budget(design, prior_R2(), prior("uniform", list(.3, .4)), .5)
+  model <- bt_regression(design, "y ~ dnorm(eta[1],1)", list(y = 0), list(intercept = prior("normal", list(0, 1))), budget = budget)
+  support <- bt_continuous_support(model, stats::setNames(1, design$ids[2]))
+  expect_equal(support, c(-1, 1) * .4 * drop(budget$basis[[1]]$map))
 })

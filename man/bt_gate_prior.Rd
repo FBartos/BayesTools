@@ -2,6 +2,8 @@
 \alias{bt_gate_prior}
 \alias{bt_gate_probability}
 \alias{bt_gate_inclusion}
+\alias{bt_model_inclusion}
+\alias{bt_gate_mass}
 \alias{bt_gate_sum}
 \alias{bt_gate_draws}
 \alias{bt_gate_dilution}
@@ -14,6 +16,10 @@ bt_gate_prior(probability, rate = NULL, total = NULL, required = FALSE,
 bt_gate_probability(prior, open)
 
 bt_gate_inclusion(prior)
+
+bt_model_inclusion(model, given = FALSE)
+
+bt_gate_mass(model, open)
 
 bt_gate_sum(prior, values, given = character(), offset = 0, nodes = Inf)
 
@@ -46,8 +52,10 @@ that every model includes.}
 \item{prior}{a joint prior from \code{bt_gate_prior()}.}
 \item{open}{matrix with one row per configuration and a column of zeros and
 ones named by each gate. Gates with a missing state are summed out.}
+\item{model}{a \code{\link{bt_model}()} with inclusion gates.}
 \item{values}{numbers named by the gates.}
-\item{given}{names of gates that are open.}
+\item{given}{names of gates that are open. For \code{bt_model_inclusion()}, \code{TRUE} for
+the probabilities of gates that a total closes, given that the total is open.}
 \item{offset}{number added to the sum when the total is open.}
 \item{nodes}{the largest number of different sums besides zero, the smallest
 and the largest one. A Gauss rule for the logarithm of the sum replaces a larger
@@ -73,8 +81,9 @@ configurations with a positive probability. The gates that a closed total
 closes have states of their own in \code{mode}.
 
 \code{bt_gate_probability()} returns the probability of each row of
-\code{open}, \code{bt_gate_inclusion()} the probability that each gate has an
-effect, \code{bt_gate_sum()} a data frame with the distribution of the sum of
+\code{open}, \code{bt_gate_mass()} the same for all gates of a model with several
+joint priors or independent gates, \code{bt_gate_inclusion()} and
+\code{bt_model_inclusion()} the probability that each gate has an effect, \code{bt_gate_sum()} a data frame with the distribution of the sum of
 \code{values} over the open gates, and \code{bt_gate_draws()} a logical matrix
 of configurations. In all of them a closed total closes the other gates, unless
 \code{effective} is \code{FALSE}.

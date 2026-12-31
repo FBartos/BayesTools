@@ -38,7 +38,10 @@
   budget <- model$structured$budget
   if (any(active %in% names(budget$terms))) active <- union(active, intersect(budget$id, names(model$gates)))
   if (range && any(names(weights) %in% budget$ids) && budget$total$lower > 0) {
-    active <- union(active, intersect(c(names(budget$terms), budget$id), names(model$gates)))
+    # Without the states of all terms, the range is that of all states together. It is
+    # the same as long as another term can take a part of the total.
+    all <- union(active, intersect(c(names(budget$terms), budget$id), names(model$gates)))
+    if (length(setdiff(intersect(all, names(model$gates)), budget$id)) <= 14L) active <- all
   }
   gated <- intersect(active, names(model$gates))
   # The total closes its terms and thus adds one state.
@@ -79,12 +82,12 @@ bt_continuous_support <- function(model, weights, conditional = FALSE, event = N
   } else {
     whole <- effect$parts[1L, ] + effect$probe * effect$parts[2L, ]
     states <- if (length(whole)) .linear_states(model, whole, conditional, event, range = connected || !is.null(at))
-    ends <- function(weights, shift) .sum_ends(if (length(whole)) .linear_limits(model, states, weights) else matrix(0, 1L, 2L), shift)
+    ends <- function(weights, shift) bt_add_constants(if (length(whole)) .linear_limits(model, states, weights) else matrix(0, 1L, 2L), shift)
     # Every end is an extreme of linear functions of the multiplier, and thus
     # at one of its bounds. Without a bound, only the sign of a slope matters.
     scales <- c(effect$law$lower, effect$law$upper)
     limits <- lapply(unique(c(scales, min(max(0, scales[1L]), scales[2L]))), function(scale) {
-      if (is.finite(scale)) return(ends(.sum_ends(effect$parts[1L, ], scale * effect$parts[2L, ]), scale * effect$direct))
+      if (is.finite(scale)) return(ends(bt_add_constants(effect$parts[1L, ], scale * effect$parts[2L, ]), scale * effect$direct))
       slope <- ends(sign(scale) * effect$parts[2L, ], sign(scale) * effect$direct)
       cbind(ifelse(slope[, 1L] < 0, -Inf, Inf), ifelse(slope[, 2L] > 0, Inf, -Inf))
     })
@@ -115,7 +118,7 @@ bt_continuous_support <- function(model, weights, conditional = FALSE, event = N
 }
 
 # Terms that cancel can leave a rounding error: 3 * 0.1 - 0.3 is not 0.
-.sum_ends <- function(x, y) {
+bt_add_constants <- function(x, y) {
   sum <- x + y
   sum[is.finite(sum) & abs(sum) <= 1e-12 * abs(y)] <- 0
   sum
@@ -135,7 +138,7 @@ bt_continuous_support <- function(model, weights, conditional = FALSE, event = N
     origin <- rbind(c(ordered$lower[row],ordered$upper[row]))
     if (length(shared)) {
       ranges <- .budget_range(budget, weights[shared], parts$open[row, ])
-      origin <- .sum_ends(origin[rep(1L, nrow(ranges)), , drop = FALSE], ranges)
+      origin <- bt_add_constants(origin[rep(1L, nrow(ranges)), , drop = FALSE], ranges)
     }
     if (!length(ids)) return(origin)
     active <- lapply(ids,function(id) {
@@ -148,7 +151,7 @@ bt_continuous_support <- function(model, weights, conditional = FALSE, event = N
         if (weights[[id]] == 0) next
         law <- case$laws[[j]]
         support <- if (inherits(law,"structured_law")) model$structured$bounds[id,] else c(law$lower,law$upper)
-        bounds <- .sum_ends(bounds, matrix(range(weights[[id]] * support), nrow(bounds), 2L, byrow = TRUE))
+        bounds <- bt_add_constants(bounds, matrix(range(weights[[id]] * support), nrow(bounds), 2L, byrow = TRUE))
       }
       bounds
     }))

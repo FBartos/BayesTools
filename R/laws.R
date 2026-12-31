@@ -688,9 +688,46 @@ bt_cdf <- function(law, x) {
   list(log_lower = log_lo, log_upper = log_hi)
 }
 
-# The order below which the absolute moments of a law are finite
-bt_tail_index <- function(law) {
-  if (inherits(law, "bt_mixture")) return(min(vapply(law$laws, bt_tail_index, 0)))
+# Whether a law is normal or bounded in all of its components
+bt_light_tails <- function(law) {
+  if (inherits(law, "bt_mixture")) return(all(vapply(law$laws, bt_light_tails, NA)))
+  if (inherits(law, "budget_law")) return(bt_light_tails(law$budget$total))
+  if (inherits(law, "structured_law")) {
+    if (identical(law$distribution, "regularized")) return(law$family == "ridge" && is.numeric(law$scale))
+    parts <- Filter(function(part) inherits(part, "bt_law"), unclass(law))
+    return(identical(law$distribution, "ordered") && all(vapply(parts, bt_light_tails, NA)))
+  }
+  law$distribution %in% c("point", "normal") || (is.finite(law$lower) && is.finite(law$upper))
+}
+
+# The power of a small value e in the prior probability of a distance below e
+# from zero, infinite if the density vanishes faster than any power or zero is
+# outside of the support
+bt_zero_order <- function(law) {
+  if (inherits(law, "bt_mixture")) return(min(vapply(law$laws, bt_zero_order, 0)))
+  if (inherits(law, "budget_law")) return(.budget_zero_order(law))
+  if (inherits(law, "structured_law")) return(Inf)
+  if (.law_improper(law)) return(0)
+  if (law$lower > 0 || law$upper < 0) return(Inf)
+  if (law$lower < 0) return(1)
+  switch(law$distribution,
+    gamma = law$parameters$shape,
+    beta = , betaprime = law$parameters$alpha,
+    exponential = , uniform = , normal = , t = , cauchy = 1,
+    lognormal = , invgamma = , invchi = , invmoment = Inf,
+    moment = if (law$parameters$location == 0) 2 * law$parameters$order + 1 else 1,
+    if (is.finite(bt_log_density(law, 0))) 1 else Inf
+  )
+}
+
+# The order below which the absolute moments of a law are finite, on both sides
+# or on the negative or positive 'side' only. The coordinates of a divided total
+# have its tails.
+bt_tail_index <- function(law, side = 0) {
+  if (inherits(law, "bt_mixture")) return(min(vapply(law$laws, bt_tail_index, 0, side = side)))
+  if ((side < 0 && law$lower > -Inf) || (side > 0 && law$upper < Inf)) return(Inf)
+  if (inherits(law, "budget_law")) return(bt_tail_index(law$budget$total))
+  if (inherits(law, "structured_law")) return(if (bt_light_tails(law)) Inf else 0)
   .law_context(law)
   if (.law_improper(law)) return(0)
   heavy <- law$distribution %in% c("t", "cauchy", "invchi", "invgamma", "betaprime", "invmoment")

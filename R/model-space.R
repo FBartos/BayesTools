@@ -22,11 +22,10 @@ bt_model_space <- function(fit, effective = list()) {
 .model_space <- function(model, states, effective = list()) {
   gates <- colnames(states)
   joints <- .gate_priors(model)
-  prior <- model$inclusion[gates]
+  prior <- bt_model_inclusion(model)[gates]
   for (joint in joints) {
     # A closed total closes the other gates of its prior.
     if (!is.null(joint$total)) states[!states[, joint$total], joint$terms] <- FALSE
-    prior[joint$gates] <- bt_gate_inclusion(joint)[joint$gates]
   }
   own <- names(effective)
   states <- .effective_states(states, effective)

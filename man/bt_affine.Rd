@@ -1,5 +1,6 @@
 \name{bt_affine}
 \alias{bt_affine}
+\alias{bt_add_constants}
 \alias{bt_tokens}
 \alias{bt_quote_labels}
 \alias{bt_hypothesis_error}
@@ -12,9 +13,11 @@ bt_affine(text, resolve, scale = .expression_scale, add = .expression_add,
 bt_tokens(statement, pattern, outside = FALSE, labels = NULL)
 bt_quote_labels(text, labels)
 bt_hypothesis_error(message)
+bt_add_constants(x, y)
 }
 \arguments{
 \item{text, statement}{One character expression or hypothesis.}
+\item{x, y}{Numbers to add.}
 \item{message}{Character error message for a classed hypothesis statement error.}
 \item{resolve}{Function from a label to a list containing a named numeric
 vector of weights and a scalar offset.}
@@ -28,7 +31,9 @@ to the resolver without evaluation.}
 \code{factor(k)[dif: 4]}, are written in backticks where \code{text} contains them.
 \code{bt_tokens()} does not split \code{statement} within them.}
 }
-\value{An affine coordinate list, a list of operators and terms, or the text with quoted names.}
+\value{An affine coordinate list, a list of operators and terms, or the text with quoted names.
+\code{bt_add_constants()} returns a sum that is exactly zero if the terms cancel
+up to rounding.}
 \examples{
 bt_tokens("g[a=1] > 0", ">|=")
 bt_quote_labels("factor(k)[dif: 4] > 0", "factor(k)[dif: 4]")

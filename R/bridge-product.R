@@ -37,7 +37,7 @@
 # of the gates, except that a closed total of a budget closes its terms.
 .event_log_mass <- function(model, open) {
   joint <- model$structured$budget$gate_prior
-  if (is.null(joint)) return(.gate_log_mass(model, open))
+  if (is.null(joint$total)) return(.gate_log_mass(model, open))
   .gate_log_mass(model, open[, setdiff(colnames(open), joint$gates), drop = FALSE]) + log(bt_gate_probability(joint, open))
 }
 
@@ -143,6 +143,9 @@
   }
   # A joint prior can exclude configurations of its gates.
   joints <- Filter(function(joint) !is.null(joint$stride) && all(joint$gates %in% gate_names), .gate_priors(model))
+  # A closed total of a budget closes its terms and leaves one state.
+  budget <- model$structured$budget$gate_prior
+  closes <- !is.null(budget$total)
   table <- character()
   for (joint in joints) if (is.finite(exact_total)) {
     multiple <- any(gate_on_mult[joint$gates] != 1 | gate_off_mult[joint$gates] != 1)
@@ -152,15 +155,17 @@
         off <- unlist(gate_off_mult[joint$terms])
         exp(.gate_sums(log(unlist(gate_on_mult[joint$terms]) / off))) * prod(off)
       }
-      if (!is.null(joint$total)) count <- c(gate_off_mult[[joint$total]] * count, gate_on_mult[[joint$total]] * count)
-      exact_total <- exact_total * sum(count[joint$probability > 0])
+      if (closes && identical(joint, budget)) {
+        exact_total <- exact_total * (gate_off_mult[[joint$total]] + gate_on_mult[[joint$total]] * sum(count[.gate_open_cells(joint) > 0]))
+      } else {
+        if (!is.null(joint$total)) count <- c(gate_off_mult[[joint$total]] * count, gate_on_mult[[joint$total]] * count)
+        exact_total <- exact_total * sum(count[joint$probability > 0])
+      }
     }
   }
-  # A closed total of a budget closes its terms.
-  joint <- model$structured$budget$gate_prior
-  if (!is.null(joint)) {
-    table <- c(table, joint$gates)
-    exact_total <- exact_total * (gate_off_mult[[joint$total]] + gate_on_mult[[joint$total]] * prod(gate_on_mult[joint$terms] + gate_off_mult[joint$terms]))
+  if (closes && !budget$total %in% table) {
+    table <- c(table, budget$gates)
+    exact_total <- exact_total * (gate_off_mult[[budget$total]] + gate_on_mult[[budget$total]] * prod(gate_on_mult[budget$terms] + gate_off_mult[budget$terms]))
   }
   if (is.finite(exact_total)) {
     for (g in setdiff(gate_names, table)) {
@@ -196,12 +201,7 @@
     }
     states <- next_states
   }
-  if (length(joints)) {
-    mass <- .gate_log_mass(model, do.call(rbind, lapply(states, `[[`, "gate_on")))
-    states <- Map(function(st, value) { st$log_prior <- value; st }, states, mass)[is.finite(mass)]
-  }
-
-  if (!is.null(model$structured$budget$gate_prior)) {
+  if (length(joints) || closes) {
     mass <- .event_log_mass(model, do.call(rbind, lapply(states, `[[`, "gate_on")))
     states <- Map(function(st, value) { st$log_prior <- value; st }, states, mass)[is.finite(mass)]
   }

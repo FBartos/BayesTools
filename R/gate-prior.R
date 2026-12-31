@@ -295,6 +295,30 @@ bt_gate_inclusion <- function(prior) {
   c(stats::setNames(p, prior$terms), if (!is.null(prior$total)) prior$reference[prior$total])
 }
 
+# The prior probability that each gate of a model has an effect. With 'given', the
+# probability of a gate that a total can close, given that it is open
+bt_model_inclusion <- function(model, given = FALSE) {
+  inclusion <- model$inclusion
+  for (joint in .gate_priors(model)) {
+    p <- bt_gate_inclusion(joint)
+    if (given && !is.null(joint$total)) p[joint$terms] <- p[joint$terms] / p[[joint$total]]
+    inclusion[joint$gates] <- p[joint$gates]
+  }
+  inclusion
+}
+
+# The prior probability that exactly these gates of a model have an effect.
+# 'open' has one row for each configuration. Joint priors need a column for
+# each of their gates.
+bt_gate_mass <- function(model, open) {
+  joints <- Filter(function(joint) any(joint$gates %in% colnames(open)), .gate_priors(model))
+  p <- Reduce(`*`, lapply(joints, bt_gate_probability, open), rep(1, nrow(open)))
+  for (gate in setdiff(colnames(open), unlist(lapply(joints, `[[`, "gates")))) {
+    p <- p * ifelse(open[, gate] == 1, model$inclusion[[gate]], 1 - model$inclusion[[gate]])
+  }
+  p
+}
+
 # Independent configurations from the joint prior. A closed total closes the
 # other gates, or they keep the states that a sampler visits.
 bt_gate_draws <- function(prior, n, effective = TRUE) {

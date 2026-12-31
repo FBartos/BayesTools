@@ -18,32 +18,30 @@
 .total_stop <- function(...) .model_stop(paste0(...), "BayesTools_total_budget_error")
 .total_unavailable <- function(...) .model_stop(paste0(...), "BayesTools_total_budget_unavailable")
 
-# 'terms' states the inclusion probability of every term of the budget, by
-# default that of the declaration, and 'total_inclusion' that of the total.
-# 'id' names the residual SD.
-bt_total_budget <- function(design, r2, total, terms = NULL, total_inclusion = 1, weights = NULL, id = "tau") {
+# 'inclusion' is the inclusion probability of the terms for which the
+# declaration states none, and 'total_inclusion' that of the total. 'id' names the
+# residual SD.
+bt_total_budget <- function(design, r2, total, inclusion = 1, total_inclusion = 1, weights = NULL, id = "tau") {
   .design_check(design)
   if (!inherits(r2, "bt_r2")) .total_stop("Supply a prior_R2() declaration.")
   own <- setdiff(unique(design$terms), "intercept")
-  if (is.null(terms)) terms <- .budget_inclusion(r2$inclusion, own)
-  if (!length(own) || !is.numeric(terms) || !setequal(names(terms), own) || anyNA(terms) || any(terms <= 0 | terms > 1)) {
-    .total_stop("State the positive inclusion probability of each term of the design.")
-  }
-  terms <- terms[own]
+  if (!length(own)) .total_stop("The design has no terms that could divide the total SD.")
+  terms <- .budget_inclusion(r2$inclusion, own, inclusion)
+  if (any(terms == 0)) .total_stop("Remove a term from the formula instead of an inclusion probability of zero.")
   if (!.law_scalar(total_inclusion) || total_inclusion <= 0 || total_inclusion > 1) .total_stop("Use a positive inclusion probability of the total.")
   if (!is.character(id) || length(id) != 1L || !.valid_ids(id) || id %in% c(design$ids, design$terms)) .total_stop("Name the residual SD.")
-  if (!inherits(total, "bt_law") || inherits(total, c("structured_law", "bt_mixture", "bt_correlation", "bt_dirichlet")) ||
-      total$distribution == "point" || total$lower < 0) {
-    .total_stop("The total SD needs one continuous prior on positive values.")
+  if (!inherits(total, "bt_law") || inherits(total, c("structured_law", "bt_correlation", "bt_dirichlet")) || total$lower < 0 ||
+      any(vapply(.mixture_laws(total), function(law) law$distribution == "point", NA))) {
+    .total_stop("The total SD needs a continuous prior on positive values.")
   }
   if (inherits(r2$total, c("structured_law", "bt_mixture")) || r2$total$distribution == "point") {
     .total_unavailable("The share of the terms needs one continuous prior in prior_R2(). With a fixed share, the coefficients determine the residual SD.")
   }
-  .law_context(total)
+  lapply(.mixture_laws(total), .law_context)
   .require_proper(total, "the prior of a total SD that is divided")
   if (r2$kernel != "exact") .total_unavailable("The division of a total SD needs the 'exact' kernel of prior_R2().")
-  if (r2$dilution > 0 || !is.null(r2$weights) || !identical(r2$share, prior("beta", list(1, 1)))) {
-    .total_unavailable("The division of a total SD has no 'share', 'weights' or 'dilution'.")
+  if (!is.null(r2$weights) || !identical(r2$share, prior("beta", list(1, 1)))) {
+    .total_unavailable("The division of a total SD has no 'share' or 'weights'.")
   }
   if (!is.null(r2$total_inclusion)) .total_unavailable("State the inclusion of the total SD by its own prior, not by 'total_inclusion'.")
   alpha <- r2$concentration
@@ -57,22 +55,37 @@ bt_total_budget <- function(design, r2, total, terms = NULL, total_inclusion = 1
                  redistribute = r2$gate_action == "redistribute" && any(terms < 1), columns = columns, basis = basis,
                  ids = c(unlist(columns, use.names = FALSE), id)), class = "bt_total_budget")
   budget$priors <- .budget_laws(budget)
-  gated <- terms[terms < 1]
-  if (total_inclusion < 1 && length(gated)) budget$gate_prior <- bt_gate_prior(c(gated, stats::setNames(total_inclusion, id)), total = id)
+  budget$gate_prior <- .budget_gate_prior(budget, design, r2)
   excluded <- Filter(function(law) law$weight < 1, budget$priors)
   budget$nulls <- lapply(excluded, function(law) prior("point", list(0), prior_weights = 1 - law$weight))
   budget
 }
 
-.budget_inclusion <- function(inclusion, own) {
-  if (is.null(inclusion)) inclusion <- 1
+.mixture_laws <- function(law) if (inherits(law, "bt_mixture")) law$laws else list(law)
+
+# The prior inclusion probability of every term. Only the mean of a law of its
+# own matters.
+.budget_inclusion <- function(inclusion, own, default) {
+  if (!.law_scalar(default) || default <= 0 || default > 1) .total_stop("Use a positive inclusion probability of the terms.")
+  out <- stats::setNames(rep(default, length(own)), own)
   if (is.list(inclusion) && !inherits(inclusion, "bt_law")) {
-    if (!all(names(inclusion) %in% own)) .total_stop("The declaration names unknown terms: ", paste(setdiff(names(inclusion), own), collapse = ", "), ".")
-    out <- stats::setNames(as.list(rep(1, length(own))), own)
-    out[names(inclusion)] <- inclusion
-  } else out <- stats::setNames(rep(list(inclusion), length(own)), own)
-  if (!all(vapply(out, is.numeric, NA))) .total_unavailable("State fixed inclusion probabilities of the terms that divide a total SD.")
-  unlist(out)
+    unknown <- setdiff(names(inclusion), own)
+    if (length(unknown)) .total_stop("The declaration names unknown terms: ", paste(unknown, collapse = ", "), ".")
+    out[names(inclusion)] <- vapply(inclusion, bt_gate_mean, 0)
+  } else if (!is.null(inclusion)) out[] <- bt_gate_mean(inclusion)
+  out
+}
+
+# The joint prior of the gates. A single law of the inclusion probability is a
+# rate that all terms share. A closed total closes all terms.
+.budget_gate_prior <- function(budget, design, r2) {
+  gated <- names(budget$terms)[budget$terms < 1]
+  if (!length(gated)) return(NULL)
+  total <- if (budget$total_inclusion < 1) budget$id
+  rate <- if (inherits(r2$inclusion, "bt_law") && r2$inclusion$distribution != "point") r2$inclusion
+  weight <- if (r2$dilution > 0) .dilution_weight(design, budget$weights, r2$dilution, gated, if (!is.null(total)) setdiff(names(budget$terms), gated))
+  if (is.null(total) && is.null(rate) && is.null(weight)) return(NULL)
+  bt_gate_prior(c(budget$terms[gated], if (!is.null(total)) stats::setNames(budget$total_inclusion, total)), rate = rate, total = total, weight = weight)
 }
 
 # Whether the budget describes the terms of this design
@@ -135,11 +148,22 @@ bt_total_budget <- function(design, r2, total, terms = NULL, total_inclusion = 1
   out
 }
 
+# A coordinate is the total times the roots of its shares and, for a coefficient
+# of several, a direction. The smallest order of a factor decides.
+.budget_zero_order <- function(law) {
+  budget <- law$budget
+  share <- budget$share
+  end <- function(parameter, bound) if (bound) Inf else if (share$distribution == "beta") 2 * share$parameters[[parameter]] else 2
+  if (law$part == budget$id) return(min(bt_zero_order(budget$total), end("beta", share$upper < 1)))
+  min(bt_zero_order(budget$total), end("alpha", share$lower > 0), if (length(budget$alpha) > 1L) 2 * budget$alpha[[law$part]],
+      if (length(budget$columns[[law$part]]) > 1L) 1)
+}
+
 # The part of the graph with the coordinates 'nodes' of a budget, in the form of
 # a structured plan
 .budget_plan <- function(plan, budget, nodes) {
   p <- bt_program(prefix = "btSplitValue")
-  total <- p$primitive("btSplitTotal", budget$total)
+  total <- "btSplitTotal"
   share <- p$primitive("btSplitShare", budget$share)
   gated <- c(budget$terms, stats::setNames(budget$total_inclusion, budget$id))
   inclusion <- gated
@@ -179,6 +203,7 @@ bt_total_budget <- function(design, r2, total, terms = NULL, total_inclusion = 1
     }
   }
   laws <- budget$priors
+  code <- c(code, if (inherits(budget$total, "bt_mixture")) .mixture_code(budget$total, total, total)$code else bt_law_jags(budget$total, total))
   plan$code <- c(plan$code, code, vapply(names(p$priors), function(node) paste(bt_law_jags(p$priors[[node]], node), collapse = "\n"), ""),
                  directions, bt_program_code(p), sprintf("%s <- %s", nodes[names(value)], value))
   plan$gates <- c(plan$gates, gates)
@@ -527,6 +552,57 @@ bt_total_budget_line <- function(budget, draws, direction, open = names(budget$t
   usable <- is.finite(center) & is.finite(scale) & least > 1e-24 * total[, 1L]
   cbind(center = ifelse(usable, center, NA_real_), scale = ifelse(usable, scale, NA_real_),
         lower = apply(sides[, 1L, , drop = FALSE], 1L, max), upper = apply(sides[, 2L, , drop = FALSE], 1L, min))
+}
+
+# The bt_ordinate_plan() of a quantity 'x' of every draw that moves coordinates of
+# the budget by 'direction' per unit. 'log_kernel' has all factors of the
+# posterior besides the prior of the budget. The density is smooth in
+# u = asinh((x - center) / scale) of each draw, see bt_total_budget_line().
+bt_total_budget_plan <- function(budget, x, draws, direction, open, log_kernel, gaussian = NULL, nuisance = NULL, lower = -Inf, upper = Inf) {
+  line <- bt_total_budget_line(budget, draws, direction, open)
+  n <- length(x)
+  if (nrow(line) != n) .total_stop("Supply one draw of the coordinates for every value.")
+  draws <- draws[, budget$ids, drop = FALSE]
+  direction <- direction[, budget$ids, drop = FALSE]
+  lower <- pmin(pmax(rep_len(lower, n), x + line[, "lower"]), x)
+  upper <- pmax(pmin(rep_len(upper, n), x + line[, "upper"]), x)
+  # One density needs one scale, and a normal row law none.
+  smooth <- !is.na(line[, "scale"])
+  if (!is.null(gaussian)) smooth <- smooth & is.na(gaussian[, 1L])
+  center <- ifelse(smooth, x + line[, "center"], 0)
+  scale <- ifelse(smooth, line[, "scale"], 1)
+  to <- function(i, value) {
+    z <- (value - center[i]) / scale[i]
+    ifelse(smooth[i], asinh(z), z)
+  }
+  log_slope <- function(i, u) ifelse(smooth[i], log(scale[i]) + abs(u) + log1p(exp(-2 * abs(u))) - log(2), 0)
+  all <- seq_len(n)
+  plan <- bt_ordinate_plan(
+    x = to(all, x), gaussian = gaussian, nuisance = nuisance, lower = to(all, lower), upper = to(all, upper),
+    # IWMDE needs a proposal of its own for each of the two coordinates.
+    stratum = if (length(unique(smooth)) == 2L) as.integer(smooth),
+    log_kernel = function(i, u) {
+      value <- pmin(pmax(ifelse(smooth[i], center[i] + scale[i] * sinh(u), u), lower[i]), upper[i])
+      out <- rep(-Inf, length(i))
+      # steps so large that their squares are not finite have no density
+      use <- !smooth[i] | abs(value) < 1e100
+      if (!any(use)) return(out)
+      i <- i[use]
+      value <- value[use]
+      states <- if (is.matrix(open)) open[i, , drop = FALSE] else open
+      out[use] <- log_kernel(i, value) + log_slope(i, u[use]) +
+        bt_total_budget_density(budget, draws[i, , drop = FALSE] + (value - x[i]) * direction[i, , drop = FALSE], states)
+      out
+    },
+    inverse = function(i, at) {
+      inside <- at >= lower[i] & at <= upper[i]
+      u <- to(i, pmin(pmax(at, lower[i]), upper[i]))
+      list(value = u, log_jacobian = ifelse(inside, -log_slope(i, u), -Inf))
+    }
+  )
+  plan$display <- x
+  plan$limits <- list(lower = lower, upper = upper)
+  plan
 }
 
 # The interval around zero in which a + b x + c x^2 is not negative, for rows

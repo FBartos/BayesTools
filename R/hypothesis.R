@@ -188,7 +188,7 @@ bt_on_bounds <- function(points, bounds) {
     if (any(lower$weights != 0) || any(upper$weights != 0) || !all(op %in% c("<", "<=")) ||
         lower$offset >= upper$offset) .hypothesis_invalid("Specify an increasing interval with numeric endpoints.")
     label <- terms[2L]
-    bounds <- .sum_ends(c(lower$offset, upper$offset), -target$offset)
+    bounds <- bt_add_constants(c(lower$offset, upper$offset), -target$offset)
   } else {
     target <- source$contrast(terms[1L], terms[2L])
     label <- target$label
