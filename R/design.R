@@ -702,7 +702,7 @@ NULL
 #' Each distinct call is a predictor of its own. It is evaluated on the
 #' original values, and its result is then centered and scaled like a data
 #' column. All quantities that depend on more than one row keep their training
-#' values for new data: the types and levels of the columns, the coefficients of `poly()`, the knots of `ns()` and `bs()`, the center and scale
+#' values for new data: the types and levels of the columns, how R writes numbers as text, the coefficients of `poly()`, the knots of `ns()` and `bs()`, the center and scale
 #' of `scale()`, the levels of `factor()` and the values of
 #' `mean()`, `median()`, `sd()`, `min()`, `max()` and
 #' `quantile()`. A call without a finite value in any row is refused.

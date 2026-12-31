@@ -248,7 +248,7 @@ Compute other functions in the data before building the design.
 Each distinct call is a predictor of its own. It is evaluated on the
 original values, and its result is then centered and scaled like a data
 column. All quantities that depend on more than one row keep their training
-values for new data: the types and levels of the columns, the coefficients of \code{poly()}, the knots of \code{ns()} and \code{bs()}, the center and scale
+values for new data: the types and levels of the columns, how R writes numbers as text, the coefficients of \code{poly()}, the knots of \code{ns()} and \code{bs()}, the center and scale
 of \code{scale()}, the levels of \code{factor()} and the values of
 \code{mean()}, \code{median()}, \code{sd()}, \code{min()}, \code{max()} and
 \code{quantile()}. A call without a finite value in any row is refused.

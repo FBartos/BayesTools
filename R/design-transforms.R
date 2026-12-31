@@ -21,63 +21,27 @@
   out <- lapply(seq_along(names), function(i) {
     get(names[i], envir = if (names[i] %in% .transform_splines) asNamespace("splines") else if (in_stats[i]) asNamespace("stats") else baseenv())
   })
-  own <- list(factor = .transform_factor, as.factor = function(x) if (is.numeric(x)) .transform_factor(x) else as.factor(x),
-              ifelse = .transform_ifelse, c = .transform_c, "==" = .transform_compare(`==`), "!=" = .transform_compare(`!=`), typed = .transform_typed, smooth_part = .smooth_part)
+  own <- list("+" = .transform_double(`+`), "-" = .transform_double(`-`), "*" = .transform_double(`*`), typed = .transform_typed, smooth_part = .smooth_part)
   list2env(utils::modifyList(stats::setNames(out, names), own), parent = emptyenv())
 }
 
-# The text of numbers in a call. as.character() writes 1e+05 for a double and
-# 100000 for an integer, and depends on options(scipen).
-# See `bt_group_text()` for the digits.
-.transform_text <- function(x) bt_group_text(if (is.numeric(x)) as.double(x) + 0 else as.character(x))
-
-# See `.transform_text()` for the levels of numbers.
-.transform_factor <- function(x, ...) {
-  arguments <- list(x = x, ...)
-  if (is.numeric(x) || is.numeric(arguments$levels)) {
-    arguments$levels <- if (is.null(arguments$levels)) unique(.transform_text(sort(unique(x)))) else .transform_text(arguments$levels)
-    arguments$x <- .transform_text(x)
-  }
-  if (is.numeric(arguments$labels)) arguments$labels <- .transform_text(arguments$labels)
-  do.call(factor, arguments)
-}
-
-# See `.transform_text()` for the comparison of a number with text.
-.transform_compare <- function(compare) {
+# Sums and products of integers, which can overflow
+.transform_double <- function(operator) {
   function(e1, e2) {
-    if (is.numeric(e1) != is.numeric(e2) && !is.logical(e1) && !is.logical(e2)) {
-      e1 <- .transform_text(e1)
-      e2 <- .transform_text(e2)
-    }
-    compare(e1, e2)
+    if (missing(e2)) return(operator(e1))
+    if (is.integer(e1) && is.integer(e2)) e1 <- as.double(e1)
+    operator(e1, e2)
   }
-}
-
-# See `.transform_text()` for numbers next to text, as in c("control", 100000).
-.transform_c <- function(...) {
-  values <- list(...)
-  if (any(vapply(values, is.character, NA))) values <- lapply(values, function(x) if (is.numeric(x)) .transform_text(x) else x)
-  do.call(c, values)
-}
-
-# ifelse() evaluates a branch only if a row selects it.
-# See `.transform_text()` for numbers in one branch and text in the other.
-.transform_ifelse <- function(test, yes, no) {
-  if (length(unique(stats::na.omit(as.logical(test)))) == 2L) {
-    if (is.character(yes) && is.numeric(no)) no <- .transform_text(no)
-    if (is.character(no) && is.numeric(yes)) yes <- .transform_text(yes)
-  }
-  ifelse(test, yes, no)
 }
 
 # ifelse() has the type of the branches that the rows select. Its values take
 # the type that they have in the training data.
 .transform_typed <- function(value, type) {
-  if (type == "character") return(.transform_text(value))
+  if (type == "character") return(as.character(value))
   if (is.character(value) || type == "logical" && !is.logical(value)) {
     stop("ifelse() has ", type, " values in the training data and other values in the new data.", call. = FALSE)
   }
-  if (type == "numeric") as.double(value) else value
+  if (type == "numeric" || type == "integer" && is.double(value)) as.double(value) else if (type == "integer") as.integer(value) else value
 }
 
 # See `.transform_bind()` for evaluation of the trained expression.
@@ -240,7 +204,7 @@
     if (name == "cut" && length(node$breaks) < 2L) .transform_stop(label, "Supply the break points of cut(), not their number.")
     if (name == "ifelse") {
       value <- evaluate(node)
-      node <- call("typed", node, if (is.character(value)) "character" else if (is.numeric(value)) "numeric" else "logical")
+      node <- call("typed", node, if (is.character(value)) "character" else if (is.integer(value)) "integer" else if (is.numeric(value)) "numeric" else "logical")
     } else if (name == "poly") {
       # poly() reads a second predictor with one row as the degree.
       if (sum(rows) > 1L) node[[1L]] <- quote(polym)
@@ -275,9 +239,13 @@
     if (is.logical(x)) "logical" else if (is.numeric(x) && (!is.object(x) || inherits(x, "AsIs"))) "numeric" else "other"
 }
 
+# Values that an integer column can have
+.transform_whole <- function(x) x == trunc(x) & abs(x) <= .Machine$integer.max
+
 # The data columns of a call with the types and levels of the training data. A
 # comparison or poly() of an ordered factor depends on all of its levels, and
-# not on those of the new data.
+# not on those of the new data. As text, 100000 is "100000" in an integer column
+# and "1e+05" in a double one.
 # See `.transform_bind()` for restoration of fitted types and levels.
 .transform_restore <- function(transform, data) {
   missing <- setdiff(transform$sources, names(data))
@@ -291,8 +259,11 @@
         if (type == "numeric") "numeric" else "categorical", " values of ", name, ".")
     }
     levels <- transform$levels[[name]]
-    # A product of integers can overflow.
-    if (is.null(levels)) return(if (now == "numeric") as.double(x) else x)
+    if (is.null(levels)) {
+      if (now != "numeric") return(x)
+      integer <- if (is.null(transform$types)) is.integer(x) else name %in% transform$integer && all(.transform_whole(x))
+      return(if (integer) as.integer(x) else as.double(x))
+    }
     x <- as.character(x)
     if (!all(x %in% levels)) .design_stop(paste("Missing or unknown factor level for", name), "BayesTools_design_level")
     switch(type, character = x, logical = x == "TRUE", factor(x, levels = levels, ordered = type == "ordered"))
@@ -306,6 +277,17 @@
   columns <- .transform_restore(transform, data)
   label <- transform$label
   n <- nrow(data)
+  # Fractions in an integer column do not change the text of its other rows.
+  whole <- Reduce(`&`, lapply(data[transform$integer], .transform_whole), rep(TRUE, n))
+  if (any(whole) && !all(whole)) {
+    rows <- list(which(whole), which(!whole))
+    parts <- lapply(rows, function(i) .transform_values(transform, data[i, , drop = FALSE], unknown))
+    back <- order(unlist(rows))
+    return(if (is.matrix(parts[[1L]])) do.call(rbind, parts)[back, , drop = FALSE] else do.call(c, parts)[back])
+  }
+  # Numbers as text have the format of the session that built the design.
+  old <- options(transform$text)
+  on.exit(options(old))
   value <- tryCatch(.transform_eval(transform$bound, columns), error = function(e) .transform_stop(label, conditionMessage(e)))
   if (!unknown && is.logical(value) && anyNA(value)) value <- as.double(value)
   if (is.numeric(value)) {
@@ -327,6 +309,8 @@
   transform <- list(label = label, call = call, sources = .transform_sources(call, label, names(data)))
   columns <- .transform_restore(transform, data)
   transform$types <- vapply(columns, .transform_type, "")
+  transform$integer <- names(columns)[vapply(columns, is.integer, NA)]
+  transform$text <- options("scipen", "OutDec")
   # New rows with a level that the training data do not have are refused, as
   # for a factor that is a predictor itself.
   transform$levels <- lapply(columns[transform$types != "numeric"], function(x) {

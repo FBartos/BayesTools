@@ -155,44 +155,68 @@ test_that("complete combinations of the data need no other settings", {
   expect_error(bt_grid(design, utils::tail(design$terms, 1L)), "combinations", class = "BayesTools_design_input")
 })
 
-test_that("integer and double values of a column have the same levels", {
+test_that("new data have the number type of the training data", {
   d <- expand.grid(platelets = c(100000L, 200000L), dose = c(1, 4), rep = 1:6)
   for (type in c("integer", "double")) {
     storage.mode(d$platelets) <- type
     design <- bt_design(~ factor(platelets / dose > 90000) * factor(platelets), d)
     expect_identical(nrow(bt_grid(design, utils::tail(design$terms, 1L))), 4L)
     expect_identical(bt_design_at(design, data.frame(platelets = 100000, dose = 4)), bt_design_at(design, data.frame(platelets = 100000L, dose = 4)))
-    expect_identical(design$levels[["factor(platelets)"]], c("100000", "200000"))
+    expect_identical(design$levels[["factor(platelets)"]], as.character(sort(unique(d$platelets))))
     # in any rows
-    new <- bt_design_levels(design, data.frame(platelets = c(100000, 100000.5), dose = 4))
-    expect_identical(as.character(new[["factor(platelets)"]]), c("100000", NA))
-    # as numbers or as text in the formula
-    for (formula in list(~ factor(platelets, levels = c(200000, 100000)), ~ factor(platelets, levels = c("200000", "100000")),
-                         ~ factor(platelets, levels = c(200000L, 100000L)))) {
-      expect_identical(bt_design(formula, d)$levels[[1L]], c("200000", "100000"))
-    }
-    expect_identical(bt_design(~ factor(platelets, levels = c(100000L, 200000L), labels = c("low", "high")), d)$levels[[1L]], c("low", "high"))
-    old <- options(scipen = -5)
-    design <- tryCatch(bt_design(~ factor(platelets == "100000") + factor(platelets != other) + ifelse(platelets == 200000, "top", platelets) +
-                                   ifelse(platelets != 200000, platelets, "top") + factor(platelets, labels = c(100000, 300000)) +
-                                   factor(platelets, levels = c(200000, 100000), labels = c("high", "low")) +
-                                   factor(ifelse(dose == 1, "control", platelets), levels = c("control", 100000, 200000)),
-                                 transform(d, other = rep(c("100000", "100000", "200000"), 8))), finally = options(old))
-    new <- data.frame(platelets = c(100000, 200000), dose = 4, other = "200000")
-    expected <- list(c("TRUE", "FALSE"), c("TRUE", "FALSE"), c("100000", "top"), c("100000", "top"), c("100000", "300000"), c("low", "high"), c("100000", "200000"))
-    expect_identical(unname(lapply(bt_design_levels(design, new), as.character)), expected)
-    expect_identical(unname(lapply(bt_design_levels(design, new[1L, ]), as.character)), lapply(expected, `[`, 1L))
+    new <- bt_design_levels(design, data.frame(platelets = c(100000.5, 100000), dose = 4))
+    expect_identical(as.character(new[["factor(platelets)"]]), c(NA, as.character(d$platelets[1L])))
     # .Machine$integer.max is about 2.1e9.
-    sizes <- data.frame(n1 = c(11, 25, 400, 1500), n2 = c(12, 20, 380, 1200))
+    sizes <- data.frame(n1 = c(11, 25, 400, 150000), n2 = c(12, 20, 380, 120000))
     storage.mode(sizes$n1) <- storage.mode(sizes$n2) <- type
-    design <- bt_design(~ sqrt((n1 + n2) / (n1 * n2)), sizes, scale = FALSE, center = FALSE)
-    expect_equal(bt_design_at(design, data.frame(n1 = 1e6, n2 = 1e6))[[2L]], sqrt(2e-6))
+    design <- bt_design(~ sqrt((n1 + n2) / (n1 * n2)) + poly(n1, 2) + I(-n1), sizes[c(1:4, 1:4), ], scale = FALSE, center = FALSE)
+    new <- data.frame(n1 = c(1e6, 20.5, 3e9), n2 = c(1e6, 30, 2e9))
+    expected <- cbind(sqrt((new$n1 + new$n2) / (new$n1 * new$n2)), -new$n1)
+    expect_equal(bt_design_at(design, new)[, c(2L, 5L)], expected, ignore_attr = TRUE)
+    expect_identical(bt_design_at(design, new), do.call(rbind, lapply(1:3, function(i) bt_design_at(design, new[i, ]))))
   }
-  sizes <- data.frame(n1 = c(11L, 25L, 400L, 150000L), n2 = c(12L, 20L, 380L, 120000L))
-  design <- bt_design(~ I(n1 * n2), sizes, scale = FALSE, center = FALSE)
-  expect_equal(design$matrix[[4L, 2L]], 1.8e10)
-  expect_equal(bt_design_at(design, data.frame(n1 = 1000000L, n2 = 1000000L))[[2L]], 1e12)
-  expect_identical(bt_design(~ factor(x, labels = c("a", "b")), data.frame(x = c(.3, .1 + .2, .5)))$levels[[1L]], c("a", "b"))
+})
+
+test_that("numbers next to text are written as in R", {
+  numbers <- c(0, .0001, 100000, 200000)
+  formulas <- c("factor(x)", "as.factor(x)", "factor(x, levels = c(200000, 100000, .0001, 0))", "factor(x, levels = c('0', '1e-04', '1e+05', '2e+05'))",
+                "factor(x, labels = c('a', 'b', 'b', 'c'))", "factor(x, levels = c(0, .0001, 100000, 200000), labels = c('d', 'c', 'b', 'a'))",
+                "factor(x == '1e+05')", "factor(x != other)", "ifelse(x == 0, 'control', x)", "ifelse(x != 0, x, 'control')",
+                "factor(ifelse(x == 0, 'control', x), levels = c('control', .0001, 100000, 200000))", "factor(arm, levels = c('control', .0001, 100000, 200000))",
+                "factor(arm, levels = c('control', '1e-04', '1e+05', '2e+05'))", "factor(ifelse(text == '0', 'control', text), labels = c('high', 'high', 'low', 'control'))",
+                "ifelse(x > 1, text, x)", "factor(ifelse(x > 1, 'high', ifelse(x > 0, x, 'none')))")
+  check <- function(d, formulas) {
+    for (parsing in c("declared", "R")) for (formula in formulas) {
+      expected <- eval(str2lang(formula), d)
+      design <- bt_design(stats::as.formula(paste("~", formula)), d, contrast = "treatment", formula_parsing = parsing)
+      expect_identical(design$levels[[1L]], levels(factor(expected)), label = formula)
+      # with other options than in training, together and alone
+      old <- options(scipen = 999, OutDec = ",")
+      together <- tryCatch(bt_design_levels(design, d)[[1L]], finally = options(old))
+      alone <- vapply(seq_len(nrow(d)), function(i) as.character(bt_design_levels(design, d[i, ])[[1L]]), "")
+      expect_identical(as.character(together), as.character(expected), label = formula)
+      expect_identical(alone, as.character(expected), label = formula)
+    }
+  }
+  old <- options(scipen = 0, OutDec = ".")
+  tryCatch({
+    d <- data.frame(x = rep(numbers, 3))
+    d$text <- as.character(d$x)
+    d$other <- factor(d$text[c(1, 3, 2, 4)])
+    d$arm <- ifelse(d$x == 0, "control", d$x)
+    check(d, formulas)
+    d <- data.frame(x = rep(c(50000L, 100000L, 200000L), 4))
+    d$text <- as.character(d$x)
+    d$other <- factor(rep(c("50000", "200000", "100000"), 4))
+    check(d, c("factor(x)", "factor(x, levels = c(200000, 100000, 50000))", "factor(x, levels = c('200000', '100000', '50000'))", "factor(x == '100000')", "factor(x == other)",
+               "ifelse(x == 50000, 'control', x)", "factor(ifelse(x > 100000, x, 0L))", "factor(ifelse(x > 100000, x, 0))"))
+    # A repeated level is an error, as in R.
+    expect_error(bt_design(~ factor(x, levels = c(50000, 100000, 200000, 200000)), d), "duplicated", class = "BayesTools_design_error")
+    # A branch that no row selects is not evaluated.
+    d <- data.frame(active = c(FALSE, TRUE, TRUE, TRUE), dose = 1:4)
+    design <- bt_design(~ ifelse(active, ifelse(dose > 0, dose, "unknown"), 0), d, scale = FALSE, center = FALSE)
+    expect_identical(bt_design_at(design, data.frame(active = FALSE, dose = 0))[[2L]], 0)
+  }, finally = options(old))
 })
 
 test_that("a numeric predictor is crossed with the factor that reads its column", {
