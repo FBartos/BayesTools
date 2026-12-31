@@ -165,3 +165,16 @@ test_that("component SD coordinates control independent row-wise predictors", {
   expect_true(all(prediction$study[1L, ] == 0))
   expect_error(bt_component_scales(model, x[, colnames(x) != "study"]), "Missing SD")
 })
+
+test_that("levels of an ordered factor in the slope of a second predictor are effects", {
+  skip_if_not_installed("rjags")
+  d <- expand.grid(g = ordered(1:3), x = c(-1, 1))
+  sigma <- bt_design(~ 0 + x:g, d, prefix = "sigma", contrast = "cumulative", scale = FALSE)
+  joint <- bt_rows(rep(0, 6), "gaussian", list(mu = list(design = bt_design(~ 1, d)), sigma = list(design = sigma)))$design
+  term <- grep("g", joint$terms, value = TRUE)[1L]
+  law <- prior_ordered(prior("point", list(.4)), allocation = c(.25, .75))
+  priors <- stats::setNames(list(prior("normal", list(0, 1)), law), unique(joint$terms))
+  model <- bt_regression(joint, "y ~ dnorm(eta[1], 1)", list(y = 0), priors)
+  fit <- bt_fit(model, chains = 1L, sample = 20L, burnin = 10L, adapt = 1000L, seed = 1L)
+  expect_equal(unname(bt_structured_draws(fit, term, "levels")[1L, ]), c(0, .1, .4))
+})

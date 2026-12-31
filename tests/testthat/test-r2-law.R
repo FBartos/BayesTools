@@ -196,3 +196,27 @@ test_that("fixed totals and shares give atoms and exact transformations", {
   at <- 10^-c(16, 12, 8, 4)
   expect_equal(bt_r2_probability(uniform, at, beta_law(0.15, 0.85))$density * at^0.7, rep(0.3, 4), tolerance = 0.01)
 })
+
+test_that("the law of some random blocks of a term has their share", {
+  design <- bt_design(~ x, data.frame(x = c(1, 2, 4, 0)))
+  compile <- function(...) {
+    p <- bt_program()
+    budget <- bt_r2_budget(p, prior_R2(...), design, c(x = 1), list(a = "x", b = "x", c = "x"))
+    function(leaves, at, ...) bt_r2_law(list(priors = p$priors), budget, leaves, ...)(at)$below
+  }
+  # Two of three equal blocks have a Beta(2, 1) share of the random half.
+  law <- compile(total = prior("point", list(.5)))
+  exact <- stats::integrate(function(s) 2 * s * pmin(1, .5 / s), 0, 1)$value
+  expect_equal(law(2:3, .25), exact, tolerance = 1e-6)
+  expect_equal(law(2:4, .25), .5, tolerance = 1e-6)
+  expect_equal(law(2:3, sqrt(.5), quantity = "sd"), exact, tolerance = 1e-6)
+  # The fixed part with one block: U + (1 - U) V with V ~ Beta(1, 2)
+  exact <- stats::integrate(function(u) stats::pbeta((.6 - u) / (1 - u), 1, 2), 0, .6)$value
+  expect_lt(abs(bt_with_seed(1, law(1:2, .3)) - exact), 4.5 * sqrt(exact * (1 - exact) / 5e4))
+  # An extra share divides the whole budget under redistribution, too.
+  half <- list(prior("point", list(.5)))
+  p <- bt_program()
+  budget <- bt_r2_budget(p, prior_R2(total = prior("beta", list(2, 3)), inclusion = list(x = 0), gate_action = "redistribute"),
+                         design, c(x = 0), list(a = "x", b = "x"))
+  expect_equal(bt_r2_law(list(priors = p$priors), budget, shares = half)(.2)$below, stats::pbeta(.4, 2, 3), tolerance = 1e-6)
+})

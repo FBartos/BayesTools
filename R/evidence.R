@@ -255,8 +255,7 @@ print.bt_bridge_result <- function(x, digits = NULL, ...) {
 #' @section Derivation:
 #' 1. `.evidence_rows()` compares stored improper priors, then pairs log
 #'    estimates in order, recycling shorter sequences with a warning.
-#'    Numeric inputs carry no prior information. Bridge records omit
-#'    improper laws supplied via `extra`, so an undefined ratio can pass.
+#'    Numeric inputs carry no prior information, so an undefined ratio can pass.
 #' 2. With entries \eqn{b_{rj}} in `rows`, the log ratio is
 #'    \eqn{b_{r1}-b_{r2}}. Exponentiate for a linear ratio.
 #' 3. For `bf_median_based` subtract the two original log medians computed

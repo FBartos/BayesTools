@@ -1173,3 +1173,26 @@ test_that("ordered effects in units of a parameter have their atoms", {
   expect_equal(probability(normal, 0, conditional = FALSE, nulls = list(g = zero))[["atom"]], .5)
   expect_equal(probability(prior("point", list(1)), .5), c(density = 2, below = .5, above = .5, atom = 0))
 })
+
+test_that("three weights with small concentrations keep their whole probability", {
+  n <- 2e5
+  for (alpha in list(c(1, .01, .01), c(.01, .01, .01), c(1, .1, .1), c(.5, .02, .05))) for (weights in list(c(1, 2, 4), c(-1, 2, 4))) {
+    # Gamma variables on the log scale do not underflow.
+    draws <- bt_with_seed(1, vapply(alpha, function(a) log(stats::rgamma(n, a + 1)) + log(stats::runif(n)) / a, numeric(n)))
+    draws <- exp(draws - apply(draws, 1, max))
+    share <- drop(draws %*% weights) / rowSums(draws)
+    for (total in list(prior("uniform", list(1, 2)), prior("normal", list(0, 1)))) {
+      at <- c(-.7, 1.5)
+      own <- .ordered_dirichlet3_product_prob(total, weights, alpha, at)
+      expect_equal(own$below + own$above, c(1, 1), tolerance = 1e-6)
+      for (i in seq_along(at)) {
+        t <- at[i] / share
+        probability <- bt_law_probability(total, t)
+        below <- ifelse(share > 0, probability$below, probability$above)
+        density <- probability$density / abs(share)
+        expect_lt(abs(mean(below) - own$below[i]), 4.5 * stats::sd(below) / sqrt(n) + 1e-5)
+        expect_lt(abs(mean(density) - own$density[i]), 4.5 * stats::sd(density) / sqrt(n) + 1e-3 * own$density[i] + 1e-12)
+      }
+    }
+  }
+})

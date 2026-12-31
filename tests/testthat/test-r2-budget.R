@@ -470,3 +470,22 @@ test_that("the open random parts of a term divide their share", {
   share <- .r2_share_draws(budget, NULL, 10L)
   expect_equal(unname(share), matrix(rep(c(.5, 0, .5), each = 10), 10))
 })
+
+test_that("a frozen coordinate with a mixture prior is found", {
+  skip_if_not_installed("rjags")
+  mixture <- function(...) bt_mixture(list(...))
+  model <- bt_model("model { y ~ dnorm(a + b, 1) }", list(y = 1),
+                    list(a = mixture(prior("normal", list(0, 1)), prior("normal", list(1, 1))),
+                         b = mixture(prior("normal", list(0, 1)), prior("point", list(.4)))))
+  fit <- bt_fit(model, chains = 2, sample = 200, burnin = 100, adapt = 100, seed = 1, silent = TRUE)
+  expect_length(bt_frozen(fit), 0)
+  frozen <- function(id, value) {
+    execution <- fit$execution
+    execution$chains <- lapply(execution$chains, function(chain) { chain[, model$bindings[[id]]] <- value; chain })
+    bt_frozen(.bind_fit(fit$model, execution, 1L))
+  }
+  expect_identical(frozen("a", .4), "a")
+  # All draws at the point component are possible.
+  expect_length(frozen("b", .4), 0)
+  expect_identical(frozen("b", .3), "b")
+})

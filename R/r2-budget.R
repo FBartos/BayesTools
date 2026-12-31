@@ -1090,9 +1090,12 @@ bt_r2_draws <- function(budget, values, events) {
 #'    law, counting all other units in \eqn{b}, since closing a neighbor
 #'    leaves their scale unchanged. Under redistribution set \eqn{S=1},
 #'    using open shapes. For a selection covering all potentially open
-#'    leaves, the redistributed fraction shortcut returns the total law
-#'    given inclusion, omitting any extra shares.
-#' 5. For dependent shares `.r2_share_draws()` samples gates and normalized
+#'    leaves without extra shares, the redistributed fraction is the total
+#'    given inclusion. Several of the random blocks of a term have the sum of
+#'    their Dirichlet weights: with weights \eqn{w}, their fraction is
+#'    \eqn{\mathrm{Beta}(\sum_{A}w,\sum_{A^c}w)}.
+#' 5. For dependent shares, and for the fixed part of a term with some of its
+#'    random blocks, `.r2_share_draws()` samples gates and normalized
 #'    Gamma amounts, then splits halves and blocks with the declared
 #'    action. For removal keep the paired selected and retained fractions
 #'    for realized values. For redistribution divide by the retained sum.
@@ -1170,7 +1173,7 @@ bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quan
   # Units that are selected in full add their concentrations.
   several <- length(unit) > 1L && !whole
   if (several && !all(which(table$unit %in% unit & !table$empty) %in% leaves)) .r2_unavailable("Select one term or the whole budget.")
-  if (whole && quantity == "r2" && budget$redistribute) {
+  if (whole && quantity == "r2" && budget$redistribute && !length(shares)) {
     # The included leaves divide the whole, whatever their shares are.
     return(.atom_mixture(function(at) bt_law_probability(law, at), if (conditional) 1 else .r2_included(budget, joint, leaves)))
   }
@@ -1180,6 +1183,9 @@ bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quan
   own <- split(table$probability[!table$empty], table$unit[!table$empty])
   partial <- varies && (any(vapply(own, function(q) length(q) > 1L && !(all(q == 1) || all(q == 0)), NA)) ||
                           (several && any(table$probability[!table$empty] < 1)))
+  # The fixed part of a term and some of its random blocks have no closed form.
+  random <- which(table$unit %in% unit & !table$empty & !is.na(table$block))
+  partial <- partial || (!whole && length(unit) == 1L && !all(random %in% leaves) && any(random %in% leaves) && !all(leaves %in% random))
   alpha <- if (whole) 0 else sum(budget$alpha[unit])
   total <- signif(sum(budget$alpha), 12)
   # With a lower bound of R-squared, the values of a coefficient have a gap around
@@ -1198,7 +1204,7 @@ bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quan
     retained <- rowSums(share)
     within <- c(shares, if (dimension > 1L && kernel == "exact") .share_law(1/2, (dimension - 1)/2))
     share <- rowSums(share[, leaves, drop = FALSE]) * Reduce(`*`, lapply(within, bt_rng, n = draws), 1)
-    if (!realized) share <- share / ifelse(retained > 0, retained, 1)
+    if (budget$redistribute) share <- share / ifelse(retained > 0, retained, 1)
     keep <- share > 0
     if (sum(keep) < 2L) .r2_unavailable("No prior draws satisfy the conditioning event.")
     mass <- if (conditional) 1 else .r2_included(budget, joint, leaves)
@@ -1218,10 +1224,15 @@ bt_r2_law <- function(model, budget, leaves = seq_len(nrow(budget$leaves)), quan
   }
   open <- if (varies) .r2_open_shapes(budget, joint, if (!whole) leaves) else
     data.frame(value = sum(budget$alpha[whole | !names(budget$alpha) %in% unit]), probability = 1)
-  # Several leaves of a unit are all of them, or its random part.
+  # Several leaves of a unit are all of them, or some or all of its random blocks.
   if (!whole && length(leaves) < sum(table$unit %in% unit & !table$empty)) {
     own <- budget$shares[[leaves[1L]]]
-    shares <- c(if (length(leaves) == 1L) own else own[seq_len(unit %in% names(budget$splits))], shares)
+    if (length(leaves) > 1L) {
+      own <- own[seq_len(unit %in% names(budget$splits))]
+      rest <- setdiff(random, leaves)
+      if (length(rest)) own <- c(own, .share_law(sum(budget$weights[table$block[leaves]]), sum(budget$weights[table$block[rest]])))
+    }
+    shares <- c(own, shares)
   }
   if (any(vapply(shares, is.null, NA))) .r2_unavailable("The share of the fixed effects needs a point, beta, uniform or normal prior.")
   gates <- if (!whole) intersect(c(table$id[leaves[1L]], budget$total), names(model$gates))

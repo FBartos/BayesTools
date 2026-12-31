@@ -31,9 +31,10 @@
 #'    \eqn{[\max(l,s_L),\min(h,s_U)]} by `.ordered_product_s_density()`,
 #'    reversing the Beta limits. For the lower tail integrate over both
 #'    full sticks, using \eqn{F_T(y/s)} for positive \eqn{s} and the upper
-#'    tail of \eqn{T} for negative \eqn{s}. Both density and tail loops
-#'    skip nodes where \eqn{u} rounds to one, which can discard substantial
-#'    mass for small \eqn{A_2+A_3}.
+#'    tail of \eqn{T} for negative \eqn{s}. Small
+#'    \eqn{A_2+A_3} give much mass to \eqn{u} near one. The tails use the
+#'    complement \eqn{1-u}, and the density uses its limit
+#'    \eqn{f_T(y/v_1)/|v_1|} for \eqn{1-u<10^{-10}}.
 #' 3. For \eqn{v_1<0<v_2}, aggregate the positive shares instead. Put
 #'    \eqn{P=W_2+W_3}, \eqn{V=W_3/P}. These are independent with Beta
 #'    shapes \eqn{(A_2+A_3,A_1)} and \eqn{(A_3,A_2)}. Then
@@ -179,9 +180,18 @@
       } else {
         w1_vec <- n1$w
       }
-      for (k in seq_along(n1$u)) {
+      # The whole share goes to the first weight when the rest of the stick is
+      # negligible. At an endpoint of T the density has to resolve the rest.
+      t_v1 <- if (v1 != 0) y_raw / v1 else Inf
+      clear <- function(bound) !is.finite(bound) || abs(t_v1 - bound) > 1e-6 * max(abs(t_v1), abs(bound))
+      collapse <- is.finite(t_v1) && clear(t_lo) && clear(t_hi)
+      if (collapse) {
+        far <- n1$log_1mu < log(1e-10)
+        at_v1 <- .law_log_density(ctx, t_v1)
+        if (any(far) && is.finite(at_v1)) acc <- acc + sum(w1_vec[far]) * exp(at_v1) / abs(v1)
+      } else far <- n1$u >= 1
+      for (k in which(!far)) {
         u1 <- n1$u[k]
-        if (u1 >= 1) next
         om_u1 <- exp(n1$log_1mu[k])
         s_lo_u <- v1 + (v2 - v1) * om_u1
         s_hi_u <- v1 + (v3 - v1) * om_u1
@@ -229,7 +239,8 @@
         s_knots_u <- sort(unique(c(s_t_qs, s_hi_u - span_u * u2_qs_ab)))
         mid_fn <- function(sa, sb) {
           u2_l <- max(0, (s_hi_u - sb) / span_u)
-          u2_h <- min(1, (s_hi_u - sa) / span_u)
+          # A rounded end of the stick would lose mass for small concentrations.
+          u2_h <- if (sa <= s_lo_u) 1 else min(1, (s_hi_u - sa) / span_u)
           if (!(u2_h > u2_l)) return(0)
           u2_q <- (s_hi_u - s_t_qs) / span_u
           u2_q <- u2_q[is.finite(u2_q) & u2_q > u2_l & u2_q < u2_h]
@@ -752,11 +763,10 @@
       n1 <- .beta_quad_nodes(A1, A2 + A3, extra = u1_b, lo = 0, hi = 1, n_gl = 24L)
       p_l <- p_r <- 0
       for (k in seq_along(n1$u)) {
-        u1 <- n1$u[k]
-        if (u1 >= 1) next
-        s_hi_u <- v3 - (v3 - v1) * u1
-        span_u <- (v3 - v2) * (1 - u1)
-        if (!(span_u > 0)) next
+        # The complement stays positive where u rounds to one.
+        om_u1 <- max(exp(n1$log_1mu[k]), 1e-300)
+        s_hi_u <- v1 + (v3 - v1) * om_u1
+        span_u <- (v3 - v2) * om_u1
         u2_b <- (s_hi_u - c(s_crit, y_raw / t_qs)) / span_u
         u2_b <- u2_b[is.finite(u2_b) & u2_b > 0 & u2_b < 1]
         n2 <- .beta_quad_nodes(A2, A3, extra = u2_b, lo = 0, hi = 1, n_gl = 24L)

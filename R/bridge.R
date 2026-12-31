@@ -127,12 +127,13 @@
 # The density of an improper prior is known up to a constant. It cancels in
 # comparisons of models with the same improper priors of the same parameters.
 # See `bt_bridge()` for the constants tracked by `.mark_improper()`.
-.improper_priors <- function(model) {
-  laws <- Filter(.law_improper, c(model$priors[setdiff(names(model$priors), names(model$aliases))], model$auxiliary))
+.improper_priors <- function(model, extra = list()) {
+  laws <- Filter(function(law) inherits(law, "bt_law") && .law_improper(law),
+                 c(model$priors[setdiff(names(model$priors), names(model$aliases))], model$auxiliary, extra))
   if (length(laws)) vapply(laws[order(names(laws))], `[[`, "", "distribution") else NULL
 }
-.mark_improper <- function(result, fit) {
-  improper <- .improper_priors(fit$model)
+.mark_improper <- function(result, fit, extra) {
+  improper <- .improper_priors(fit$model, extra)
   if (is.null(improper)) return(result)
   result$improper_priors <- improper
   if (!is.null(result$bridge)) result$bridge$improper_priors <- improper
@@ -246,12 +247,12 @@
 #'    Otherwise include the state prior-to-proposal mass ratio in the
 #'    scores of both bridge samples.
 #' 4. `.mark_improper()` records the sorted IDs and laws of improper prior
-#'    owners and auxiliaries from `.improper_priors()` for `.evidence_rows()`.
+#'    owners, auxiliaries and `extra` coordinates from `.improper_priors()`
+#'    for `.evidence_rows()`.
 #'
 #' @section What must not change:
 #' The unknown constants cancel only for shared improper measures in the
 #' same units. Names alone cannot establish that the units or factors agree.
-#' The comparison check misses improper laws supplied through `extra`.
 #'
 #' @section Decisions:
 #' None recorded
@@ -436,6 +437,18 @@ bt_bridge <- function(fit, log_likelihood = NULL, ..., method = "normal", repeti
   if (is.null(log_likelihood) && length(fit$model$improper)) {
     .bridge_error("Supply a log likelihood that includes the factor of the improper prior.")
   }
+  # Laws of the extra coordinates, for the check of improper priors
+  added <- list()
+  watch <- function(build) {
+    if (!is.function(build)) return(build)
+    function(...) {
+      out <- build(...)
+      if (is.list(out) && is.list(out$laws)) added[names(out$laws)] <<- out$laws
+      out
+    }
+  }
+  extra <- watch(extra)
+  if (is.list(discrete)) discrete$extra <- watch(discrete$extra)
   product_space <- length(fit$model$gates) > 0L || length(fit$model$mixtures) > 0L || !is.null(discrete)
   if (product_space) {
     if (is.null(log_likelihood)) {
@@ -444,9 +457,9 @@ bt_bridge <- function(fit, log_likelihood = NULL, ..., method = "normal", repeti
       }
       log_likelihood <- .jags_physical_target(fit)
     }
-    return(.mark_improper(.bridge_product_estimate(fit, log_likelihood, list(...), method, repetitions,
-                                                   maxiter, cores, silent, seed, extra,
-                                                   integrated_auxiliary, discrete, state_log_evidence), fit))
+    result <- .bridge_product_estimate(fit, log_likelihood, list(...), method, repetitions, maxiter, cores, silent, seed,
+                                       extra, integrated_auxiliary, discrete, state_log_evidence)
+    return(.mark_improper(result, fit, added))
   }
   if (is.null(log_likelihood)) {
     if (!is.null(extra) || length(integrated_auxiliary)) {
@@ -457,9 +470,9 @@ bt_bridge <- function(fit, log_likelihood = NULL, ..., method = "normal", repeti
   plan <- .bridge_binding(fit, extra, integrated_auxiliary)
   plan$ids <- names(plan$laws)
   plan$aliases <- fit$model$aliases
-  .mark_improper(.bridge_estimate(plan, bt_sample_info(fit$population)$chain, fit$source,
-                                  log_likelihood, list(...), method, repetitions, maxiter,
-                                  cores, silent, seed, integrated_auxiliary), fit)
+  result <- .bridge_estimate(plan, bt_sample_info(fit$population)$chain, fit$source, log_likelihood, list(...), method,
+                             repetitions, maxiter, cores, silent, seed, integrated_auxiliary)
+  .mark_improper(result, fit, added)
 }
 
 # New backends supply one normalized joint target on their own independent

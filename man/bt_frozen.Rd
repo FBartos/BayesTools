@@ -23,8 +23,8 @@ statistics can miss them.
 \details{
 Only draws that include a gated coordinate count. A sparse Beta variable is
 checked on the logit scale when its logit is monitored in
-\code{model$logit_nodes}. Point laws, mixtures and coordinates declared
-structurally fixed are skipped.
+\code{model$logit_nodes}. In mixtures, draws at a point component do not count.
+Point laws and coordinates declared structurally fixed are skipped.
 }
 \examples{
 \dontrun{

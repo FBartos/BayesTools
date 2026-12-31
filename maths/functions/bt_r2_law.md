@@ -62,10 +62,13 @@ any within-unit factors. SDs and coefficients use the full allocation
 law, counting all other units in $`b`$, since closing a neighbor
 leaves their scale unchanged. Under redistribution set $`S=1`$,
 using open shapes. For a selection covering all potentially open
-leaves, the redistributed fraction shortcut returns the total law
-given inclusion, omitting any extra shares.
+leaves without extra shares, the redistributed fraction is the total
+given inclusion. Several of the random blocks of a term have the sum of
+their Dirichlet weights: with weights $`w`$, their fraction is
+$`\mathrm{Beta}(\sum_{A}w,\sum_{A^c}w)`$.
 
-**Step 5.** For dependent shares `.r2_share_draws()` samples gates and normalized
+**Step 5.** For dependent shares, and for the fixed part of a term with some of its
+random blocks, `.r2_share_draws()` samples gates and normalized
 Gamma amounts, then splits halves and blocks with the declared
 action. For removal keep the paired selected and retained fractions
 for realized values. For redistribution divide by the retained sum.
