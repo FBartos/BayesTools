@@ -11,7 +11,7 @@ bt_project(fit, weights, conditional = FALSE, event = NULL)
 bt_linear_law(model, weights, conditional = TRUE, event = NULL)
 
 bt_continuous_support(model, weights, conditional = FALSE, event = NULL,
-  at = NULL, effects = FALSE)
+  at = NULL, effects = FALSE, connected = TRUE)
 
 bt_test(fit, weights, relation, threshold = 0, conditional = TRUE, event = NULL)
 }
@@ -23,6 +23,7 @@ bt_test(fit, weights, relation, threshold = 0, conditional = TRUE, event = NULL)
 \item{event}{Optional group IDs. Conditional results then require the inclusion of at least one of these groups instead of a contributing term. Use the terms that a statement names when a change of units adds others to its contrast.}
 \item{at}{A point. The result is then the connected part of the support that contains it. By default, a disconnected support is refused.}
 \item{effects}{Whether the weights are those of the effects of the coefficients, as in \code{\link{bt_effect_probability}()}.}
+\item{connected}{Whether to refuse a disconnected support. Otherwise the result is the outer range of its parts.}
 \item{relation}{One of the strings =, < and >.}
 \item{threshold}{A finite null value.}
 }

@@ -21,7 +21,9 @@
 
 # Reduce a contrast to its nonzero coordinates before enumerating any gates.
 # The resulting law is an exact mixture of affine Normal or constant terms.
-.linear_states <- function(model, weights, conditional = TRUE, event = NULL) {
+# With 'range', the states include every gate that changes the range of a part
+# of a divided total. This only matters if the total stays away from zero.
+.linear_states <- function(model, weights, conditional = TRUE, event = NULL, range = FALSE) {
   if (!inherits(model, "bt_model") || !is.numeric(weights) || !.valid_ids(names(weights)) ||
       !all(names(weights) %in% names(model$priors)) || any(!is.finite(weights))) {
     .model_stop("Use one weight per declared coefficient.")
@@ -32,6 +34,11 @@
   if (!length(weights)) .model_stop("The contrast is constant.", "BayesTools_linear_target_unavailable")
   groups <- model$groups[names(weights)]
   active <- unique(c(unname(groups), if (conditional) opens))
+  budget <- model$structured$budget
+  if (range && any(names(weights) %in% budget$ids) && budget$total$lower > 0) {
+    further <- union(active, intersect(c(names(budget$terms), budget$id), names(model$gates)))
+    if (length(intersect(further, names(model$gates))) <= 14L) active <- further
+  }
   gated <- intersect(active, names(model$gates))
   if (length(gated) > 14L) .model_stop("This request requires more than 16384 component laws.")
   components <- seq_len(2^length(gated))
@@ -47,9 +54,10 @@
 }
 
 # The support of the continuous part of a contrast, or with 'at' the connected
-# part of it around a point. With 'effects', the weights are those of the
+# part of it around a point. Without 'connected', the outer range of all parts.
+# With 'effects', the weights are those of the
 # effects of the coefficients, as in bt_effect_probability().
-bt_continuous_support <- function(model, weights, conditional = FALSE, event = NULL, at = NULL, effects = FALSE) {
+bt_continuous_support <- function(model, weights, conditional = FALSE, event = NULL, at = NULL, effects = FALSE, connected = TRUE) {
   if (effects) {
     effect <- .effect_parts(model, weights, conditional, event)
     if (isTRUE(effect$constant)) .model_stop("There is no continuous component.")
@@ -57,10 +65,10 @@ bt_continuous_support <- function(model, weights, conditional = FALSE, event = N
     conditional <- effect$conditional
   }
   if (!effects || is.null(effect$source)) {
-    limits <- .linear_limits(model, .linear_states(model, weights, conditional, event))
+    limits <- .linear_limits(model, .linear_states(model, weights, conditional, event, range = TRUE))
   } else {
     whole <- effect$parts[1L, ] + effect$probe * effect$parts[2L, ]
-    states <- if (length(whole)) .linear_states(model, whole, conditional, event)
+    states <- if (length(whole)) .linear_states(model, whole, conditional, event, range = TRUE)
     ends <- function(weights, shift) .sum_ends(if (length(whole)) .linear_limits(model, states, weights) else matrix(0, 1L, 2L), shift)
     # Every end is an extreme of linear functions of the multiplier, and thus
     # at one of its bounds. Without a bound, only the sign of a slope matters.
@@ -72,11 +80,11 @@ bt_continuous_support <- function(model, weights, conditional = FALSE, event = N
     })
     limits <- cbind(do.call(pmin, lapply(limits, function(x) x[, 1L])), do.call(pmax, lapply(limits, function(x) x[, 2L])))
   }
-  .connected_support(limits, at)
+  .connected_support(limits, at, connected)
 }
 
 # The union of intervals, which must be one interval, or the part of it around a point
-.connected_support <- function(limits, at = NULL) {
+.connected_support <- function(limits, at = NULL, connected = TRUE) {
   limits <- limits[limits[, 1L] < limits[, 2L], , drop = FALSE]
   if (!nrow(limits)) .model_stop("There is no continuous component.")
   limits <- limits[order(limits[, 1L]), , drop = FALSE]
@@ -85,6 +93,7 @@ bt_continuous_support <- function(model, weights, conditional = FALSE, event = N
   part  <- cumsum(c(TRUE, limits[-1L, 1L] - cummax(limits[, 2L])[-nrow(limits)] > least))
   parts <- cbind(tapply(limits[, 1L], part, min), tapply(limits[, 2L], part, max))
   if (is.null(at)) {
+    if (!connected) return(range(parts))
     if (nrow(parts) > 1L) .model_stop("A single kernel cannot represent this disconnected continuous support.")
     return(as.vector(parts))
   }

@@ -279,6 +279,8 @@ bt_total_budget <- function(design, r2, total, terms = NULL, total_inclusion = 1
   if (sum(keep) < 2L) .total_unavailable("The prior has no draws of this event.")
   value <- prior$values
   offset <- drop(value[, others, drop = FALSE] %*% weights[others])
+  # Terms that cancel can leave a rounding error: 3 * 0.1 - 0.3 is not 0.
+  offset[abs(offset) <= 1e-12 * drop(abs(value[, others, drop = FALSE]) %*% abs(weights[others]))] <- 0
   size <- if (length(own)) drop(prior$budget$multiple[, own, drop = FALSE] %*% weights[own]) else numeric(draws)
   scaled <- if (length(own)) prior$budget$total * size else numeric(draws)
   parts <- list()
@@ -434,10 +436,14 @@ bt_total_budget_density <- function(budget, draws, open = names(budget$terms)) {
   }
   tau <- draws[, budget$id]
   open <- intersect(names(budget$terms), open)
-  if (!length(open)) return(bt_log_density(budget$total, tau))
+  if (!length(open)) {
+    if (anyNA(tau)) .total_stop("Supply coordinates without missing values.")
+    return(bt_log_density(budget$total, tau))
+  }
   if (!all(unlist(budget$columns[open]) %in% colnames(draws))) .total_stop("Supply draws of the coordinates of the open terms.")
   variance <- vapply(open, function(term) .budget_variance(budget, term, draws), numeric(nrow(draws)))
   dim(variance) <- c(nrow(draws), length(open))
+  if (anyNA(tau) || anyNA(variance)) .total_stop("Supply coordinates without missing values.")
   size <- lengths(budget$columns[open])
   alpha <- budget$alpha[open]
   direction <- sum(lgamma(size / 2) - size / 2 * log(pi)) +
@@ -460,13 +466,24 @@ bt_total_budget_density <- function(budget, draws, open = names(budget$terms)) {
   if (any(use)) out[use] <- at(variance[use, , drop = FALSE], tau[use])
   use <- tau > 0 & !some
   if (any(use)) {
-    # Without any effect the density is the limit from small effects.
-    small <- function(size) at(matrix(size * tau[use]^2, sum(use), length(open)), tau[use])
-    near <- small(1e-200)
-    change <- near - small(1e-100)
-    out[use] <- ifelse(is.nan(change) | abs(change) < 1e-6, near, ifelse(change > 0, Inf, -Inf))
+    # Without any effect the density is the limit from small effects of equal
+    # size, where it is a power of the explained variance.
+    power <- .share_power(budget, open) + 1 - sum(size) / 2
+    out[use] <- if (abs(power) < 1e-10) at(matrix(1e-15 * tau[use]^2, sum(use), length(open)), tau[use]) else if (power > 0) -Inf else Inf
   }
+  if (anyNA(out)) .total_unavailable("The density has no single limit where the coefficients of some terms are zero.")
   out
+}
+
+# The power of a small share in the density of the share of the open terms. Of
+# the powers of the share of all terms and of the part of the open ones, the
+# lower one decides, and two equal ones add a logarithm.
+.share_power <- function(budget, open) {
+  share <- budget$share
+  whole <- if (share$lower > 0) Inf else if (share$distribution == "beta") share$parameters[["alpha"]] - 1 else 0
+  if (budget$redistribute || length(open) == length(budget$terms)) return(whole)
+  part <- sum(budget$alpha[open]) - 1
+  if (part == whole) part - 1e-6 else min(part, whole)
 }
 
 .check_open <- function(budget, draws, open) {
@@ -488,10 +505,12 @@ bt_total_budget_density <- function(budget, draws, open = names(budget$terms)) {
 bt_total_budget_line <- function(budget, draws, direction, open = names(budget$terms)) {
   if (!inherits(budget, "bt_total_budget")) .total_stop("Supply a bt_total_budget() declaration.")
   ids <- budget$ids
-  valid <- function(x) is.matrix(x) && is.numeric(x) && all(ids %in% colnames(x))
-  if (!valid(draws) || !valid(direction) || !identical(dim(draws), dim(direction))) {
-    .total_stop("Supply draws and directions of all coordinates of the budget.")
+  valid <- function(x) is.matrix(x) && is.numeric(x) && all(ids %in% colnames(x)) && !anyNA(x[, ids])
+  if (!valid(draws) || !valid(direction) || nrow(draws) != nrow(direction)) {
+    .total_stop("Supply draws and directions of all coordinates of the budget without missing values.")
   }
+  draws <- draws[, ids, drop = FALSE]
+  direction <- direction[, ids, drop = FALSE]
   .check_open(budget, draws, open)
   terms <- names(budget$terms)
   parts <- c(terms, budget$id)

@@ -69,7 +69,8 @@ coordinates are small. Apart from powers of single coefficients at zero, it is s
 \code{bt_total_budget()} returns a declaration. \code{bt_total_budget_draws()}
 returns the \code{total}, \code{explained} and \code{residual} SD, \code{R2} and
 the \code{shares} of the terms, and \code{bt_total_budget_density()} the joint
-log density of the coefficients of the open terms and the residual SD.
+log density of the coefficients of the open terms and the residual SD, which at
+coefficients of zero is the limit from small effects of equal size.
 \code{bt_total_budget_line()} returns a matrix with the \code{center} and
 \code{scale} of the density along a line, missing if the total has no minimum
 above zero, and the \code{lower} and \code{upper} limits of the step, between

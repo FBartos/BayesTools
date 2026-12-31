@@ -397,3 +397,55 @@ test_that("a coefficient that cannot be near zero has two intervals", {
   expect_error(bt_continuous_support(model, c(mu_x = 1), at = .1), "outside")
   expect_equal(bt_continuous_support(model, c(tau = 1)), c(.3 * sqrt(.2), .7 * sqrt(.8)))
 })
+
+test_that("the density at zero has the power of the open part of the share", {
+  design <- bt_design(~ x + z, data.frame(x = c(-1, 1, -1, 1), z = c(-1, -1, 1, 1)), scale = FALSE)
+  total <- prior("normal", list(0, .5), list(0, Inf))
+  at <- function(share = prior("beta", list(1, 1)), x = 0, alpha = c(x = .5, z = 1), open = "x", z = 0) {
+    budget <- bt_total_budget(design, prior_R2(share, concentration = alpha), total, terms = c(x = .5, z = .5))
+    bt_total_budget_density(budget, cbind(mu_x = x, mu_z = z, tau = .3), open)
+  }
+  # The product of a uniform and a beta(1/2, 1) variable has the density 1 / sqrt(r) - 1.
+  exact <- function(x) {
+    t <- sqrt(x^2 + .3^2)
+    bt_log_density(total, t) + log(.3 * (t - x) / t^3)
+  }
+  expect_equal(c(at(), at(x = .1)), exact(c(0, .1)), tolerance = 1e-6)
+  # For s with the density of the share, the limit has the factor E(s^(-1/2)) / 2.
+  for (a in c(.75, 2)) {
+    expect_equal(at(prior("beta", list(a, 1))), at() + log(beta(a - .5, 1) / beta(a, 1) / 2), tolerance = 1e-3)
+  }
+  expect_identical(at(prior("beta", list(.5, 1))), Inf)
+  expect_identical(at(prior("beta", list(.4, 1))), Inf)
+  expect_identical(at(alpha = c(x = 1, z = 1)), -Inf)
+  expect_identical(at(prior("beta", list(2, 1)), alpha = c(x = 1, z = 1)), -Inf)
+  expect_error(at(x = NA_real_), class = "BayesTools_total_budget_error")
+
+  budget <- bt_total_budget(design, prior_R2(), total)
+  draws <- cbind(mu_x = .4, mu_z = .1, tau = .3)
+  direction <- cbind(mu_x = 1, mu_z = 0, tau = 0)
+  expect_equal(bt_total_budget_line(budget, draws, direction[, c(3, 1, 2), drop = FALSE]), bt_total_budget_line(budget, draws, direction))
+})
+
+test_that("supports of a bounded total follow the gates of other terms", {
+  design <- bt_design(~ x, data.frame(x = c(-1, 1, -1, 1)), scale = FALSE)
+  model <- function(terms, total_inclusion = 1, intercept = prior("normal", list(0, 1))) {
+    budget <- bt_total_budget(design, prior_R2(prior("beta", list(1, 1), list(.6, .8))), prior("uniform", list(.3, .4)), terms, total_inclusion)
+    bt_regression(design, "y ~ dnorm(eta[1],1)", list(y = 0), list(intercept = intercept), budget = budget)
+  }
+  optional <- model(c(x = .5))
+  expect_error(bt_continuous_support(optional, c(tau = 1)), "disconnected")
+  expect_equal(bt_continuous_support(optional, c(tau = 1), at = .2), c(.3 * sqrt(.2), .4 * sqrt(.4)))
+  expect_equal(bt_continuous_support(optional, c(tau = 1), at = .35), c(.3, .4))
+  expect_equal(bt_continuous_support(optional, c(tau = 1), connected = FALSE), c(.3 * sqrt(.2), .4))
+  closing <- model(c(x = 1), .5, prior("uniform", list(-.01, .01)))
+  expect_equal(bt_continuous_support(closing, c(mu_x = 1, mu_intercept = 1), at = 0), c(-.01, .01))
+})
+
+test_that("constants that cancel leave a point at zero", {
+  design <- bt_design(~ x, data.frame(x = c(-1, 1, -1, 1)), scale = FALSE)
+  budget <- bt_total_budget(design, prior_R2(), prior("normal", list(0, .5), list(0, Inf)), c(x = .4))
+  model <- bt_regression(design, "y ~ dnorm(eta[1],1)", list(y = 0), budget = budget,
+                         list(intercept = prior("point", list(.1)), u = prior("point", list(.3))))
+  expect_equal(bt_linear_probability(model, c(mu_x = 1, mu_intercept = 3, u = -1), 0, FALSE)$atom, .6, tolerance = .02)
+})
