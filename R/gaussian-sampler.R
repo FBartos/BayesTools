@@ -115,8 +115,8 @@
 #' fresh candidates weighted by the exact conditional density. The random parts
 #' and the residual standard deviation have slice updates.
 #'
-#' With one observation per random effect, unit loadings and equal observation
-#' weights, data determine the residual variance \eqn{\sigma^2}, the variance
+#' With one observation per random effect, unit loadings and observation
+#' weights of one, data determine the residual variance \eqn{\sigma^2}, the variance
 #' \eqn{\tau^2} of an exchangeable block and its correlation \eqn{\rho} only
 #' through \eqn{\sigma^2 + \tau^2} and \eqn{\tau^2\rho}. If the sampler updates
 #' the residual standard deviation, each such correlation also has a slice update
