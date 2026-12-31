@@ -21,10 +21,12 @@ namespace {
 
 // Orthogonalizes columns one after another and keeps the logarithms of their
 // squared distances from the span of the preceding ones.
+// See bt_gate_dilution() for the model and derivation.
 class Orthogonal {
 public:
   Orthogonal(const double* x, std::size_t rows) : x_(x), rows_(rows) {}
   // Keeps the columns that the last sequence began with as well
+  // See bt_gate_dilution() for the model and derivation.
   void set(const std::vector<int>& columns) {
     std::size_t same = 0;
     while (same < columns.size() && same < columns_.size() && columns[same] == columns_[same]) ++same;
@@ -33,6 +35,7 @@ public:
     q_.resize(same*rows_);
     for (std::size_t j = same; j < columns.size(); ++j) add(columns[j]);
   }
+  // See bt_gate_dilution() for the model and derivation.
   double sum(std::size_t from) const {
     double out = 0.;
     for (std::size_t j = from; j < logs_.size(); ++j) out += logs_[j];
@@ -40,6 +43,7 @@ public:
   }
 
 private:
+  // See bt_gate_dilution() for the model and derivation.
   void add(int column) {
     std::vector<double> v(x_ + rows_*column, x_ + rows_*(column + 1));
     for (std::size_t j = 0; j < columns_.size(); ++j) {
@@ -66,6 +70,7 @@ private:
 // 'active' has a row per model and a column per term, 'owner' the term of each
 // column of 'x', 'group' the first term of the group of each term, and 'strict'
 // marks the terms (rows) that are lower than a term (columns).
+// See bt_gate_dilution() for the model and derivation.
 extern "C" SEXP bt_gate_dilution(SEXP active, SEXP x, SEXP owner, SEXP group, SEXP strict) {
   const std::size_t models = Rf_nrows(active), terms = Rf_ncols(active), rows = Rf_nrows(x), columns = Rf_ncols(x);
   SEXP out = PROTECT(Rf_allocVector(REALSXP, models));

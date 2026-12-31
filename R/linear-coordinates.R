@@ -1,5 +1,57 @@
 # Resolve the independent scalar coordinates of a functional without
 # splitting an ordered total into fictitious independent increments.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Scalar prior coordinates of a contrast
+#'
+#' Resolves the laws needed by `bt_linear_probability()` and `bt_linear_partition()`.
+#'
+#' @section Model and estimand of the reduced contrast:
+#' Represent \eqn{T=\sum_j w_j X_j} under the declared joint prior,
+#' preserving the law on each side of each gate and all shared scales.
+#'
+#' @section Derivation:
+#' 1. `.fold_aliases()` adds weights of identical coordinates. Remove zero
+#'    sums. For ordered increments \eqn{X_j=D\prod_k P_{k,j_k}} with
+#'    simplex shares, `bt_ordered_contrast()` contracts fixed shares and
+#'    removes axes with equal weights since \eqn{\sum_i P_{ki}=1}. Use
+#'    the resulting coefficient of the total \eqn{D} if no random share remains.
+#' 2. Work before the effect multiplier `multiply_by`. Write \eqn{m}
+#'    for `law$multiplier` (default one). A ridge coefficient is
+#'    \eqn{m S Z} with standard normal \eqn{Z}. Fixed \eqn{S} gives SD
+#'    \eqn{m S}. For untruncated inverse-chi \eqn{S=s\sqrt{\nu/V}} with
+#'    independent \eqn{V\sim\chi^2_\nu}, the quotient \eqn{Z/\sqrt{V/\nu}} is
+#'    Student with \eqn{\nu} degrees of freedom. Store scale \eqn{ms}
+#'    and the common owner in `scale_ids` or `null_scale_ids`.
+#' 3. For the g prior, `.shared_gram()` uses \eqn{G=X_c^\top X_c/n}
+#'    for centered design columns and \eqn{n} rows. Use one coordinate
+#'    of this block only if no other term in it is gated. Its marginal
+#'    under covariance \eqn{m^2 g G^{-1}} has SD \eqn{c\sqrt{g}} for
+#'    fixed \eqn{g}, where \eqn{c=m\sqrt{(G^{-1})_{jj}}}.
+#'    For untruncated inverse gamma with shape \eqn{a} and scale
+#'    \eqn{b}, \eqn{2b/g\sim\chi^2_{2a}} gives Student scale
+#'    \eqn{c\sqrt{b/a}} and \eqn{2a} degrees of freedom.
+#'
+#' @section What must not change:
+#' Preserve the gate of an ordered total even at zero weight. Refuse correlated terms that need a joint calculation.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-ordinates.R`
+#' * `tests/testthat/test-shared-g.R`
+#' * `tests/testthat/test-structured-laws.R`
+#'
+#' @param model Compiled model.
+#' @param weights Named contrast weights.
+#' @return Reduced weights, laws, groups, ordered units and shared scale information.
+#' @name bt_linear_coordinates
+#' @noRd
+NULL
+
+#' @rdname ordinates
+#' @order 9
 bt_linear_coordinates <- function(model, weights) {
   if (!inherits(model, "bt_model") || !is.numeric(weights) || !.valid_ids(names(weights)) ||
       !all(names(weights) %in% names(model$priors)) || any(!is.finite(weights))) {
@@ -95,6 +147,60 @@ bt_linear_coordinates <- function(model, weights) {
 
 # Uniform interface to density, both strict tails and the point mass.
 # Thresholds may be vectorized for integration over another coordinate.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Density, strict tails and mass of an affine law
+#'
+#' Supplies the four contributions for a single coordinate in a contrast.
+#'
+#' @section Model and estimand of an affine prior:
+#' Let \eqn{X} have the declared proper law, including its truncation
+#' and mixture weights. For \eqn{T=b+sX} return
+#' \eqn{(f_T(t),P(T<t),P(T>t),P(T=t))} where density refers only to the
+#' continuous part.
+#'
+#' @section Derivation:
+#' 1. A fixed value gives zero density and three indicators. If `scale` is
+#'    zero the value is `offset`. Allow relative rounding of a point by
+#'    \eqn{10^{-12}\max(|b|,|T|,|t|)}.
+#' 2. Otherwise set `from` to \eqn{z=(t-b)/s}. For a continuous component
+#'    with original density \eqn{f} and retained probability \eqn{M}
+#'    between \eqn{l,u}, inside its support use
+#'
+#' \deqn{f_T(t)=\frac{f(z)}{|s|M},\quad L=\frac{\int_l^z f(x)\,dx}{M},\quad R=\frac{\int_z^u f(x)\,dx}{M}.}
+#'
+#' The inverse slope gives the density factor. Swap `left` and `right`
+#' for negative `scale`. Outside, use zero density and the entire mass on one side.
+#' 3. `.single_law_probability()` keeps fixed products separate in
+#'    \eqn{d_{lo}=(t-b-sl)/s} and \eqn{d_{hi}=(su+b-t)/s}.
+#'    `.conv_log_density()` and `.conv_law_tails()` use these distances
+#'    near an end. Use the reflected beta law at one, gamma probabilities
+#'    near zero, distance over width for a uniform and \eqn{f(e)d/M}
+#'    to first order at a smooth end \eqn{e}.
+#' 4. Average all four entries with the component probabilities.
+#'
+#' @section What must not change:
+#' Use the absolute slope only on density. A continuous endpoint height carries no discrete mass.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-ordinates.R`
+#' * `tests/testthat/test-laws.R`
+#' * `tests/testthat/test-component-law.R`
+#'
+#' @param law Scalar prior.
+#' @param at Thresholds.
+#' @param scale Signed multiplier.
+#' @param offset Additive shift.
+#' @return Vectors named density, below, above and atom.
+#' @name bt_law_probability
+#' @noRd
+NULL
+
+#' @rdname ordinates
+#' @order 8
 bt_law_probability <- function(law, at, scale = 1, offset = 0) {
   if (inherits(law,"bt_mixture")) {
     components <- lapply(law$laws,bt_law_probability,at=at,scale=scale,offset=offset)
@@ -133,6 +239,7 @@ bt_law_probability <- function(law, at, scale = 1, offset = 0) {
        above = if (scale > 0) right else left, atom = numeric(length(at)))
 }
 
+# See .convolve_pair() for the model and derivation.
 .conv_gl_rule <- function(n) {
   j <- seq_len(n - 1L)
   J <- matrix(0, n, n)
@@ -141,6 +248,7 @@ bt_law_probability <- function(law, at, scale = 1, offset = 0) {
   list(x = (eig$values + 1) / 2, w = eig$vectors[1L, ]^2)
 }
 
+# See .convolve_pair() for the model and derivation.
 .conv_end_order <- function(law, side) {
   if (identical(law$distribution, "beta")) {
     if (identical(side, "lower") && law$lower == 0) return(law$parameters$alpha)
@@ -152,6 +260,7 @@ bt_law_probability <- function(law, at, scale = 1, offset = 0) {
   1
 }
 
+# See bt_law_probability() for the model and derivation.
 .conv_log_density <- function(law, ctx, x, d_lo, d_hi) {
   x_clamped <- pmin(law$upper, pmax(law$lower, x))
   ld <- .law_log_density(ctx, x_clamped)
@@ -177,6 +286,7 @@ bt_law_probability <- function(law, at, scale = 1, offset = 0) {
   ld
 }
 
+# See bt_law_probability() for the model and derivation.
 .conv_law_tails <- function(law, ctx, x, scale, d_lo, d_hi) {
   x_clamped <- pmin(law$upper, pmax(law$lower, x))
   p0 <- bt_law_probability(law, x_clamped)

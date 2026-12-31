@@ -12,6 +12,7 @@
 
 namespace bt {
 
+// See `weighted_summaries()` for the model and derivation.
 inline void pairwise_prefix(std::vector<double>& w) {
   const std::size_t n = w.size();
   if (n < 2) return;
@@ -30,6 +31,53 @@ inline void pairwise_prefix(std::vector<double>& w) {
   }
 }
 
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
+//' Moments and inverse CDF of a discrete population
+//'
+//' Evaluates columns selected by `.summarize_columns()` in `bt_summary()`.
+//'
+//' @section Model and estimand of weighted summaries:
+//' Given defined values \eqn{x_i} with log masses \eqn{a_i}, let
+//' \eqn{P(X=x)=\sum_{i:x_i=x}w_i} with \eqn{w_i=e^{a_i}/\sum_j e^{a_j}}.
+//' Report its expectation, population SD and
+//' \eqn{Q(p)=\inf\{x:F(x)\ge p\}} for \eqn{0<p\le1}, with minimum at zero.
+//'
+//' @section Derivation:
+//' 1. Subtract `peak` before exponentiating. Divide by `total_w` from
+//'    `pairwise_prefix()`. Recursing on adjacent sums gives the even
+//'    prefixes. Add the next weight for each intervening odd prefix.
+//' 2. Direct summation gives
+//'    \deqn{\mu=\sum_i w_i x_i,\qquad \sigma=\sqrt{\sum_i w_i(x_i-\mu)^2}.}
+//'    A finite constant gives zero SD. Positive mass at positive infinity
+//'    gives infinite mean and undefined SD.
+//' 3. After sorting, find the first forward prefix at least \eqn{p} for
+//'    \eqn{p\le1/2}. Above the median, the desired index satisfies
+//'    \eqn{P(X>x)\le1-p<P(X\ge x)}. Find the first reversed prefix
+//'    strictly greater than \eqn{1-p}. Return the maximum at one.
+//' 4. To allow for summation error, `eps8` moves the forward threshold
+//'    to \eqn{p(1-8\epsilon)} and the reverse one to \eqn{(1-p)(1+8\epsilon)}
+//'    for machine precision \eqn{\epsilon}. Even with this adjustment,
+//'    splitting an atom's mass across identical rows can move the reported
+//'    quantile to the next value at a CDF jump.
+//'
+//' @section What must not change:
+//' Keep the different equality rules for the two tails. An exact boundary
+//' belongs to the lower value regardless of how its mass is split.
+//'
+//' @section Decisions:
+//' None recorded
+//'
+//' @section Checks:
+//' * `tests/testthat/test-numerical-ownership.R`
+//' * `tests/testthat/test-maths-evidence.R`
+//'
+//' @param draws Defined values by row and quantity.
+//' @param log_weights Log masses for the selected rows.
+//' @param probs Quantile probabilities.
+//' @param out Destination matrix.
+//' @return Writes mean, SD and requested quantiles per column.
+//' @noRd
 inline void weighted_summaries(
     const MatConst& draws,
     std::span<const double> log_weights,

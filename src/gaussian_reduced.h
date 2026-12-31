@@ -75,6 +75,7 @@ struct Plan {
 inline std::size_t idx(const double* x, std::size_t i) { return static_cast<std::size_t>(x[i]); }
 
 // The stacked lower triangle 'f' of one term as a square matrix of zeros
+// See `reduce()` and `bt_gaussian()` for the repeated group blocks.
 inline void expand_loadings(const double* f, std::size_t axes, std::size_t copies, double* A) {
   for (std::size_t j = 0; j < axes; j += copies) for (std::size_t i = j; i < axes; i += copies, ++f) {
     for (std::size_t g = 0; g < copies; ++g) A[i + g + axes*(j + g)] = *f;
@@ -90,6 +91,7 @@ struct Work {
 // Lower-triangular loadings of each term. A term with several copies has the
 // effects of all groups as its axes, those of its first coefficient first: the
 // loadings of the coefficients hold for every group.
+// See `reduce()` for the factor in each term.
 inline void unpack_loadings(const Plan& d, const double* loadings, Work& w) {
   std::size_t total = 0;
   for (std::size_t b = 0; b < d.terms; ++b) total += idx(d.axes, b)*idx(d.axes, b);
@@ -102,6 +104,7 @@ inline void unpack_loadings(const Plan& d, const double* loadings, Work& w) {
 }
 
 // Left-looking block Cholesky of I + A'SA in the fixed order.
+// See `reduce()` for the precision blocks and log determinant.
 inline bool factorize(const Plan& d, Work& w) {
   constexpr std::size_t none = std::numeric_limits<std::size_t>::max();
   std::vector<const double*> A(d.terms);
@@ -198,6 +201,7 @@ inline bool factorize(const Plan& d, Work& w) {
 }
 
 // rhs = A' M for 'columns' right-hand sides stored by rows.
+// See `reduce()` for the projection by the transposed loadings.
 inline void project_loadings(const Plan& d, const double* M, std::size_t columns, Work& w) {
   w.rhs.assign(d.K*columns, 0.0);
   std::vector<const double*> A(d.terms);
@@ -219,6 +223,7 @@ inline void project_loadings(const Plan& d, const double* M, std::size_t columns
   }
 }
 
+// See `reduce()` and `bt_gaussian_effects()` for the forward solve.
 inline void solve_forward(const Plan& d, std::size_t columns, Work& w) {
   for (std::size_t J = 0; J < d.nodes; ++J) {
     const std::size_t q = idx(d.size, J), first = idx(d.Lp, J), last = idx(d.Lp, J + 1);
@@ -245,6 +250,7 @@ inline void solve_forward(const Plan& d, std::size_t columns, Work& w) {
 }
 
 // One right-hand side, in place.
+// See `bt_gaussian_effects()` for the transposed solve.
 inline void solve_backward(const Plan& d, Work& w) {
   for (std::size_t J = d.nodes; J-- > 0;) {
     const std::size_t q = idx(d.size, J), first = idx(d.Lp, J), last = idx(d.Lp, J + 1);
@@ -265,6 +271,61 @@ inline void solve_backward(const Plan& d, Work& w) {
 // Packed precision of gamma (lower triangle by rows), linear term, constant
 // and log determinant, for a unit residual SD. Loadings that no longer
 // have a representable factorization give an infinite constant.
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
+//' Integration of the Gaussian group effects
+//'
+//' Builds the state used by `bt_gaussian_loglik()`, `quadratic()` and the
+//' JAGS reduction node. The same algebra applies to `bt_latent_gaussian()`.
+//'
+//' @section Model and estimand of the reduced quadratic:
+//' For \eqn{z\sim N_K(0,I)}, `man/bt_gaussian.Rd` specifies the response
+//' \eqn{y=o+X\beta+sZA z+e}, with independent
+//' \eqn{e\sim N_n(0,s^2W^{-1})}. The target is the quadratic and log
+//' determinant left by integrating the conditional likelihood over \eqn{z}
+//' at fixed loadings \eqn{A}, before evaluation at \eqn{\beta,s}.
+//' For augmented rows the same target uses their current Gaussian kernel.
+//'
+//' @section Derivation:
+//' 1. With `bt_gaussian()` take \eqn{\gamma=R\beta-q}, \eqn{G=I}, \eqn{c=0}.
+//'    With `bt_latent_gaussian()` take \eqn{\gamma=\beta} and use its
+//'    `G`, `c` and `rss`. In both cases put \eqn{T=[T_0,T_1]} and
+//'    \deqn{D_0=\mathrm{rss}-2c^\top\gamma+\gamma^\top G\gamma,\quad b=A^\top(T_0-T_1\gamma).}
+//'    Expanding the conditional kernel and standard normal exponent gives
+//'    \deqn{-2\log K=D_0/s^2-2z^\top b/s+z^\top Mz,\quad M=I+A^\top S A.}
+//' 2. `unpack_loadings()` repeats each factor over its groups. In elimination
+//'    order `factorize()` starts block \eqn{ij} at \eqn{M_{ij}}, subtracts
+//'    \eqn{\sum_{k<j} L_{ik}L_{jk}^\top}, factors the diagonal remainder
+//'    and solves the other blocks against \eqn{L_{jj}^\top}.
+//'    Thus \eqn{M=LL^\top} and `logdet` sums the log pivots
+//'    \eqn{2\sum_j\log L_{jj}} over scalar diagonals.
+//' 3. `project_loadings()` and `solve_forward()` form
+//'    \eqn{[h_0,H]=L^{-1}A^\top T} in `rhs`. Complete the square in
+//'    \eqn{L^\top z-(h_0-H\gamma)/s}. Integrating with the prior
+//'    normalizer contributes \eqn{|M|^{-1/2}}. The remaining numerator is
+//'    \deqn{D=D_0-\|h_0-H\gamma\|^2=C+2l^\top\gamma+\gamma^\top B\gamma.}
+//' 4. `gram` holds the cross-products of `rhs`. Store
+//'    \deqn{B=G-H^\top H,\qquad l=H^\top h_0-c,\qquad C=\mathrm{rss}-h_0^\top h_0}
+//'    as the lower triangle by row, `linear` and `constant[0]`, followed
+//'    by \eqn{\log|M|} in `constant[1]`. Empty effects give zero corrections.
+//'
+//' @section What must not change:
+//' * The prior supplies the identity in \eqn{M}, even when a loading is zero.
+//' * Keep the positive cross term for \eqn{\gamma=R\beta-q}.
+//'   The residual scale enters after reduction.
+//'
+//' @section Decisions:
+//' None recorded
+//'
+//' @section Checks:
+//' * Exact: `maths/checks/gaussian.wl`
+//' * Numerical: `tests/testthat/test-maths-gaussian.R`
+//'
+//' @param d Plan of row products and block order.
+//' @param loadings Lower triangles by column in term order.
+//' @param out Destination for the state.
+//' @return Writes the state, with infinite constant on failed factorization.
+//' @noRd
 inline void reduce(const Plan& d, const double* loadings, double* out) {
   const std::size_t r = d.r, columns = r + 1, packed = r*(r + 1)/2;
   std::fill(out, out + d.output(), 0.0);
@@ -307,6 +368,48 @@ inline bool resolved(const Plan& d, const double* state) {
 
 // The likelihood of a state in the coefficients themselves,
 //   -(beta'P beta - 2 beta'h + C) / (2 sd^2).  Returns C.
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
+//' Gaussian information in coefficient coordinates
+//'
+//' Supplies `bt_gaussian_conditional()` and the Gaussian sampler with
+//' the quadratic in the original coefficients.
+//'
+//' @section Model and estimand of coefficient information:
+//' For \eqn{y\sim N(o+X\beta,s^2V)} and
+//' \eqn{V=W^{-1}+ZA A^\top Z^\top} as in `man/bt_gaussian.Rd`, find the
+//' precision numerator \eqn{P}, score numerator \eqn{h} at zero and constant
+//' \eqn{C} such that for every \eqn{\beta}
+//' \deqn{(y-o-X\beta)^\top V^{-1}(y-o-X\beta)=\beta^\top P\beta-2\beta^\top h+C.}
+//' For a latent plan these coefficients refer to its conditional kernel.
+//'
+//' @section Derivation:
+//' 1. From `reduce()` unpack `Q` (the symmetric matrix \eqn{B} there),
+//'    `linear` \eqn{l} and constant \eqn{C_0}. Substitute
+//'    \eqn{\gamma=R\beta-q}, where \eqn{q} is `qy`, into
+//'    \eqn{\gamma^\top Q\gamma+2l^\top\gamma+C_0}.
+//' 2. The cross terms combine by symmetry. With local `V` equal to
+//'    \eqn{QR} and `u` equal to \eqn{Qq-l}, collect powers of \eqn{\beta}:
+//'    \deqn{P=R^\top Q R,\qquad h=R^\top(Qq-l),\qquad C=C_0+q^\top(Qq-2l).}
+//'
+//' @section What must not change:
+//' * `h` has the opposite sign to the linear coefficient in the quadratic.
+//' * No inverse of the design or Jacobian is needed. This is substitution
+//'   in a likelihood. Divide the quadratic by \eqn{2s^2} in the log density.
+//'
+//' @section Decisions:
+//' None recorded
+//'
+//' @section Checks:
+//' * Exact: `maths/checks/gaussian.wl`
+//' * Numerical: `tests/testthat/test-maths-gaussian.R`
+//'
+//' @param d Plan containing the factor and projection.
+//' @param state Integrated state from `reduce()`.
+//' @param P Destination for the symmetric precision numerator.
+//' @param h Destination for the score numerator.
+//' @return The scalar constant in the quadratic.
+//' @noRd
 inline double quadratic(const Plan& d, const double* state, std::vector<double>& P, std::vector<double>& h) {
   const std::size_t r = d.r, p = d.p;
   const double* linear = state + r*(r + 1)/2;
@@ -337,6 +440,7 @@ inline double quadratic(const Plan& d, const double* state, std::vector<double>&
   return C;
 }
 
+// See `bt_gaussian()` for the sign of the projected residual.
 inline void residual_coordinates(const Plan& d, const double* beta, std::vector<double>& gamma) {
   gamma.resize(d.r);
   for (std::size_t i = 0; i < d.r; ++i) gamma[i] = -d.qy[i];
@@ -345,6 +449,7 @@ inline void residual_coordinates(const Plan& d, const double* beta, std::vector<
   }
 }
 
+// See `bt_gaussian_loglik()` for the density and `bt_latent_gaussian()` for the conditional kernel.
 inline double log_density(const Plan& d, const double* beta, double sd, const double* state) {
   constexpr double log_2pi = 1.837877066409345483560659472811235279;
   std::vector<double> gamma;
@@ -360,8 +465,8 @@ inline double log_density(const Plan& d, const double* beta, double sd, const do
                d.log_weight);
 }
 
-// Independent draw of every standard-normal innovation given the
-// coefficients and scales, in the original order of terms and groups.
+// Joint conditional draw in term, coefficient, group order (group fastest).
+// See `bt_gaussian_effects()` and `bt_latent_gaussian()` for the two scores.
 template <class Normal>
 void draw_effects(const Plan& d, const double* beta, double sd, const double* loadings, Normal&& normal, double* out) {
   Work w;
@@ -398,9 +503,9 @@ struct Built {
   bool complete = false;
 };
 
-// Greedy minimum-degree elimination at the level of whole groups. The work
-// counts the multiplications of one evaluation. A model above 'limit' is
-// reported as incomplete without forming the fill.
+// Greedy minimum-degree elimination of whole groups. Estimate the cost of
+// factorization and solves per evaluation, stopping if it exceeds 'limit'.
+// See `bt_gaussian()` for the products, membership layout and permutation.
 inline Built build(std::size_t n, std::size_t r, std::size_t p, const double* R, const double* qy, double rss,
                    double log_weight, const double* tail, const std::vector<Term>& terms, double limit) {
   Built result;

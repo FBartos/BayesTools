@@ -34,6 +34,7 @@
   if (type == "numeric") as.double(value) else value
 }
 
+# See `.transform_bind()` for evaluation of the trained expression.
 .transform_eval <- function(call, data) {
   value <- suppressWarnings(eval(call, data, .transform_functions()))
   if (inherits(value, "AsIs")) class(value) <- setdiff(class(value), "AsIs")
@@ -78,6 +79,58 @@
   node
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Predictor calls conditional on the training data
+#'
+#' `.transform_design()` binds the call for `.transform_values()` before
+#' `bt_design()` applies outer centering and scaling.
+#'
+#' @section Model and estimand of transformed predictors:
+#' For training data \eqn{D} and call \eqn{f} the predictor at a row \eqn{x}
+#' is \eqn{f(x;\theta_D)}, where \eqn{\theta_D} contains all quantities
+#' learned from other rows. It must have the same coordinates whether
+#' evaluated alone or with any other prediction rows.
+#'
+#' @section Derivation:
+#' 1. `visit` replaces constants and summaries by their training values.
+#'    For example a centered square becomes \eqn{(x-\bar x_D)^2}.
+#'    Remaining pointwise operations combine row values with fixed arguments.
+#' 2. For `scale()` store \eqn{(x-c_D)/s_D} using the training attributes.
+#'    The defaults are the mean and sample SD. Without centering the default
+#'    divisor is \eqn{\sqrt{\sum_i x_i^2/\max(1,n-1)}}. Omitted operations
+#'    contribute zero center or unit divisor. Factor calls keep fitted levels.
+#' 3. Before outer scaling, a single predictor's orthogonal polynomials of
+#'    degrees one through \eqn{k} are orthonormal under the unweighted training
+#'    sum and orthogonal to the constant. `coefs` stores the recurrence.
+#'    For several predictors, `polym()` forms products of the marginal bases
+#'    up to total degree \eqn{k}. These need not be jointly orthogonal.
+#'    Raw polynomials use powers and their products.
+#'    For `ns()` and `bs()` store interior and boundary knots and the basis
+#'    options. Penalized terms use `.smooth_basis()`.
+#' 4. `.transform_restore()` restores input types and levels. Evaluating
+#'    `bound` gives a row per input in the saved coordinate order. Each
+#'    numeric output column then follows the outer design rule.
+#'
+#' @section What must not change:
+#' Compute calls on original inputs. Design frequencies do not refit
+#' polynomial or regression spline knots or enter ordinary summary calls.
+#' They can affect the separate smooth projection and outer standardization.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-design-transforms.R` and `tests/testthat/test-design-smooths.R`.
+#'
+#' @param call Predictor expression.
+#' @param label Written predictor name.
+#' @param data Training inputs.
+#' @param sources Input column names.
+#' @param parsing Formula coding mode.
+#' @param weights Optional frequencies for the smooth projection.
+#' @return A call with its training constants and basis parameters fixed.
+#' @noRd
 .transform_bind <- function(call, label, data, sources, parsing, weights = NULL) {
   evaluate <- function(node) {
     tryCatch(.transform_eval(node, data), error = function(e) .transform_stop(label, conditionMessage(e)))
@@ -179,6 +232,7 @@
 # The data columns of a call with the types and levels of the training data. A
 # comparison or poly() of an ordered factor depends on all of its levels, and
 # not on those of the new data.
+# See `.transform_bind()` for restoration of fitted types and levels.
 .transform_restore <- function(transform, data) {
   missing <- setdiff(transform$sources, names(data))
   if (length(missing)) .design_stop(paste("Missing design columns:", paste(missing, collapse = ", ")))
@@ -200,6 +254,7 @@
 
 # Coordinates of one transformed predictor: a numeric vector or matrix, or a
 # categorical vector
+# See `.transform_bind()` for evaluation with training quantities held fixed.
 .transform_values <- function(transform, data) {
   columns <- .transform_restore(transform, data)
   label <- transform$label
@@ -220,6 +275,7 @@
   value
 }
 
+# See `.transform_bind()` for the fitted predictor stored in the design.
 .transform_design <- function(call, label, data, parsing = "declared", weights = NULL) {
   transform <- list(label = label, call = call, sources = .transform_sources(call, label, names(data)))
   columns <- .transform_restore(transform, data)
@@ -236,6 +292,9 @@
 
 # The predictors of a formula as calls or data columns. Without data, only the
 # data columns that each of them needs.
+# See `.transform_bind()` for the calls whose levels or numeric columns are counted.
+#' @rdname design
+#' @order 7
 bt_formula_axes <- function(formula, data = NULL, columns = names(data)) {
   if (!is.null(data)) .design_data(data)
   spec <- .design_terms(formula, data, columns)
@@ -254,6 +313,8 @@ bt_formula_axes <- function(formula, data = NULL, columns = names(data)) {
 # The names in 'known' of terms that a user wrote with another order of the
 # variables or other spaces, also with the suffix of a coefficient, as in
 # poly(x,2)1. Terms without a match keep their names.
+#' @rdname design
+#' @order 9
 bt_match_terms <- function(terms, known) {
   if (!is.character(terms) || !is.character(known) || anyNA(c(terms, known))) .design_stop("Supply character term names.")
   # as in the labels of terms(), which have no 2L and no outer parentheses

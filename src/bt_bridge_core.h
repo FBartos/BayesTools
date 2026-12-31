@@ -14,6 +14,7 @@ namespace bt {
 
 // Geyer's initial monotone positive sequence MCSE per chain with between-chain
 // variance floor, matching BayesTools::bt_mean_mcse() identically.
+// See `bt_mean_mcse()` for the model and derivation.
 inline double chain_mean_mcse(std::span<const double> x, std::span<const std::int32_t> chains) {
   const std::size_t n = x.size();
   if (n < 2 || chains.size() != n) return kNaN;
@@ -84,6 +85,72 @@ inline double chain_mean_mcse(std::span<const double> x, std::span<const std::in
 // Held-out posterior rows with post_covered[i] == 0 represent states m not in S
 // (where proposal density g = 0); they contribute 0 to the posterior denominator
 // and 0 to its slope, while remaining on the unbroken chain timeline for MCSE.
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
+//' Bridge fixed point and uncertainty of log evidence
+//'
+//' Solves the normal or symmetrized bridge equation for `.bridge_solve()`.
+//' See Gronau et al. (2017), A tutorial on bridge sampling, equations 12 and 13.
+//'
+//' @section Model and estimand of the marginal likelihood and its Monte Carlo error:
+//' For data \eqn{y}, let \eqn{f} be the joint density of data and parameters
+//' after transformation, \eqn{Z=\int f} the marginal likelihood, and
+//' \eqn{p=f/Z} the posterior. Integration includes summation over states.
+//' Given \eqn{n} held-out posterior rows and \eqn{m} independent rows from
+//' a trained proposal \eqn{q}, estimate \eqn{\log Z} and its sampling SD
+//' conditional on that proposal. The distributions must overlap.
+//'
+//' @section Derivation:
+//' 1. For a common bridge function \eqn{h}, both expectations integrate
+//'    the same product up to \eqn{Z}. With trial evidence \eqn{t=e^B} use
+//'    \deqn{Z=\frac{E_q[fh]}{E_p[qh]},\qquad h_t=(nf+mtq)^{-1}.}
+//'    The sample fixed point sets \eqn{t=\overline{fh_t}_q/\overline{qh_t}_p}.
+//' 2. Write \eqn{c=\log(n/m)}, \eqn{\ell=\log(f/q)} and \eqn{S} for the logistic
+//'    function. The proposal and posterior terms are respectively
+//'    \deqn{A=nfh_t=S(\ell-B+c),\qquad D=mtqh_t=S(B-\ell-c).}
+//'    Thus solve \eqn{r(B)=\log\bar A_q-\log\bar D_p-c=0}.
+//'    A proposal where \eqn{f=0} contributes zero to \eqn{\bar A_q}.
+//'    A posterior row where \eqn{q=0} contributes zero to \eqn{\bar D_p}.
+//'    Both still count in the means.
+//' 3. Set \eqn{B=\mathrm{offset}+b}, centering on the covered posterior median.
+//'    Each side subtracts its peak log weight before exponentiating. Adding
+//'    the peak back to the log mean recovers `log_mean`. Differentiating gives
+//'    \deqn{-r'(B)=\frac{\overline{A(1-A)}_q}{\bar A_q}+\frac{\overline{D(1-D)}_p}{\bar D_p}=s.}
+//'    Update `b` by \eqn{r/s} inside the bracket, otherwise bisect.
+//' 4. Linearize the root, \eqn{\delta B\simeq\delta r/s}. Linearizing each
+//'    log mean gives normalized scores \eqn{U=D/\bar D_p} and \eqn{V=A/\bar A_q}.
+//'    For `first` \eqn{=a=\mathrm{MCSE}(\bar U)^2} from `chain_mean_mcse()`
+//'    with the observed normalization held fixed, independent sampling gives
+//'    \deqn{\widehat{\mathrm{SE}}(B)=\sqrt{a+\mathrm{var}(V)/m}/s,\qquad N_{\mathrm{eff}}=\min(n,\mathrm{var}(U)/a).}
+//'    Use sample variances, ESS \eqn{n} when \eqn{a=0}, and zero proposal
+//'    contribution for a singleton. No uncertainty in the fitted map is included.
+//' 5. The pooled mean `overlap` and effective crossover count are
+//'    \deqn{O=4\frac{m\overline{A(1-A)}_q+n\overline{D(1-D)}_p}{m+n},\qquad C=\min(n,m)O/2.}
+//'    At equal sizes and the population root, \eqn{A=p/(p+q)}. Require
+//'    \eqn{C\ge1} and \eqn{s>0} for a log estimate, and \eqn{|r|\le\mathrm{tol}}
+//'    for convergence. Usability also needs finite error, positive posterior
+//'    score mass in each chain and finite ESS at least \eqn{\min(10,n/4)}.
+//'
+//' @section What must not change:
+//' Keep the sign and both occurrences of the sample size correction.
+//' Keep uncovered rows in `right.score` on the original timeline. A finite
+//' iterate alone does not establish convergence or adequate sampling.
+//'
+//' @section Decisions:
+//' None recorded
+//'
+//' @section Checks:
+//' * `maths/checks/bridge-identities.wl`
+//' * `tests/testthat/test-maths-evidence.R`
+//' * `tests/testthat/test-bridge-native.R`
+//' * `tests/testthat/test-product-space-bridge.R`
+//'
+//' @param post_scores,prop_scores Log joint to proposal ratios.
+//' @param post_covered Indicators of positive proposal support on posterior rows.
+//' @param chain_ids Posterior chain membership.
+//' @param maxiter,tol Update limit and absolute log residual tolerance.
+//' @return Log evidence, absolute residual, overlap, coverage, error and status flags.
+//' @noRd
 inline bt_bridge_result_v1 solve_bridge_core(
     std::span<const double> post_scores,
     std::span<const std::uint8_t> post_covered,

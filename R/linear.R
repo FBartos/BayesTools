@@ -1,5 +1,6 @@
 # An ungated constant shifts a projection without opening its population.
 # A gated point alternative still carries information about inclusion.
+# See .linear_states() for the model and derivation.
 .linear_contributors <- function(model, weights) {
   ids <- names(weights)[weights != 0]
   keys <- unname(model$groups[ids])
@@ -10,8 +11,46 @@
   unique(keys[variable | keys %in% names(model$gates)])
 }
 
-# Reduce a contrast to its nonzero coordinates before enumerating any gates.
-# The resulting law is an exact mixture of affine Normal or constant terms.
+# Gate states select the open or null law for each surviving coordinate.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Prior gate states of a contrast
+#'
+#' Selects the population used by the prior laws and support calculations.
+#'
+#' @section Model and estimand of inclusion after cancellation:
+#' Let \eqn{G} have the model's joint gate prior. The target is its law
+#' given inclusion of at least one requested group. By default these are the
+#' groups contributing to \eqn{T=\sum_j w_j X_j} after cancellation.
+#'
+#' @section Derivation:
+#' 1. `.fold_aliases()` adds the weights of each source. Drop zero sums.
+#'    `.event_groups()` uses `event` if supplied. Otherwise `.linear_contributors()`
+#'    keeps variable terms and gated points. An ungated constant only shifts the sum.
+#' 2. Enumerate at most 14 gates, including event-only gates when
+#'    conditioning. Ungated groups are always open. Let \eqn{E(g)} be the
+#'    union of the openings in `opens`, or the whole space if none remain
+#'    or `conditional` is false.
+#' 3. Exponentiate the marginal log masses from `.gate_log_mass()` and normalize.
+#'    \eqn{\mathrm{probability}_g=\frac{P(G=g)1_{E(g)}}{\sum_h P(G=h)1_{E(h)}}}.
+#'
+#' @section What must not change:
+#' Count shared gates once. A specified event may include groups outside the sum.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-term-identity.R`
+#' * `tests/testthat/test-gate-prior.R`
+#' * `tests/testthat/test-projection.R`
+#'
+#' @param model Compiled model.
+#' @param weights Named contrast weights.
+#' @param conditional Restrict to inclusion.
+#' @param event Optional group names.
+#' @return Weights, groups, eligible states and their conditional probabilities.
+#' @noRd
 .linear_states <- function(model, weights, conditional = TRUE, event = NULL) {
   if (!inherits(model, "bt_model") || !is.numeric(weights) || !.valid_ids(names(weights)) ||
       !all(names(weights) %in% names(model$priors)) || any(!is.finite(weights))) {
@@ -40,6 +79,58 @@
 # The support of the continuous part of a contrast, or with 'at' the connected
 # part of it around a point. With 'effects', the weights are those of the
 # effects of the coefficients, as in bt_effect_probability().
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Connected support of a continuous contrast
+#'
+#' Supplies reflection limits for density estimates of coefficients or effects.
+#'
+#' @section Model and estimand of continuous support:
+#' For the selected prior of \eqn{T=w^\top X}, or its counterpart with
+#' multipliers, take the closed support of the continuous part. With `at`,
+#' return the connected interval containing that point.
+#'
+#' @section Derivation:
+#' 1. In each eligible state of `.linear_states()`, expand mixtures. For
+#'    independent coordinates with bounds \eqn{[l_j,u_j]}, add intervals
+#'    to the joint bounds from `.structured_limits()`.
+#'
+#' \deqn{[L,U]=[L_0,U_0]+\sum_j [\min(w_j l_j,w_j u_j),\max(w_j l_j,w_j u_j)].}
+#'
+#' `.linear_limits()` skips zero weights. `.sum_ends()` treats near cancellation
+#' within \eqn{10^{-12}} times the added term as zero.
+#' 2. For `effects`, `.effect_parts()` gives weights \eqn{a+sb} and shift
+#'    \eqn{sd} at multiplier \eqn{s}. For each fixed realization the sum
+#'    is affine in \eqn{s}, so extrema occur at its bounds. Include the
+#'    projection of zero onto that range and use slope signs for infinite ends.
+#' 3. `.connected_support()` discards singleton intervals, sorts on lower ends
+#'    and merges intervals that meet within \eqn{10^{-12}} times the largest
+#'    absolute finite end. Select with `bt_on_bounds()` or require one interval.
+#'
+#' @section What must not change:
+#' An isolated point cannot widen the range used for smoothing.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-term-identity.R`
+#' * `tests/testthat/test-structured-laws.R`
+#' * `tests/testthat/test-ordinates.R`
+#'
+#' @param model Compiled model.
+#' @param weights Named contrast weights.
+#' @param conditional Restrict to inclusion.
+#' @param event Optional group names.
+#' @param at Optional point to locate.
+#' @param effects Use the multiplied coefficients.
+#' @return Lower and upper ends.
+#' @name bt_continuous_support
+#' @noRd
+NULL
+
+#' @rdname bt_project
+#' @order 3
 bt_continuous_support <- function(model, weights, conditional = FALSE, event = NULL, at = NULL, effects = FALSE) {
   if (effects) {
     effect <- .effect_parts(model, weights, conditional, event)
@@ -67,6 +158,7 @@ bt_continuous_support <- function(model, weights, conditional = FALSE, event = N
 }
 
 # The union of intervals, which must be one interval, or the part of it around a point
+# See bt_continuous_support() for the model and derivation.
 .connected_support <- function(limits, at = NULL) {
   limits <- limits[limits[, 1L] < limits[, 2L], , drop = FALSE]
   if (!nrow(limits)) .model_stop("There is no continuous component.")
@@ -87,6 +179,7 @@ bt_continuous_support <- function(model, weights, conditional = FALSE, event = N
 }
 
 # Terms that cancel can leave a rounding error: 3 * 0.1 - 0.3 is not 0.
+# See bt_continuous_support() for the model and derivation.
 .sum_ends <- function(x, y) {
   sum <- x + y
   sum[is.finite(sum) & abs(sum) <= 1e-12 * abs(y)] <- 0
@@ -95,6 +188,7 @@ bt_continuous_support <- function(model, weights, conditional = FALSE, event = N
 
 # The ends of every component of a contrast. Other weights of the same
 # coefficients give the ends of a part of it.
+# See bt_continuous_support() for the model and derivation.
 .linear_limits <- function(model, parts, weights = parts$weights) {
   weights <- weights[names(parts$weights)]
   ordered <- .structured_limits(model, replace(parts, "weights", list(weights[weights != 0])))
@@ -122,6 +216,48 @@ bt_continuous_support <- function(model, weights, conditional = FALSE, event = N
   do.call(rbind,intervals)
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Gaussian mixture prior of a contrast
+#'
+#' Builds the branch table used by `bt_test()`.
+#'
+#' @section Model and estimand of the Gaussian contrast prior:
+#' Within gate state \eqn{g} and component choice \eqn{k}, take independent
+#' \eqn{X_j\sim N(\mu_j,\sigma_j^2)}, allowing constants with zero variance.
+#' The target is the law of \eqn{T=w^\top X} in the selected population.
+#'
+#' @section Derivation:
+#' 1. `.linear_states()` gives \eqn{p_g}. Select each open or null law and
+#'    multiply by the case probability \eqn{q_{k\mid g}} from `bt_components()`.
+#' 2. Linearity gives `center` and independence removes the cross terms in `variance`.
+#'
+#' \deqn{T\sim\sum_{g,k}p_g q_{k\mid g}N\left(\sum_j w_j\mu_j,\sum_j w_j^2\sigma_j^2\right).}
+#'
+#' Each row reports the square root of its variance.
+#'
+#' @section What must not change:
+#' Combine aliases before squaring weights. A zero SD denotes an atom.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-component-law.R`
+#' * `tests/testthat/test-projection.R`
+#' * `tests/testthat/test-term-identity.R`
+#'
+#' @param model Compiled model.
+#' @param weights Named contrast weights.
+#' @param conditional Restrict to inclusion.
+#' @param event Optional group names.
+#' @return One probability, mean and SD per branch.
+#' @name bt_linear_law
+#' @noRd
+NULL
+
+#' @rdname bt_project
+#' @order 2
 bt_linear_law <- function(model, weights, conditional = TRUE, event = NULL) {
   parts <- .linear_states(model, weights, conditional, event)
   weights <- parts$weights
@@ -155,6 +291,59 @@ bt_linear_law <- function(model, weights, conditional = TRUE, event = NULL) {
   as.data.frame(do.call(rbind,pieces))
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Point and directional tests of Gaussian contrasts
+#'
+#' Compares the contrast prior with the corresponding fitted draws.
+#'
+#' @section Model and estimand of contrast evidence:
+#' Under the encompassing model with likelihood \eqn{p(y\mid X,g)} use
+#' the same inclusion event for the prior and posterior of \eqn{T=w^\top X}.
+#' For equality the alternative is the encompassing model and the null fixes
+#' \eqn{T=t} with its conditional nuisance prior. For a strict region
+#' \eqn{A} the alternative is the restriction to \eqn{A} and the null to
+#' its complement. Return the log marginal likelihood ratio for the alternative.
+#'
+#' @section Derivation:
+#' 1. Obtain the mixture from `bt_linear_law()` and paired values `x` from `bt_project()`.
+#' 2. At equality, Bayes' rule as in `bt_density_ratio()` gives
+#'
+#' \deqn{\log BF_{10}=\log\sum_k p_k\varphi_{s_k}(t-m_k)-\log\widehat f_{T\mid y}(t).}
+#'
+#' Here \eqn{\varphi_s} is the centered normal density with SD \eqn{s}.
+#' `bt_draws_log_density()` estimates the second term.
+#' 3. For a strict region, average normal tails and point indicators
+#'    with the prior weights. The posterior estimate is the fraction
+#'    of selected draws in the region. Both comparisons use raw values,
+#'    so rounding can move boundary atoms into the strict region.
+#'    Dividing the probability updates of the two regions gives
+#'    \eqn{\log BF_{10}=\operatorname{logit}P(A\mid y)-\operatorname{logit}P(A)}.
+#'    Default `groups` uses the original weights and can list cancelled
+#'    aliases even though `event` reflects cancellation.
+#'
+#' @section What must not change:
+#' Equality needs an atom-free law. A strict region excludes boundary atoms.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-projection.R`
+#'
+#' @param fit Fitted model.
+#' @param weights Named contrast weights.
+#' @param relation Equality or strict direction.
+#' @param threshold Value to test.
+#' @param conditional Restrict to inclusion.
+#' @param event Optional group names.
+#' @return Log evidence, paired heights or probabilities and population metadata.
+#' @name bt_test
+#' @noRd
+NULL
+
+#' @rdname bt_project
+#' @order 4
 bt_test <- function(fit, weights, relation, threshold = 0, conditional = TRUE, event = NULL) {
   .require_fit(fit)
   if (!relation %in% c("=", ">", "<") || !is.numeric(threshold) ||
@@ -190,6 +379,7 @@ bt_test <- function(fit, weights, relation, threshold = 0, conditional = TRUE, e
 
 # Coefficients sharing a source describe one random variable. Combine
 # their weights before classifying cancellation or propagating variance.
+# See .linear_states() for the model and derivation.
 .fold_aliases <- function(model, weights) {
   if (!length(model$aliases)) return(weights)
   vector <- is.null(dim(weights))
@@ -207,6 +397,7 @@ bt_test <- function(fit, weights, relation, threshold = 0, conditional = TRUE, e
 
 # The groups that open a contrast: the contributing ones, or those of 'event'.
 # An ungated constant does not open anything. Without a group, every model counts.
+# See .linear_states() for the model and derivation.
 .event_groups <- function(model, weights, event = NULL) {
   if (is.null(event)) return(.linear_contributors(model, .fold_aliases(model, weights)))
   if (!is.character(event) || !length(event) || anyNA(event)) .model_stop("Unknown inclusion event.")

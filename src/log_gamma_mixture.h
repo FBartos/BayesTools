@@ -5,20 +5,9 @@
 #include <cmath>
 #include <stdexcept>
 
-// Normal mixtures for the errors of latent arrival times, as in
-// Fruehwirth-Schnatter, Fruehwirth, Held and Rue (2009). A count nu with the
-// log mean x has the last of nu arrivals at t in (0, 1), and the next one after
-// it. The error -log(t) - x has the log-gamma density
-//   exp(-nu e - exp(-e)) / Gamma(nu)
-// and that of the next arrival the same density with nu = 1. The mixtures are
-// fitted to the errors at the values of x that struct Counts allows. There,
-// they change the expected score of a row by less than 3e-4 of its SD, so that
-// a posterior from n equal rows shifts by less than 3e-4 sqrt(n) SDs.
-// Up to nu = 19 a table has the weights, means and SDs of the components in
-// units of the mean and SD of e, and its first entry belongs to the next
-// arrival. From nu = 20 the log weights, means and log SDs are polynomials in
-// sqrt(20/nu). The generator is research/log-gamma-mixtures/fit.R in the
-// BayesToolsVerse repository.
+// Normal mixtures for the last arrival time and the following gap.
+// Table zero describes the gap, also used alone when the count is zero.
+// The generator is research/log-gamma-mixtures/fit.R in BayesToolsVerse.
 namespace bt {
 namespace log_gamma {
 
@@ -135,7 +124,8 @@ struct Mixture {
   int size = 0;
   double constant[kMost], mean[kMost], precision[kMost];
 
-  // The error of the last of 'nu' arrivals, or for nu = 0 of the next one
+  // Select the gap for nu = 0 and the time of arrival nu otherwise.
+  // See bt::log_gamma::Mixture::draw().
   explicit Mixture(double nu) {
     if (!(nu >= 0. && nu == std::floor(nu))) throw std::domain_error("Invalid shape of a log-gamma law.");
     // Mean and variance of e: minus digamma and trigamma at the shape
@@ -171,6 +161,57 @@ struct Mixture {
   }
 
   // The component of a value e, drawn from its conditional probabilities
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Normal component of a negative log gamma error
+  //'
+  //' Used by `bt::reduced::RowLaw::arrivals()` for Poisson augmentation
+  //' following Fruehwirth-Schnatter and colleagues (2009).
+  //'
+  //' @section Model and estimand of the conditional mixture label:
+  //' Before conditioning on the count, the scaled waiting time
+  //' \eqn{G=\lambda T} has law \eqn{\Gamma(a,1)} with shape \eqn{a}
+  //' equal to the positive artificial count for the last arrival or one
+  //' for the gap to the next arrival.
+  //' For the error \eqn{e=-\log G}, approximate its density by
+  //' \eqn{\sum_j p_j N(e;\mu_j,s_j^2)}. Draw the component given \eqn{e}.
+  //'
+  //' @section Derivation:
+  //' 1. Substitution \eqn{G=\exp(-e)} has absolute Jacobian \eqn{\exp(-e)}:
+  //'    \deqn{f(e)=\exp[-ae-\exp(-e)]/\Gamma(a).}
+  //'    The first two derivatives at zero of
+  //'    \eqn{\log E[e^{te}]=\log\Gamma(a-t)-\log\Gamma(a)}
+  //'    give `center` \eqn{=-\psi(a)} and `variance` \eqn{=\psi_1(a)}.
+  //'    `Mixture` recurs to argument at least 12 using
+  //'    \eqn{\psi(a+1)=\psi(a)+1/a} and
+  //'    \eqn{\psi_1(a+1)=\psi_1(a)-1/a^2}, then uses asymptotic series.
+  //' 2. Table index zero denotes the gap. Indices 1 through 19 give
+  //'    count-specific standardized means and SDs with their weights.
+  //'    From 20, evaluate polynomials in \eqn{\sqrt{20/a}} for log
+  //'    weights, means and log SDs. Normalize weights and undo the
+  //'    standardization by multiplying by `sd` and adding `center` to means.
+  //' 3. Bayes' rule cancels \eqn{1/\sqrt{2\pi}} but retains \eqn{1/s_j}.
+  //'    With `constant` \eqn{=\log p_j-\log s_j} and `precision`
+  //'    \eqn{=s_j^{-2}}, compute
+  //'    \deqn{v_j=\log p_j-\log s_j-(e-\mu_j)^2/(2s_j^2),\qquad P(j\mid e)=\frac{\exp(v_j-\max v)}{\sum_k\exp(v_k-\max v)}.}
+  //'    `u` selects an interval of the corresponding unnormalized lengths.
+  //'
+  //' @section What must not change:
+  //' Keep the gap table distinct from the shape-one last arrival table.
+  //' The zero-count score grid starts at mean \eqn{10^{-5}}. These checks
+  //' establish neither a uniform score bound nor a posterior error bound.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' * `tests/testthat/test-latent-rows.R`
+  //' * `maths/checks/row-identities.wl`
+  //'
+  //' @param e Observed error on the negative log scale.
+  //' @param rng Random generator.
+  //' @return Zero-based component index.
+  //' @noRd
   template<class RNG>
   int draw(double e, RNG& rng) const {
     double value[kMost], top = -HUGE_VAL, sum = 0.;

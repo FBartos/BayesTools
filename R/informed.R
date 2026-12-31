@@ -1,3 +1,25 @@
+#' Kitchen rolls and personality scores
+#'
+#' Students completed a personality questionnaire while rotating a kitchen
+#' roll clockwise or counterclockwise in the replication study by
+#' \insertCite{wagenmakers2015turning;textual}{BayesTools}.
+#' The [original data](https://osf.io/uszvx/) are available on OSF.
+#'
+#' @name kitchen_rolls
+#' @aliases NULL kitchen_rolls
+#' @docType data
+#' @usage kitchen_rolls
+#' @format A data frame with 102 observations and two columns.
+#' \describe{
+#'   \item{\code{rotation}}{Direction of rotation, \code{"clock"} or \code{"counter"}.}
+#'   \item{\code{mean_NEO}}{Mean NEO PI-R score.}
+#' }
+#' @returns A data frame.
+#' @references
+#' \insertAllCited{}
+#' @keywords datasets
+NULL
+
 # Literal empirical calibration data from BayesTools c076dc2c. A row is
 # one Cochrane field. Four columns per metric come in this order:
 # effect t scale, effect df, heterogeneity shape and scale. For risk
@@ -68,10 +90,115 @@
         dimnames = list(rownames(table), c("scale", "df", "shape", "spread"), metrics))
 })
 
+#' Names of medical fields in the Cochrane database of systematic reviews
+#'
+#' The union of the names available to [prior_informed()] across effect
+#' measures and parameters. The list includes `"Cochrane"` for the pooled
+#' calibration.
+#'
+#' @returns A character vector.
+#' @examples
+#' print(prior_informed_medicine_names)
+#' @seealso [prior_informed()]
 prior_informed_medicine_names <- dimnames(.medicine)[[1L]]
 
 .informed_key <- function(x) gsub("[.,;/_ -]", "", tolower(x))
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Calibrated effect and heterogeneity priors
+#'
+#' Retrieves the scalar calibration named in the informed prior help.
+#'
+#' @section Model and estimand of a prior conditional on field and measure:
+#' The target is the stored prior for a meta-analytic effect \eqn{\delta}
+#' or between-study SD \eqn{\tau} on the specified measure. Medicine uses
+#' the Cochrane calibrations of Bartos and colleagues for standardized
+#' differences or binary and time-to-event outcomes. Psychology uses
+#' the van Erp heterogeneity or Oosterwijk effect calibration.
+#'
+#' @section Derivation:
+#' 1. For medicine select `row` by `name` and `type`. With entries
+#'    \eqn{(s,\nu,a,b)} in order, the effect is \eqn{\delta=sT_\nu}
+#'    for a standard Student variable. For risk differences the
+#'    heterogeneity law is \eqn{N(a,b^2)} conditioned on nonnegative
+#'    values. Otherwise \eqn{1/\tau\sim\mathrm{Gamma}(a,\mathrm{rate}=b)}.
+#' 2. For psychology use \eqn{1/\tau\sim\mathrm{Gamma}(1,\mathrm{rate}=0.15)}
+#'    or the law of \eqn{0.35+0.102T_3} conditional on being positive.
+#'    `prior()` supplies the corresponding truncation normalizer.
+#' 3. Record the canonical role, metric, source key and revision in
+#'    `provenance`. The lookup does not estimate parameters from new data.
+#'
+#' @section What must not change:
+#' Medicine uses the requested metric and role. A psychology name fixes
+#' both the SMD metric and the role, overriding `type` and `parameter`.
+#' Missing calibrations cannot be replaced by pooled estimates.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-informed.R`
+#'
+#' @param name Field, pooled calibration or psychology name.
+#' @param parameter Effect or heterogeneity for medicine.
+#' @param type Medical effect measure.
+#' @return A scalar law with calibration provenance.
+#' @name prior_informed
+#' @noRd
+NULL
+
+#' Create an informed prior from medical or psychological research
+#'
+#' Retrieve a prior for an effect or between-study heterogeneity. Use
+#' [plot.bt_law()] to inspect the distribution.
+#'
+#' @param name A medical subfield from [prior_informed_medicine_names],
+#'   `"Cochrane"` for the pooled calibration, `"van Erp"` or `"Oosterwijk"`.
+#' @param parameter For medicine, specify `"effect"` or `"heterogeneity"`.
+#'   Each psychology name determines the parameter and measure.
+#' @param type Medical effect measure. Use `"smd"` for standardized mean
+#'   differences, `"logOR"` for log odds ratios, `"logRR"` for log risk ratios,
+#'   `"RD"` for risk differences or `"logHR"` for log hazard ratios.
+#'
+#' @details
+#' The medical calibrations use the Cochrane database of systematic
+#' reviews. They cover continuous outcomes (standardized mean differences),
+#' binary outcomes (log odds ratios, log risk ratios and risk differences)
+#' and time to event outcomes (log hazard ratios). The calibrations follow
+#' \insertCite{bartos2021bayesian,bartos2023empirical}{BayesTools}.
+#' Effect priors use centered Student distributions. Heterogeneity priors
+#' use inverse gamma distributions, except for risk differences, which use
+#' half-normal laws. Only the pooled calibration covers log hazard ratios.
+#' Availability can differ by parameter within a measure. For example,
+#' Childhood Cancer has a log odds ratio effect prior but no corresponding
+#' heterogeneity prior. An unavailable calibration raises
+#' `BayesTools_informed_unavailable`.
+#'
+#' For standardized mean differences, `"van Erp"` gives the heterogeneity
+#' prior of \insertCite{erp2017estimates;textual}{BayesTools}.
+#' `"Oosterwijk"` gives the positive effect prior elicited for social
+#' psychology \insertCite{gronau2017bayesian}{BayesTools}. The former is
+#' inverse gamma with shape 1 and scale 0.15. The latter is a Student t
+#' with location 0.35, scale 0.102 and three degrees of freedom,
+#' truncated below at zero.
+#'
+#' @returns A `bt_law` with a `provenance` attribute recording the bibliographic
+#' key (`source`), `field`, canonical `name`, metric (`type`),
+#' `parameter` and calibration `revision`.
+#' @references
+#' \insertAllCited{}
+#' @seealso [prior()], [prior_informed_medicine_names]
+#' @examples
+#' p1 <- prior_informed("Oosterwijk")
+#' plot(p1)
+#'
+#' p2 <- prior_informed("Oral Health", parameter = "effect", type = "smd")
+#' print(p2)
+#'
+#' airways <- prior_informed("Airways", "effect")
+#' bt_quantile(airways, c(.025, .975))
+#' prior_informed("van Erp")
 prior_informed <- function(name, parameter = NULL, type = "smd") {
   scalar <- function(x) is.character(x) && is.null(dim(x)) && length(x) == 1L &&
     !is.na(x) && nzchar(.informed_key(x))

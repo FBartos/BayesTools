@@ -60,6 +60,7 @@ class Likelihood {
 
     // Select only ancestors of observations. Deterministic reporting
     // nodes can have narrower numerical domains than the likelihood.
+    // See `Likelihood::evaluate()` for the model and derivation.
     void bind_updates(jags::BUGSModel& graph) {
         std::vector<const Node*> pending;
         for (auto* y : observations)
@@ -88,6 +89,7 @@ class Likelihood {
     }
 
 public:
+    // See `Likelihood::evaluate()` for the model and derivation.
     Likelihood(jags::BUGSModel& graph, SEXP names) {
         if (graph.nchain() != 1 || TYPEOF(names) != STRSXP)
             throw std::runtime_error("The likelihood target requires one private chain and scalar names.");
@@ -127,6 +129,44 @@ public:
         bind_updates(graph);
     }
 
+    // MODEL AND ESTIMAND: ask the maintainer before changing them.
+    // Record the decision in BayesToolsVerse (.agents/decisions/).
+    //' Observed likelihood of a private JAGS graph
+    //'
+    //' Supplies the observed likelihood to `.bridge_log_target()` through
+    //' `bt_jags_target()` for ungated models without mixtures and through
+    //' `.jags_physical_target()` for gated or mixture models.
+    //'
+    //' @section Model and estimand of the replayed log likelihood:
+    //' For fixed data and supplied free values \eqn{\theta}, let \eqn{O} contain
+    //' the fully observed stochastic nodes. Each has a conditional density or
+    //' mass \eqn{p_j} given its graph parents. The requested score is
+    //' \deqn{\ell(\theta)=\log\prod_{j\in O}p_j(y_j\mid\mathrm{pa}_j(y,\theta)).}
+    //'
+    //' @section Derivation:
+    //' 1. Bind each declared free continuous scalar to one input column.
+    //'    Reject undeclared latent nodes and partially observed nodes.
+    //'    `bind_updates()` orders the deterministic ancestors of the observed
+    //'    factors. Set all parameters from row \eqn{i} first.
+    //' 2. Recompute these ancestors and sum `PDF_FULL` over `observations`.
+    //'    For example a normal observation of precision \eqn{\tau} contributes
+    //'    \eqn{[\log\tau-\log(2\pi)-\tau(y-\mu)^2]/2}.
+    //'
+    //' @section What must not change:
+    //' Count a multivariate observation once. Keep constants from the observation
+    //' encoding. Exclude all free-node densities, including temporary input priors.
+    //'
+    //' @section Decisions:
+    //' None recorded
+    //'
+    //' @section Checks:
+    //' * `tests/testthat/test-jags-target.R`
+    //' * `tests/testthat/test-bridge.R`
+    //'
+    //' @param input Numeric matrix with one proposal per row.
+    //' @param output Storage in proposal order.
+    //' @return Writes one log likelihood per row.
+    //' @noRd
     void evaluate(SEXP input, double* output) {
         if (!Rf_isMatrix(input) || TYPEOF(input) != REALSXP ||
             static_cast<size_t>(Rf_ncols(input)) != parameters.size())
@@ -187,6 +227,7 @@ SEXP compile_target(SEXP console, SEXP names) {
     Rf_error("%s", message);
 }
 
+// See `Likelihood::evaluate()` for the model and derivation.
 SEXP evaluate_target(SEXP handle, SEXP input) {
     if (TYPEOF(handle) != EXTPTRSXP || R_ExternalPtrTag(handle) != target_tag() ||
         !R_ExternalPtrAddr(handle) || !Rf_isMatrix(input)) Rf_error("Invalid JAGS target or parameter matrix.");
