@@ -24,10 +24,13 @@ bt_bridge(
 \item{fit}{A current \code{\link[=bt_fit]{bt_fit()}} result, either a single model or a product-space model with inclusion gates or scalar mixtures.}
 
 \item{log_likelihood}{A function of a named vector in the declared
-parameterization, followed by any supplied arguments. Return one natural log
-joint likelihood, including normalizing constants and omitting prior densities.
-The default uses \code{\link{bt_jags_target}(fit)}. Additional coordinates or
-integrated auxiliary variables require an explicit likelihood.}
+parameterization, followed by any supplied arguments. Return the natural
+log of the joint observation likelihood including normalizing constants.
+Omit the base priors of retained coordinates. For a replacement in
+\code{bt_regression(improper = ...)}, include its additional factor once,
+even if constant. Replacements, additional coordinates, \code{discrete} and
+integrated auxiliaries require an explicit callback. Otherwise the
+default evaluates the fitted JAGS likelihood.}
 
 \item{...}{Additional arguments passed to \code{log_likelihood}.}
 
@@ -51,12 +54,13 @@ of independent scalar priors in column order. For an untruncated beta
 law, name any columns that already contain logits in a character vector
 \code{logits}. The callback still receives probabilities. The beta
 density and the change of variables are evaluated together on the logit
-scale, without dividing rounded cumulative weights.}
+scale, without dividing rounded cumulative weights. Improper laws
+supplied here are missing from the prior comparison check.}
 
 \item{integrated_auxiliary}{Distinct IDs of declared auxiliary variables
-integrated out in the supplied likelihood. That likelihood must include
-the entire normalized prior integral over these variables. Their draws
-and densities are omitted from the bridge.}
+integrated out in the supplied likelihood. Integrate the likelihood
+and any dependent replacement factors together against the auxiliary
+prior before taking the log. The bridge omits these draws and densities.}
 
 \item{discrete}{Optional list describing domain-level discrete model states for
 product-space bridge sampling: \code{state} (per-draw state labels),
@@ -116,11 +120,11 @@ bridge sampling for a single model or across discrete model states.
 Evaluate a fully fixed model exactly.
 }
 \details{
-For an ungated sparse beta coordinate with a shape below one half, the
-compiler monitors the log ratio of two independently augmented gamma
-variates. The reported probability can round to one without losing its
-logit. The gamma sum integrates out independently. Ordered simplex
-coordinates use log ratios of the original shares and remaining sums.
+For an ungated, untruncated beta prior with either shape below one half,
+the compiler monitors one \code{dbtbetalogit} node. Its inverse logit gives
+the probability, which can round to one while the logit remains finite.
+Ordered simplex coordinates use log ratios of the original shares and
+remaining sums.
 For a custom likelihood that depends on a tail smaller than floating
 point resolution, expose the logit as a coordinate of \code{bt_bridge_draws}
 and evaluate the tail on its log scale.
