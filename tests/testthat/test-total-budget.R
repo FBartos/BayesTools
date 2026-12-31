@@ -720,16 +720,19 @@ test_that("the priors of a divided total are exact at zero", {
   expect_equal(exp(bt_log_density(budget$priors$mu_x, 0)), exact, tolerance = .001)
   expect_equal(exp(bt_log_density(budget$priors$mu_x, 1e-5)), exact, tolerance = .03)
 
-  density <- function(share, inclusion, formula = ~ x + z, ...) {
+  density <- function(share, inclusion, formula = ~ x + z, ..., at = 0, total_inclusion = 1) {
     design <- bt_design(formula, data.frame(x = c(-1, 0, 1, 2), z = c(1, -1, 0, 1)))
-    exp(bt_log_density(bt_total_budget_share(bt_total_budget(design, prior_R2(share, inclusion = inclusion, ...), half)), 0))
+    exp(bt_log_density(bt_total_budget_share(bt_total_budget(design, prior_R2(share, inclusion = inclusion, ...), half, total_inclusion = total_inclusion)), at))
   }
   # One term has the whole share if it is included.
   expect_equal(density(prior("beta", list(1, 1)), .5, ~ x), 1)
   # One of two terms has a uniform part of the share, with the probability 2 / 3.
-  expect_equal(density(prior("beta", list(2, 2)), .5), 2 / 3 * 3, tolerance = .02)
+  at <- c(0, 1e-5, .1, .5)
+  for (total in c(1, .5)) expect_equal(density(prior("beta", list(2, 2)), .5, at = at, total_inclusion = total), 2 * (1 - at), tolerance = 1e-4)
+  # Truncated below .6, the part has the density 6 / P(share < .6) times the integral of 1 - share.
+  expect_equal(density(prior("beta", list(2, 2), list(0, .6)), .5), 2 / 3 * 6 * .42 / stats::pbeta(.6, 2, 2), tolerance = .001)
   expect_equal(density(prior("beta", list(1, 1)), .5), Inf)
-  expect_equal(density(prior("beta", list(1, 1)), list(x = 1, z = .5), concentration = c(x = 2, z = 1)), .5 * 1 + .5 * 2, tolerance = .02)
+  expect_equal(density(prior("beta", list(1, 1)), list(x = 1, z = .5), concentration = c(x = 2, z = 1)), .5 * 1 + .5 * 2, tolerance = 1e-4)
 })
 
 test_that("a divided total keeps its components, its support and its inclusion", {
@@ -761,4 +764,50 @@ test_that("a divided total keeps its components, its support and its inclusion",
   set.seed(1)
   exact <- .6 * stats::runif(2e5) * sqrt(stats::runif(2e5)) / .2
   expect_equal(bt_cdf(model$priors$tau, 1), mean(exact < 1), tolerance = .01)
+})
+
+test_that("the density of a realized share keeps its power near zero", {
+  # A share with the law beta(2, 2) times a uniform variable has the density 3 (1 - r)^2.
+  design <- bt_design(~ x + z, data.frame(x = c(-1, 0, 1, 2), z = c(1, -1, 0, 1)))
+  budget <- bt_total_budget(design, prior_R2(prior("beta", list(2, 2)), inclusion = .5), prior("normal", list(0, .5), list(0, Inf)))
+  draws <- cbind(mu_x = c(.2, .3), mu_z = 0, tau = c(.3, .4))
+  open <- cbind(x = c(TRUE, TRUE), z = FALSE, tau = TRUE)
+  plan <- bt_total_budget_polar(budget, "R2", draws, open, function(i, moved) numeric(length(i)))
+  at <- function(r) {
+    z <- plan$inverse(1:2, rep(r, 2))
+    exp(z$log_kernel + z$log_jacobian)
+  }
+  expect_equal(at(0), c(3, 3), tolerance = 1e-3)
+  expect_equal(at(1e-6), c(3, 3), tolerance = 1e-3)
+  expect_equal(at(.4), rep(3 * .36, 2), tolerance = 1e-3)
+})
+
+test_that("a part of the residual uses the same draws as its unit variance", {
+  design <- bt_design(~ x, split_data)
+  # The unit variance is 9 (1 - g) + g with a uniform g, and the part has the share g of tau^2.
+  budget <- bt_total_budget(design, prior_R2(), prior("normal", list(0, .5), list(0, Inf)),
+                            unit_variance = list(ids = "g", node = "unitVariance", log_value = function(draws) log(9 - 8 * draws[, "g"])))
+  model <- bt_regression(design, c("unitVariance <- 9 - 8 * g", "for(i in 1:N){ y[i] ~ dnorm(eta[i], 1 / (v[i] + unitVariance * pow(tau, 2))) }"),
+                         list(y = split_data$y, v = split_data$v),
+                         list(intercept = prior("normal", list(0, 1)), g = prior("beta", list(1, 1))), budget = budget)
+  # P(T sqrt(1 - R) < x) for a half-normal T and a uniform R
+  below <- function(x) {
+    z <- x / .5
+    2 * stats::pnorm(z) - 1 + 2 * z * (stats::dnorm(z) - z * stats::pnorm(-z))
+  }
+  exact <- stats::integrate(function(g) below(.1 * sqrt((9 - 8 * g) / g)), 0, 1)$value
+  law <- bt_total_budget_part(model, function(draws) list(draws = draws, log_factor = log(draws[, "g"]) / 2), "g")
+  expect_equal(bt_cdf(law, .1), exact, tolerance = .003)
+  # A callback can replace the draws that the unit variance uses.
+  changed <- bt_total_budget_part(model, function(draws) {
+    draws[, "g"] <- 1 - draws[, "g"]
+    list(draws = draws, log_factor = log(draws[, "g"]) / 2)
+  }, "g")
+  expect_equal(bt_cdf(changed, .1), exact, tolerance = .003)
+
+  # Factors over many orders of magnitude keep exact quantiles.
+  wide <- bt_total_budget_part(model, function(draws) list(draws = draws, log_factor = 3 * stats::qcauchy(draws[, "g"])), "g")
+  p <- c(.01, .025, .5, .975, .99)
+  expect_equal(bt_cdf(wide, bt_quantile(wide, p)), p, tolerance = 1e-5)
+  expect_error(bt_total_budget_fraction(budget$priors$tau, list(c(1, Inf))), class = "BayesTools_total_budget_error")
 })

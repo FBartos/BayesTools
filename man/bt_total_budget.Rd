@@ -30,7 +30,7 @@ bt_total_budget_share(budget)
 
 bt_total_budget_fraction(law, shares)
 
-bt_total_budget_part(model, log_factor = NULL, ids = character())
+bt_total_budget_part(model, part = NULL, ids = character())
 }
 \arguments{
 \item{design}{a \code{\link{bt_design}()}. All terms besides the intercept
@@ -71,9 +71,9 @@ coordinates. It returns the log posterior without the prior of the budget.}
 \item{shares}{list of independent priors between zero and one, or of draws of
 positive factors of the variance.}
 \item{model}{a compiled model of the budget, see \code{\link{bt_regression}()}.}
-\item{log_factor}{function of a matrix of prior draws that returns the logarithm of
-a factor of the residual SD.}
-\item{ids}{names of the coordinates that \code{log_factor} uses.}
+\item{part}{function of a matrix of prior draws that returns a list with the \code{draws},
+which it may change, and the \code{log_factor}, the logarithm of a factor of the residual SD.}
+\item{ids}{names of the coordinates that \code{part} uses.}
 }
 \description{
 The usual residual SD, such as the heterogeneity of a meta-regression, has a

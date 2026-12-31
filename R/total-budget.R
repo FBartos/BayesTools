@@ -188,17 +188,20 @@ bt_total_budget <- function(design, r2, total, inclusion = 1, total_inclusion = 
 }
 
 # The prior of the residual SD of a compiled model, or of this SD times a factor,
-# averages over the prior of the unit variance and the factor. 'log_factor' is a
-# function of prior draws of the coordinates 'ids'.
-bt_total_budget_part <- function(model, log_factor = NULL, ids = character()) {
+# averages over the prior of the unit variance and the factor. 'part' is a function
+# of prior draws of the coordinates 'ids' that may replace them, so that the
+# factor and the unit variance use the same values.
+bt_total_budget_part <- function(model, part = NULL, ids = character()) {
   budget <- if (inherits(model, "bt_model")) model$structured$budget
   if (!inherits(budget, "bt_total_budget")) .total_stop("Supply a model with a bt_total_budget().")
   used <- union(budget$unit_variance$ids, ids)
   log_scale <- bt_with_seed(1L, {
     draws <- if (length(used)) bt_prior_draws(model, 40000L, used)$values else matrix(0, 40000L, 0L)
-    (if (is.null(log_factor)) 0 else log_factor(draws)) - .log_unit(budget, draws)
+    factor <- if (is.null(part)) list(draws = draws, log_factor = 0) else part(draws)
+    factor$log_factor - .log_unit(budget, factor$draws)
   })
-  bt_total_budget_fraction(budget$priors[[budget$id]], list(exp(2 * log_scale)))
+  # A heavy tail can exceed the largest number.
+  .multiply_law(budget$priors[[budget$id]], list(.group_multiples(exp(pmin(log_scale, log(.Machine$double.xmax) / 2)))))
 }
 
 # The prior of the realized share of all terms, given that the total and at least
@@ -220,15 +223,16 @@ bt_total_budget_share <- function(budget) {
 bt_total_budget_fraction <- function(law, shares) {
   if (!inherits(law, "budget_law") || law$lower < 0) .total_stop("Supply the prior of a standard deviation in a bt_total_budget().")
   valid <- vapply(shares, function(share) {
-    if (is.numeric(share)) return(length(share) > 1L && !anyNA(share) && all(share >= 0))
+    if (is.numeric(share)) return(length(share) > 1L && all(is.finite(share)) && all(share >= 0))
     inherits(share, "bt_law") && !inherits(share, c("structured_law", "bt_mixture")) && share$lower >= 0 && share$upper <= 1
   }, NA)
   if (!all(valid)) .total_stop("Supply laws between zero and one or draws for the shares.")
-  # Draws become a few groups with the range of all SDs. A heavy tail can
-  # exceed the largest number.
-  shares <- lapply(shares, function(share) {
-    if (is.numeric(share)) c(.group_multiples(sqrt(pmin(share, .Machine$double.xmax))), list(lower = 0, upper = Inf)) else share
-  })
+  .multiply_law(law, lapply(shares, function(share) if (is.numeric(share)) .group_multiples(sqrt(share)) else share))
+}
+
+# Groups of multiples have the range of all SDs.
+.multiply_law <- function(law, shares) {
+  shares <- lapply(shares, function(share) if (inherits(share, "bt_law")) share else c(share, list(lower = 0, upper = Inf)))
   law$fractions <- c(law$fractions, shares)
   for (side in c("lower", "upper")) law[[side]] <- law[[side]] * prod(sqrt(vapply(shares, `[[`, 0, side)))
   law
@@ -262,17 +266,40 @@ bt_total_budget_fraction <- function(law, shares) {
           share$multiple[sample.int(length(share$multiple), draws, replace = TRUE, prob = share$weight)]
         }
       }
-      c(.group_multiples(multiple), list(edge = if (law$part == "R2") .edge_probability(budget, states)))
+      c(.group_multiples(multiple), if (law$part == "R2") list(density = .realized_share_density(budget, states)))
     })
     .budget_factors$key <- key
   }
   c(list(base = if (law$part == "R2") budget$share else budget$total), .budget_factors$value)
 }
 
-# The probability of a proper part of the terms whose concentrations sum to one
-.edge_probability <- function(budget, states) {
-  open <- vapply(names(budget$terms), function(term) if (term %in% colnames(states)) states[, term] else rep(TRUE, nrow(states)), logical(nrow(states)))
-  mean(abs(drop(open %*% budget$alpha) - 1) < 1e-12 & rowSums(!open) > 0)
+# The density of the realized share averages over the sets of open terms, which
+# matter by the sum of their concentrations.
+.realized_share_density <- function(budget, states) {
+  terms <- names(budget$terms)
+  joint <- budget$gate_prior
+  if (length(terms) <= 12L) {
+    states <- as.matrix(expand.grid(stats::setNames(rep(list(c(FALSE, TRUE)), length(terms)), terms)))[-1L, , drop = FALSE]
+    states <- states[rowSums(!states[, budget$terms == 1, drop = FALSE]) == 0, , drop = FALSE]
+    weight <- if (is.null(joint)) apply(states, 1L, function(open) prod(ifelse(open, budget$terms, 1 - budget$terms))) else {
+      bt_gate_probability(joint, cbind(states, matrix(TRUE, nrow(states), 1L, dimnames = list(NULL, budget$id))))
+    }
+  } else {
+    states <- vapply(terms, function(term) if (term %in% colnames(states)) states[, term] else rep(TRUE, nrow(states)), logical(nrow(states)))
+    weight <- rep(1, nrow(states))
+  }
+  sums <- if (budget$redistribute) rep(1, nrow(states)) else signif(drop(states %*% budget$alpha), 12L)
+  states <- states[weight > 0, , drop = FALSE]
+  sums <- sums[weight > 0]
+  weight <- weight[weight > 0]
+  first <- which(!duplicated(sums))
+  probability <- vapply(first, function(i) sum(weight[sums == sums[i]]), 0) / sum(weight)
+  parts <- lapply(first, function(i) .budget_share_density(budget, terms[states[i, ]]))
+  function(r) {
+    out <- 0
+    for (j in seq_along(parts)) out <- out + probability[j] * exp(parts[[j]](pmax(log(r), -700), log1p(-r)))
+    out
+  }
 }
 
 # A few groups of similar multiples replace the draws, with the smallest groups
@@ -297,12 +324,14 @@ bt_total_budget_fraction <- function(law, shares) {
   out <- vapply(x, function(at) {
     if (at < law$lower || at > law$upper) return(c(density = 0, below = as.numeric(at > law$upper), above = as.numeric(at < law$lower))[what])
     z <- at / factor$multiple
-    if (identical(what, "density")) {
+    density <- function() {
       if (at == 0) return(.budget_density_at_zero(law, factor))
-      return(sum(factor$weight * exp(bt_log_density(factor$base, z)) / abs(factor$multiple)))
+      if (!is.null(factor$density)) return(factor$density(at))
+      sum(factor$weight * exp(bt_log_density(factor$base, z)) / abs(factor$multiple))
     }
+    if (identical(what, "density")) return(density())
     p <- bt_law_probability(factor$base, z)
-    c(density = if (at == 0) .budget_density_at_zero(law, factor) else sum(factor$weight * p$density / abs(factor$multiple)),
+    c(density = density(),
       below = sum(factor$weight * ifelse(up, p$below, p$above)), above = sum(factor$weight * ifelse(up, p$above, p$below)))[what]
   }, numeric(length(what)))
   matrix(out, length(what), dimnames = list(what, NULL))
@@ -315,14 +344,8 @@ bt_total_budget_fraction <- function(law, shares) {
   least <- min(orders)
   if (least > 1) return(0)
   if (least < 1 || sum(orders == 1) > 1L) return(Inf)
-  if (orders[1L] != 1) {
-    if (law$part != "R2") return(NA_real_)
-    # The part of the open terms is a beta variable whose density at zero is
-    # finite if their concentrations sum to one.
-    share <- law$budget$share
-    inverse <- stats::integrate(function(r) exp(bt_log_density(share, r)) / r, share$lower, share$upper, rel.tol = 1e-8)$value
-    return(factor$edge * (sum(law$budget$alpha) - 1) * inverse)
-  }
+  if (!is.null(factor$density)) return(factor$density(0))
+  if (orders[1L] != 1) return(NA_real_)
   both <- any(factor$multiple < 0) && any(factor$multiple > 0)
   sum(factor$weight * exp(bt_log_density(factor$base, 0)) / abs(factor$multiple)) / (1 + both)
 }
@@ -334,6 +357,19 @@ bt_total_budget_fraction <- function(law, shares) {
   if (length(factor$multiple) == 1L) return(factor$multiple * bt_quantile(factor$base, p))
   start <- bt_with_seed(1L, sort(sample(factor$multiple, 4000L, replace = TRUE, prob = factor$weight) * .stratified_rng(factor$base, 4000L)$value))
   below <- function(x) .budget_law_evaluate(law, x, "below")
+  # The multiples of an SD can differ by many orders of magnitude.
+  if (law$lower >= 0) {
+    limits <- log(c(max(law$lower, .Machine$double.xmin), min(law$upper, .Machine$double.xmax)))
+    return(vapply(p, function(p) {
+      if (p == 0) return(law$lower)
+      if (p == 1) return(law$upper)
+      ends <- pmin(limits[2L], pmax(limits[1L], log(start[pmin(4000, pmax(1, round(4000 * (p + c(-.02, .02)))))])))
+      while (below(exp(ends[1L])) > p && ends[1L] > limits[1L]) ends[1L] <- max(limits[1L], ends[1L] - 1)
+      while (below(exp(ends[2L])) < p && ends[2L] < limits[2L]) ends[2L] <- min(limits[2L], ends[2L] + 1)
+      if (below(exp(ends[1L])) >= p) return(exp(ends[1L]))
+      exp(stats::uniroot(function(x) below(exp(x)) - p, ends, tol = 1e-8)$root)
+    }, 0))
+  }
   vapply(p, function(p) {
     if (p == 0) return(law$lower)
     if (p == 1) return(law$upper)
@@ -812,6 +848,9 @@ bt_total_budget_plan <- function(budget, x, draws, direction, open, log_kernel, 
   # Values this far from the draw and the prior have no density. The search for
   # the tails would reach them on the stretched scale.
   far <- 1e5 * pmax(scale, abs(x), vapply(.mixture_laws(budget$total), bt_quantile, 0, .5))
+  # Neither has a value with a negligible prior density, where the likelihood
+  # may not have a number.
+  now <- bt_total_budget_density(budget, draws, open)
   all <- seq_len(n)
   plan <- bt_ordinate_plan(
     x = to(all, x), gaussian = gaussian, nuisance = nuisance, lower = to(all, lower), upper = to(all, upper),
@@ -825,8 +864,11 @@ bt_total_budget_plan <- function(budget, x, draws, direction, open, log_kernel, 
       i <- i[use]
       value <- value[use]
       states <- if (is.matrix(open)) open[i, , drop = FALSE] else open
-      out[use] <- log_kernel(i, value) + log_slope(i, u[use]) +
-        bt_total_budget_density(budget, draws[i, , drop = FALSE] + (value - x[i]) * direction[i, , drop = FALSE], states)
+      prior <- bt_total_budget_density(budget, draws[i, , drop = FALSE] + (value - x[i]) * direction[i, , drop = FALSE], states)
+      likely <- prior > now[i] - 1e4
+      prior[!likely] <- -Inf
+      if (any(likely)) prior[likely] <- prior[likely] + log_kernel(i[likely], value[likely]) + log_slope(i[likely], u[use][likely])
+      out[use] <- prior
       out
     },
     inverse = function(i, at) {
@@ -951,6 +993,12 @@ bt_total_budget_polar <- function(budget, part = c("total", "R2"), draws, open, 
     y <- matrix(log(c), length(c), length(end))
     pmax(x, y) + log1p(exp(-abs(x - y)))
   }
+  # The density is a power of a small share, with the smaller order of the factors.
+  order <- if (share$lower > 0) a else min(a, bt_zero_order(share))
+  tail <- function(density) function(log_r, log_rest) {
+    kept <- pmax(log_r, -40)
+    ifelse(log_r == -Inf, -Inf, density(kept, ifelse(log_r < kept, 0, log_rest)) + (order - 1) * (log_r - kept))
+  }
   exact <- function(r) {
     out <- rep(-Inf, length(r))
     use <- which(r > 0 & r < share$upper)
@@ -969,11 +1017,11 @@ bt_total_budget_polar <- function(budget, part = c("total", "R2"), draws, open, 
     out
   }
   if (share$lower > 0 || share$upper < 1) {
-    return(function(log_r, log_rest) unlist(lapply(split(exp(log_r), ceiling(seq_along(log_r) / 5000)), exact), use.names = FALSE))
+    return(tail(function(log_r, log_rest) unlist(lapply(split(exp(log_r), ceiling(seq_along(log_r) / 5000)), exact), use.names = FALSE)))
   }
   grid <- seq(-40, 30, by = .1)
   smooth <- stats::splinefun(grid, exact(stats::plogis(grid)), method = "natural")
-  function(log_r, log_rest) smooth(log_r - log_rest)
+  tail(function(log_r, log_rest) smooth(log_r - log_rest))
 }
 
 # The log density of a share from the logarithms of the share and the rest
