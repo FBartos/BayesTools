@@ -938,6 +938,12 @@ test_that("the prior of a total without the shares of excluded terms is exact ne
     expect_equal(exp(bt_log_density(law(prior("beta", list(1, b)), unit), c(0, .01, .5))), exact(c(0, .01, .5)), tolerance = 1e-5)
   }
   expect_equal(exp(bt_log_density(law(prior("beta", list(1, .5)), prior("uniform", list(.2, .8))), c(0, 1e-6, .1))), rep(log(4) / .6 / 2, 3), tolerance = 1e-5)
+  # Totals with the same share have priors of their own, in any order.
+  for (u in c(1, 2, 1)) {
+    expect_equal(exp(bt_log_density(law(prior("beta", list(1, 1)), prior("uniform", list(0, u))), c(0, .25))), (1.5 - c(0, .25) / u) / u, tolerance = 1e-5)
+  }
+  rare <- bt_total_budget_total(bt_total_budget(design, prior_R2(inclusion = 1e-6, gate_action = "remove"), unit))
+  expect_equal(c(exp(bt_log_density(rare, .25)), bt_cdf(rare, .25)), c(1.5, .4375), tolerance = .005)
 })
 
 test_that("the prior of a share does not depend on the names and keeps the range of a single term", {

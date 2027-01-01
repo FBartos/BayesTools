@@ -492,7 +492,8 @@ bt_total_budget_fraction <- function(law, shares) {
 #' @noRd
 .budget_factor <- function(law, draws = 40000L) {
   budget <- law$budget
-  key <- digest::digest(list(law$part, law$id, law$fractions, budget[c("terms", "total_inclusion", "alpha", "share", "redistribute", "remove", "columns", "basis", "gate_prior", "id")]),
+  # Only the density of the realized total contains the prior of the total.
+  key <- digest::digest(list(law$part, law$id, law$fractions, if (law$part == "(total)") budget$total, budget[c("terms", "total_inclusion", "alpha", "share", "redistribute", "remove", "columns", "basis", "gate_prior", "id")]),
                         algo = "xxhash64", serializeVersion = 2L)
   if (!identical(key, .budget_factors$key)) {
     .budget_factors$value <- bt_with_seed(1L, {
@@ -609,7 +610,8 @@ bt_total_budget_fraction <- function(law, shares) {
 #' @noRd
 .realized_total_density <- function(budget, multiple) {
   none <- 1 - bt_total_budget_share(budget)$weight
-  open <- .group_multiples(multiple)
+  # Terms with a negligible probability may have no draws.
+  open <- if (length(multiple)) .group_multiples(multiple) else list(multiple = 1, weight = 1)
   closed <- if (none > 0) .removed_residual(budget)
   function(t) {
     out <- (1 - none) * sum(open$weight * exp(bt_log_density(budget$total, t / open$multiple)) / open$multiple)
@@ -646,7 +648,7 @@ bt_total_budget_fraction <- function(law, shares) {
     }
     if (identical(what, "density")) return(density())
     p <- bt_law_probability(factor$base, z)
-    c(density = density(),
+    c(density = if ("density" %in% what) density() else 0,
       below = sum(factor$weight * ifelse(up, p$below, p$above)), above = sum(factor$weight * ifelse(up, p$above, p$below)))[what]
   }, numeric(length(what)))
   matrix(out, length(what), dimnames = list(what, NULL))
@@ -1462,7 +1464,9 @@ bt_total_budget_plan <- function(budget, x, draws, direction, open, log_kernel, 
       i <- i[use]
       value <- value[use]
       states <- if (is.matrix(open)) open[i, , drop = FALSE] else open
-      prior <- bt_total_budget_density(budget, draws[i, , drop = FALSE] + (value - x[i]) * direction[i, , drop = FALSE], states)
+      # A single moving coordinate has exactly the value, also near zero.
+      moved <- draws[i, , drop = FALSE] - x[i] * direction[i, , drop = FALSE] + value * direction[i, , drop = FALSE]
+      prior <- bt_total_budget_density(budget, moved, states)
       out[use] <- prior + log_kernel(i, value) + log_slope(i, u[use])
       out
     },
