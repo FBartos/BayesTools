@@ -20,9 +20,8 @@ by exactly the rows assigned that index. The consumer draws the effects.
 ## Derivation
 
 1. Match the complete tuple from `bt_group_key()` against `fitted`.
-   A match keeps its index. An unmatched complete tuple needs at least
-   one label in `new_groups`. Reject conflicting declarations.
-2. Number distinct declared new tuples by first occurrence, starting
+   A match keeps its index. An unmatched complete tuple is a new group.
+2. Number distinct new tuples by first occurrence, starting
    at $`K+1`$. If there are $`M`$ such tuples, the $`j`$th row
    with an incomplete tuple gets $`K+M+j`$.
 
@@ -33,7 +32,7 @@ never share a new effect. Nested groups use the whole key.
 
 ## Decisions
 
-2026-12-31-groups-in-new-data
+2026-12-31-groups-in-new-data, 2027-01-01-unknown-labels-are-new-groups
 
 ## Checks
 

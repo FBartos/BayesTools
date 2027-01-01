@@ -19,7 +19,8 @@ V_j=\beta_j^\top M_j\beta_j,\quad U=\sum_jV_j,\quad T=\sqrt{U+c(\psi)\tau^2},\qu
 ## Derivation
 
 These are the definitions of [`bt_total_budget()`](bt_total_budget.md) solved for $`T`$ and
-$`R^*`$. The share is missing at $`T=0`$.
+$`R^*`$. Under removal $`T`$ is the realized total $`T_*`$. The model does not determine
+the declared one if a term is closed. The share is missing at $`T=0`$.
 
 ## What must not change
 

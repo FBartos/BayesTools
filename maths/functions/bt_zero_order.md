@@ -9,7 +9,7 @@ products and for tests at zero.
 | Function | `bt_zero_order()` in [R/laws.R](../../R/laws.R) |
 | Refers to | none |
 | Referred to by | none |
-| Name also occurs in | `.budget_factor_orders()`, `.budget_share_density()`, `.budget_zero_orders()`, `.order_at_one()` |
+| Name also occurs in | `.budget_factor_orders()`, `.budget_share_density()`, `.budget_zero_orders()`, `.order_at_one()`, `.removed_density()`, `.removed_residual()` |
 
 ## Model and estimand of the prior order at zero
 

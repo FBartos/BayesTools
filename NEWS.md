@@ -1,4 +1,4 @@
-# BayesTools 1.0.0.9021
+# BayesTools 1.0.0.9023
 
 - Refit analyses with the matching BayesTools and RoBMA releases.
 - Run parallel chains in threads instead of new R processes.
@@ -9,7 +9,7 @@
 - Estimate marginal likelihoods with built-in normal and Warp-III bridges, including product-space bridges for gated and mixture models, and a direct JAGS likelihood for eligible models.
 - Export `contr.orthonormal()`, `contr.meandif()`, `contr.independent()`, `contr.cumulative()`, and `contr.monotonic()` contrast helpers.
 - Declare the improper Jeffreys priors of a location, a scale and the shape of a gamma variable using `prior_jeffreys()`.
-- Match the groups of new data to the fitted groups using `bt_match_groups()`.
+- Match the groups of new data to the fitted groups using `bt_match_groups()`, which warns about labels that the fitted data do not have.
 - Return the factor levels of a design at new data using `bt_design_levels()`.
 - `random_new_levels()` and the argument `new_levels` of `prior_random()` and `random_block()` are removed.
 - Evaluate exact prior densities and probabilities for random-share ordered-level contrasts.
@@ -38,7 +38,7 @@
 - Compile `prior_R2()` budgets of fixed effects, splines and random effects with `bt_program()` and `bt_r2_budget()`, and compute their prior laws with `bt_r2_law()`.
 - Compute the realized R-squared of posterior draws under a `prior_R2()` budget with `bt_r2_draws()`.
 - Give a factor with meandif or orthonormal contrasts one exact share of every `prior_R2()` budget, with the same prior for all levels whatever their numbers of rows.
-- Divide the prior of a total SD between the terms of a regression and the residual SD with `bt_total_budget()`.
+- Divide the prior of a total SD between the terms of a regression and the residual SD with `bt_total_budget()`, where the share of an excluded term goes to the residual, to the other terms or out of the model (`gate_action`).
 - Compute the variance that the terms of a design explain with `bt_explained_variance()`.
 - Multiply the scale of a prior with `bt_rescale()`.
 - Declare spike-and-slab priors with `prior_spike_and_slab(prior_parameter, prior_inclusion)` and mixtures with `prior_mixture(prior_list)`.

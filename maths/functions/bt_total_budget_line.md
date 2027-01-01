@@ -5,7 +5,7 @@
 | --- | --- |
 | Function | `bt_total_budget_line()` in [R/total-budget.R](../../R/total-budget.R) |
 | Refers to | [`bt_total_budget()`](bt_total_budget.md), [`bt_total_budget_density()`](bt_total_budget_density.md) |
-| Referred to by | [`bt_total_budget_plan()`](bt_total_budget_plan.md) |
+| Referred to by | [`bt_total_budget_plan()`](bt_total_budget_plan.md), [`bt_total_budget_polar()`](bt_total_budget_polar.md) |
 | Name also occurs in | `bt_total_budget_plan()` |
 
 ## Model and estimand of a line through a divided total
@@ -29,6 +29,10 @@ $`s`$, and the interval of $`s`$ around zero inside the support.
 3. The support is $`\tau\ge0`$, the range of $`T`$ and the range of the share,
    each a quadratic inequality in $`s`$ that holds at zero.
    `.quadratic_limits()` gives the nearest roots on both sides.
+4. Under removal with a closed term the declared total is larger than the realized one and the
+   declared share is larger than the realized one. Their lower limits $`T_l`$ and $`R_l`$ hold for some
+   variance of the closed terms if $`\tau^2\ge T_l^2(1-R_u)`$ and
+   $`\tau^2\le T_u^2(1-R_l)`$.
 
 ## What must not change
 

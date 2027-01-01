@@ -4,13 +4,16 @@
 \alias{bt_group_key}
 \alias{bt_group_text}
 \alias{bt_match_groups}
+\alias{bt_collect_new_groups}
 \title{Match the groups of new data to the fitted groups}
 \usage{
 bt_group_key(data, columns)
 
 bt_group_text(x)
 
-bt_match_groups(data, columns, fitted, new_groups = NULL)
+bt_match_groups(data, columns, fitted)
+
+bt_collect_new_groups(expr, quiet = FALSE)
 }
 \arguments{
 \item{data}{A data frame.}
@@ -22,12 +25,15 @@ such as \code{c("study", "estimate")}.}
 
 \item{fitted}{Keys of the fitted groups from \code{bt_group_key()}, without duplicates.}
 
-\item{new_groups}{Labels of new groups that several rows of \code{data} share.}
+\item{expr}{An expression that calls \code{bt_match_groups()}, such as a prediction with several grouping variables.}
+
+\item{quiet}{Omit the warning.}
 }
 \value{
 \code{bt_group_text()} and \code{bt_group_key()} return a character vector with
 \code{NA} for missing labels. \code{bt_match_groups()} returns one integer per row. The values up
 to \code{length(fitted)} are fitted groups and larger values number the new groups.
+\code{bt_collect_new_groups()} returns the value of \code{expr}.
 }
 \description{
 \code{bt_group_text()} gives each group label one text and \code{bt_group_key()} each
@@ -41,11 +47,14 @@ Each row of \code{data} follows one rule:
 \item A fitted group keeps its number.
 \item With \code{NA} in a grouping variable, or without its column, the row has a new
 group of its own.
-\item Rows with the same label from \code{new_groups} share one new group. In nested
-groups, one new label makes the combination new. A label in \code{new_groups} is
-new in every grouping variable, so do not use a label of a fitted group.
-\item Any other label is an error, because it can be a typing mistake.
+\item Any other label is a new group too, and its rows share it. In nested groups,
+one new label makes the combination new. A warning of class
+\code{BayesTools_new_groups} names these groups, because a label can be a typing mistake.
 }
+
+\code{bt_collect_new_groups()} evaluates \code{expr} and gives one warning for all
+groups instead of one per call of \code{bt_match_groups()}. It omits \verb{study = "C", estimate = "1"} if
+\code{study = "C"} is new.
 
 Labels are compared as text. Whole numbers below 2^53 have all of their
 digits and other numbers up to 15, so \code{100} and \code{1e+02} are one label. Elapsed times are compared in seconds and
@@ -55,5 +64,6 @@ clock times as instants.
 fitted <- data.frame(study = c("A", "A", "B"), estimate = c(1, 2, 1))
 keys <- bt_group_key(fitted, c("study", "estimate"))
 new <- data.frame(study = c("A", "A", NA, "C", "C"), estimate = c(2, NA, 1, 1, 1))
-bt_match_groups(new, c("study", "estimate"), keys, new_groups = "C")
+# warns that study C is new
+suppressWarnings(bt_match_groups(new, c("study", "estimate"), keys))
 }

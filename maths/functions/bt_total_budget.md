@@ -8,8 +8,8 @@ uses the result in place of separate priors of coefficients and residual SD.
 | --- | --- |
 | Function | `bt_total_budget()` in [R/total-budget.R](../../R/total-budget.R) |
 | Refers to | [`.r2_basis()`](dot-r2_basis.md), [`bt_design()`](bt_design.md), [`bt_explained_variance()`](bt_explained_variance.md), [`bt_program()`](bt_program.md), [`bt_regression()`](bt_regression.md), [`bt_total_budget_draws()`](bt_total_budget_draws.md), [`prior_R2()`](prior_R2.md) |
-| Referred to by | [`.budget_factor()`](dot-budget_factor.md), [`.budget_range()`](dot-budget_range.md), [`.budget_share_density()`](dot-budget_share_density.md), [`.linear_states()`](dot-linear_states.md), [`.r2_basis()`](dot-r2_basis.md), [`.realized_share_density()`](dot-realized_share_density.md), [`.simulate_budget_contrast()`](dot-simulate_budget_contrast.md), [`bt_linear_density()`](bt_linear_density.md), [`bt_model_inclusion()`](bt_model_inclusion.md), [`bt_prior_draws()`](bt_prior_draws.md), [`bt_tail_index()`](bt_tail_index.md), [`bt_total_budget_density()`](bt_total_budget_density.md), [`bt_total_budget_draws()`](bt_total_budget_draws.md), [`bt_total_budget_line()`](bt_total_budget_line.md), [`bt_total_budget_part()`](bt_total_budget_part.md), [`bt_total_budget_plan()`](bt_total_budget_plan.md), [`bt_total_budget_polar()`](bt_total_budget_polar.md), [`bt_total_budget_share()`](bt_total_budget_share.md), [`prior_R2()`](prior_R2.md) |
-| Name also occurs in | `bt_model_inclusion()`, `bt_regression()`, `bt_total_budget_density()`, `bt_total_budget_draws()`, `bt_total_budget_line()`, `bt_total_budget_part()`, `bt_total_budget_share()` |
+| Referred to by | [`.budget_factor()`](dot-budget_factor.md), [`.budget_range()`](dot-budget_range.md), [`.budget_share_density()`](dot-budget_share_density.md), [`.linear_states()`](dot-linear_states.md), [`.r2_basis()`](dot-r2_basis.md), [`.realized_share_density()`](dot-realized_share_density.md), [`.realized_total_density()`](dot-realized_total_density.md), [`.removed_density()`](dot-removed_density.md), [`.removed_residual()`](dot-removed_residual.md), [`.simulate_budget_contrast()`](dot-simulate_budget_contrast.md), [`bt_linear_density()`](bt_linear_density.md), [`bt_model_inclusion()`](bt_model_inclusion.md), [`bt_prior_draws()`](bt_prior_draws.md), [`bt_tail_index()`](bt_tail_index.md), [`bt_total_budget_density()`](bt_total_budget_density.md), [`bt_total_budget_draws()`](bt_total_budget_draws.md), [`bt_total_budget_line()`](bt_total_budget_line.md), [`bt_total_budget_part()`](bt_total_budget_part.md), [`bt_total_budget_plan()`](bt_total_budget_plan.md), [`bt_total_budget_polar()`](bt_total_budget_polar.md), [`bt_total_budget_share()`](bt_total_budget_share.md), [`bt_total_budget_total()`](bt_total_budget_total.md), [`prior_R2()`](prior_R2.md) |
+| Name also occurs in | `bt_model_inclusion()`, `bt_regression()`, `bt_total_budget_density()`, `bt_total_budget_draws()`, `bt_total_budget_line()`, `bt_total_budget_part()`, `bt_total_budget_share()`, `bt_total_budget_total()` |
 
 ## Model and estimand of the divided total variance
 
@@ -29,11 +29,14 @@ V_j=T^2R\,g_j\phi_j,\qquad \beta_j=\sqrt{V_j}\,M_j^{-1/2}u_j,\qquad \tau^2=T^2-\
 
 Under redistribution $`g_j\phi_j/\sum_lg_l\phi_l`$ replaces $`g_j\phi_j`$
 if a term is open. So $`\beta_j^\top M_j\beta_j=V_j`$ exactly, and
-$`\tau`$ is the residual SD. With unequal weights of the levels in the data, the variance
+$`\tau`$ is the residual SD. Under removal $`\tau^2=T^2(1-R)`$ whatever terms are open,
+and the variance $`T^2R\sum_j(1-g_j)\phi_j`$ of the closed terms leaves the model. $`T`$
+is then the total of the model with all terms, and the realized total
+$`T_*=\sqrt{\sum_jV_j+\tau^2}`$ is smaller with a closed term. With unequal weights of the levels in the data, the variance
 of such a term over the rows, as in [`bt_explained_variance()`](bt_explained_variance.md), can differ from $`V_j`$.
 The sum of $`V_j`$ leaves out the covariances
 between the terms. With a unit variance $`c(\psi)`$ of other parameters
-$`\psi`$ the residual variance is $`c(\psi)\tau^2=T^2-\sum_jV_j`$.
+$`\psi`$, $`c(\psi)\tau^2`$ replaces $`\tau^2`$.
 At $`T=0`$ all coefficients and $`\tau`$ are zero.
 
 ## Derivation
@@ -43,12 +46,13 @@ At $`T=0`$ all coefficients and $`\tau`$ are zero.
    $`z/\lVert z\rVert`$ with independent standard normal $`z`$ otherwise.
 2. `map` $`=M_j^{-1/2}`$ is the inverse Cholesky factor of [`.r2_basis()`](dot-r2_basis.md),
    so that $`\beta_j^\top M_j\beta_j=V_ju_j^\top u_j=V_j`$.
-3. For $`T>0`$ and open terms $`S`$, $`(\beta,\tau)`$ and $`T`$, the realized
-   share $`R^*=\sum_jV_j/T^2>0`$, its division $`V_j/\sum_lV_l`$ and the directions
+3. For $`T>0`$ and open terms $`S`$, $`(\beta,\tau)`$ and the realized total
+   $`T_*`$, which is $`T`$ except under removal, the realized
+   share $`R^*=\sum_jV_j/T_*^2>0`$, its division $`V_j/\sum_lV_l`$ and the directions
    of the terms in $`S`$ determine each other. The shares and directions of closed
    terms do not affect the model and are integrated out. The coefficients and
    $`\tau`$ are therefore the coordinates of the model, and
-   [`bt_total_budget_draws()`](bt_total_budget_draws.md) recovers the total and $`R^*`$. With a unit variance
+   [`bt_total_budget_draws()`](bt_total_budget_draws.md) recovers $`T_*`$ and $`R^*`$. With a unit variance
    all of this is given $`\psi`$.
 4. `.budget_gate_prior()` joins the gates if the total can be zero, if all terms
    share an inclusion rate, or with dilution. Otherwise they are independent.
@@ -56,8 +60,9 @@ At $`T=0`$ all coefficients and $`\tau`$ are zero.
 ## What must not change
 
 The prior of $`T`$ does not depend on the terms, their number or their
-gates. The residual absorbs the share of an excluded term, so that the
-included terms keep their priors. The covariances between terms are not part of
+gates. By default the residual absorbs the share of an excluded term, so that the total and the
+included terms keep their priors. Under removal the residual SD and the included terms keep
+theirs, and the total does not. The covariances between terms are not part of
 $`T`$.
 
 ## Decisions
