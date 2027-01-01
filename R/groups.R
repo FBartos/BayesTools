@@ -117,12 +117,17 @@ bt_match_groups <- function(data, columns, fitted) {
   first <- shared[!duplicated(key[shared])]
   index[shared] <- length(fitted) + match(key[shared], key[first])
   if (length(first)) {
-    labels <- lapply(columns, function(name) sprintf("%s = \"%s\"", name, bt_group_text(data[[name]][first])))
+    labels <- lapply(columns, function(name) sprintf("%s = \"%s\"", name, .group_label(data[[name]][first])))
     .warn_new_groups(lapply(seq_along(first), function(i) vapply(labels, `[[`, "", i)))
   }
   single <- which(is.na(key))
   index[single] <- max(length(fitted), index, na.rm = TRUE) + seq_along(single)
   index
+}
+
+# Times as people read them. bt_group_text() gives their number of seconds.
+.group_label <- function(x) {
+  if (inherits(x, "POSIXct")) format(x, usetz = TRUE) else if (inherits(x, "difftime")) format(x) else bt_group_text(x)
 }
 
 # `groups` has the labels of each new group, one per grouping variable.
@@ -139,14 +144,19 @@ bt_match_groups <- function(data, columns, fitted) {
 bt_collect_new_groups <- function(expr, quiet = FALSE) {
   groups <- list()
   value <- withCallingHandlers(expr, BayesTools_new_groups = function(w) {
-    groups <<- c(groups, w$groups)
+    if (!quiet) groups <<- c(groups, w$groups)
     invokeRestart("muffleWarning")
   })
+  if (!length(groups)) return(value)
   groups <- unique(groups)
   # a new study makes all of its estimates new
-  within <- function(group, other) length(other) < length(group) && all(other %in% group)
-  groups <- Filter(function(group) !any(vapply(groups, function(other) within(group, other), NA)), groups)
-  if (length(groups) && !quiet) .warn_new_groups(groups)
+  key <- function(labels) paste(sort(labels), collapse = "\r")
+  sizes <- unique(lengths(groups))
+  parts <- lapply(groups, function(group) {
+    unlist(lapply(sizes[sizes < length(group)], function(size) utils::combn(group, size, key)))
+  })
+  within <- rep(seq_along(groups), lengths(parts))[unlist(parts) %in% vapply(groups, key, "")]
+  .warn_new_groups(groups[setdiff(seq_along(groups), within)])
   value
 }
 

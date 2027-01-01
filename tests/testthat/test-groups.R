@@ -25,6 +25,10 @@ test_that("one warning names the new groups of several grouping variables", {
   expect_no_warning(bt_collect_new_groups(match(), quiet = TRUE))
   expect_no_warning(bt_collect_new_groups(1))
   expect_warning(bt_collect_new_groups(warning("other")), "other")
+  # times as they are written
+  new <- data.frame(clock = as.POSIXct("2024-01-14 10:30:00", tz = "UTC"), wait = as.difftime(16, units = "hours"))
+  expect_warning(bt_match_groups(new, c("clock", "wait"), character()), "clock = \"2024-01-14 10:30:00 UTC\", wait = \"16 hours\"",
+                 class = "BayesTools_new_groups")
 })
 
 test_that("group labels are compared as text without collisions", {
