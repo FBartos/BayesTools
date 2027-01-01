@@ -520,8 +520,10 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | [`.budget_range()`](functions/dot-budget_range.md) | Range of a contrast of coordinates of a divided total |
 | [`bt_total_budget_part()`](functions/bt_total_budget_part.md) | Prior of the residual SD in its own unit |
 | [`bt_total_budget_share()`](functions/bt_total_budget_share.md) | Prior of the realized share of the regression terms |
+| [`bt_total_budget_total()`](functions/bt_total_budget_total.md) | Prior of the realized total |
 | [`.budget_factor()`](functions/dot-budget_factor.md) | Priors of the coordinates of a divided total |
 | [`.realized_share_density()`](functions/dot-realized_share_density.md) | Density of the realized share over sets of open terms |
+| [`.realized_total_density()`](functions/dot-realized_total_density.md) | Density of the realized total with and without open terms |
 | [`.budget_density_at_zero()`](functions/dot-budget_density_at_zero.md) | Limit of the prior density at zero in a divided total |
 | [`.simulate_budget_contrast()`](functions/dot-simulate_budget_contrast.md) | Prior of a contrast with coordinates of a divided total |
 | [`bt_total_budget_draws()`](functions/bt_total_budget_draws.md) | Total, explained and residual SD of draws of a divided total |
@@ -530,6 +532,8 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | [`bt_total_budget_plan()`](functions/bt_total_budget_plan.md) | Conditional densities along a line through a divided total |
 | [`bt_total_budget_polar()`](functions/bt_total_budget_polar.md) | Conditional densities of the total and of its share |
 | [`.budget_share_density()`](functions/dot-budget_share_density.md) | Density of the share of a set of open terms |
+| [`.removed_density()`](functions/dot-removed_density.md) | Joint density of the realized total and share if closed terms remove their shares |
+| [`.removed_residual()`](functions/dot-removed_residual.md) | Density of the residual SD without open terms under removal |
 
 ## R/weighted.R
 

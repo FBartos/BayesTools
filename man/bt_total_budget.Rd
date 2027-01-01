@@ -6,6 +6,7 @@
 \alias{bt_total_budget_plan}
 \alias{bt_total_budget_polar}
 \alias{bt_total_budget_share}
+\alias{bt_total_budget_total}
 \alias{bt_total_budget_fraction}
 \alias{bt_total_budget_part}
 \title{Divide a total SD between the terms of a regression and the residual}
@@ -27,6 +28,8 @@ bt_total_budget_polar(budget, part = c("total", "R2"), draws, open,
   log_likelihood)
 
 bt_total_budget_share(budget)
+
+bt_total_budget_total(budget)
 
 bt_total_budget_fraction(law, shares)
 
@@ -90,7 +93,10 @@ over the rows of the design, with equal weights of all levels of a factor with m
 orthonormal contrasts as in a balanced design, and the residual variance is \eqn{T^2 (1 - R^2)}{T^2 (1 - R^2)}. The
 coefficients of a term have a uniform direction given this variance. By default the
 residual absorbs the part of an excluded term (\code{gate_action = "absorb"}). With
-\code{"redistribute"} the included terms divide it.
+\code{"redistribute"} the included terms divide it. Both keep the prior of the total in every
+model. With \code{"remove"} the part leaves the model, and the included terms and the
+residual keep their priors. The prior of the total then belongs to the model with all terms,
+and the total of a model without some of them is smaller.
 
 Pass the declaration as \code{budget} to \code{\link{bt_regression}()}, where
 \code{id} is an auxiliary coordinate. The elements \code{priors} and
@@ -110,7 +116,7 @@ proposal and averages the normalized conditional densities, as qCMDE does.
 }
 \value{
 \code{bt_total_budget()} returns a declaration. \code{bt_total_budget_draws()}
-returns the \code{total}, \code{explained} and \code{residual} SD, \code{R2}, which is missing without a total, and
+returns the \code{total} of the included terms and the residual, the \code{explained} and \code{residual} SD, \code{R2}, which is missing without a total, and
 the \code{shares} of the terms, and \code{bt_total_budget_density()} the joint
 log density of the coefficients of the open terms and the residual SD. It is
 constant for effects below 1e-8 of the residual SD, because it can be zero or
@@ -125,7 +131,8 @@ which the residual SD, the total and the share stay in their ranges, and the
 \code{bt_total_budget_polar()} returns such a plan of the total, which scales all
 coordinates, or of the share, which changes their division between the terms and
 the residual. \code{bt_total_budget_share()} returns the prior of the share of the
-open terms if there are any, and \code{bt_total_budget_fraction()} the prior of an SD
+open terms if there are any, \code{bt_total_budget_total()} the prior of the total of the
+included terms and the residual if the total is included, and \code{bt_total_budget_fraction()} the prior of an SD
 times the roots of the \code{shares}. \code{bt_total_budget_part()} returns the prior of the
 residual SD of a model times a factor, averaged over the other parameters that
 the unit variance and the factor depend on.

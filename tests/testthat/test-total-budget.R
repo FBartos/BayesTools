@@ -43,10 +43,10 @@ test_that("one predictor and the residual divide the total heterogeneity", {
   expect_lt(max(abs(colMeans(sampled) - exact) / apply(sampled, 2, stats::sd)), .05)
 })
 
-test_that("inclusion follows the marginal likelihoods for both destinations of an excluded share", {
+test_that("inclusion follows the marginal likelihoods for all destinations of an excluded share", {
   data <- split_data
   data$z <- c(-1, 1, 0, 1, -1, 0, 1, -1, 1, 0, -1, 0, 0)
-  for (action in c("absorb", "redistribute")) {
+  for (action in c("absorb", "redistribute", "remove")) {
     case <- split_model(~ x + z, prior_R2(gate_action = action), c(x = .5, z = .5), .5, data)
     fit <- split_fit(case)
     X <- case$design$matrix[, c(case$id("x"), case$id("z"))]
@@ -56,7 +56,7 @@ test_that("inclusion follows the marginal likelihoods for both destinations of a
       part <- cbind(g$part, 1 - g$part) * rep(open, each = nrow(g))
       if (action == "redistribute" && any(open > 0)) part <- part / rowSums(part)
       value <- split_likelihood(cbind(g$s1, g$s2) * g$total * sqrt(g$share * part) / rep(sqrt(m), each = nrow(g)),
-                                g$total * sqrt(1 - g$share * rowSums(part)), X, data)
+                                g$total * sqrt(1 - g$share * if (action == "remove") 1 else rowSums(part)), X, data)
       mean(exp(value))
     }
     p <- c(4 * exp(split_likelihood(matrix(0, 1, 2), 0, X, data)), evidence(c(0, 0)), evidence(c(1, 0)), evidence(c(0, 1)), evidence(c(1, 1)))
@@ -96,6 +96,38 @@ test_that("the graph, the prior draws and the prior laws agree", {
   expect_true(is.finite(bt_linear_probability(case$model, stats::setNames(c(1, 1), case$design$ids[1:2]), 0)$density))
 })
 
+test_that("removed shares leave the other priors as they are and reduce the total", {
+  r2 <- function(action) prior_R2(prior("beta", list(2, 3)), concentration = c(x = 2, f = .7), gate_action = action)
+  half <- c(x = .5, f = .5)
+  case <- split_model(~ x + f, r2("remove"), half, .8, observed = FALSE)
+  graph <- split_fit(case, 10000)
+  draws <- as.matrix(bt_samples(graph$population))
+  open <- graph$events[, "tau"]
+  some <- open & (graph$events[, "x"] | graph$events[, "f"])
+  own <- bt_total_budget_draws(case$budget, draws)
+  laws <- list(list(bt_total_budget_total(case$budget), own$total[open]), list(bt_total_budget_share(case$budget), own$R2[some]),
+               list(case$model$priors$tau, draws[open, "tau"]))
+  for (part in laws) {
+    law <- part[[1L]]
+    at <- bt_quantile(law, c(.1, .3, .6, .9))
+    expect_lt(max(abs(vapply(at, function(x) mean(part[[2L]] < x), 0) - c(.1, .3, .6, .9))), .02)
+    step <- 1e-3
+    slope <- (bt_cdf(law, at + step) - bt_cdf(law, at - step)) / (2 * step)
+    expect_equal(slope, exp(bt_log_density(law, at)), tolerance = .02)
+  }
+  # The residual and an included term have the priors of the model with all terms.
+  whole <- split_model(~ x + f, r2("absorb"), observed = FALSE)
+  at <- c(.05, .2, .4)
+  for (id in c(case$id("x"), "tau")) {
+    w <- stats::setNames(1, id)
+    expect_equal(bt_linear_density(case$model, w, at, conditional = TRUE)$density, bt_linear_density(whole$model, w, at)$density, tolerance = .02)
+  }
+  # The total is the declared one without an optional term.
+  expect_identical(bt_total_budget_total(whole$budget), whole$budget$total)
+  expect_identical(bt_total_budget_total(split_model(~ x + f, r2("absorb"), half)$budget), whole$budget$total)
+  expect_match(bt_law_info(bt_total_budget_total(case$budget))$label, "without the shares of excluded terms")
+})
+
 test_that("inclusion gives the priors atoms at zero", {
   case <- split_model(~ x + f, terms = c(x = .5, f = .4), total_inclusion = .8, observed = FALSE)
   all <- bt_linear_probability(case$model, stats::setNames(1, case$id("x")), 0, conditional = FALSE)
@@ -125,7 +157,7 @@ test_that("the joint density of the coefficients and the residual is normalized"
 })
 
 test_that("the joint density in a state of the gates follows the draws", {
-  for (action in c("absorb", "redistribute")) {
+  for (action in c("absorb", "redistribute", "remove")) {
     case <- split_model(~ x + f, prior_R2(prior("beta", list(2, 3)), concentration = c(x = 2, f = .7), gate_action = action), c(x = .5, f = .5))
     draws <- bt_with_seed(1, bt_prior_draws(case$model, 200000, case$budget$ids))
     for (term in c("x", "f")) {
@@ -157,12 +189,15 @@ test_that("the marginal likelihood agrees with integration over the total and it
     sum(stats::dnorm(data$y, drop(matrices[, ids] %*% theta[ids]), sqrt(data$v + theta[["tau"]]^2), log = TRUE))
   }
   grid <- expand.grid(total = stats::qnorm(.5 + split_grid(200) / 2) * .5, share = split_grid(200), sign = c(-1, 1))
-  for (inclusion in c(1, .5)) {
-    case <- split_model(~ x, terms = c(x = inclusion), total_inclusion = if (inclusion < 1) .8 else 1, data = data)
+  for (action in c("always", "absorb", "remove")) {
+    inclusion <- if (action == "always") 1 else .5
+    r2 <- if (action == "remove") prior_R2(gate_action = "remove") else prior_R2()
+    case <- split_model(~ x, r2, terms = c(x = inclusion), total_inclusion = if (inclusion < 1) .8 else 1, data = data)
     matrices <- case$design$matrix
     X <- matrices[, case$id("x"), drop = FALSE]
     with <- log_mean(split_likelihood(cbind(grid$sign * grid$total * sqrt(grid$share / mean(X^2))), grid$total * sqrt(1 - grid$share), X, data))
-    without <- log_mean(split_likelihood(matrix(0, 200), grid$total[1:200], X, data))
+    left <- if (action == "remove") grid$total * sqrt(1 - grid$share) else grid$total
+    without <- log_mean(split_likelihood(matrix(0, nrow(grid)), left, X, data))
     none <- split_likelihood(matrix(0, 1), 0, X, data)
     exact <- constant + if (inclusion == 1) with else log(.8 * .5 * exp(with) + .8 * .5 * exp(without) + .2 * exp(none))
     expect_lt(abs(bt_bridge(split_fit(case), likelihood, seed = 1)$logml - exact), .03)
@@ -175,12 +210,13 @@ test_that("a total that cannot be divided is refused", {
   expect_error(bt_total_budget(design, prior_R2(), prior("normal", list(0, 1))), class = "BayesTools_total_budget_error")
   expect_error(bt_total_budget(design, prior_R2(), prior("point", list(1))), class = "BayesTools_total_budget_error")
   expect_error(bt_total_budget(design, prior_R2(kernel = "normal"), half), class = "BayesTools_total_budget_unavailable")
-  expect_error(bt_total_budget(design, prior_R2(gate_action = "remove"), half), "absorb", class = "BayesTools_total_budget_unavailable")
   expect_error(bt_r2_budget(bt_program(), prior_R2(gate_action = c(a = "absorb")), design, c(x = 1)), "'remove'", class = "BayesTools_r2_error")
   for (wrong in list("drop", c("remove", "redistribute"), NA, 1)) expect_error(prior_R2(gate_action = wrong), "gate_action", class = "BayesTools_law_error")
-  destination <- function(...) bt_total_budget(design, prior_R2(...), half, .5)$redistribute
-  expect_identical(c(destination(), destination(gate_action = "absorb"), destination(gate_action = c(a = "redistribute"))), c(FALSE, FALSE, TRUE))
-  expect_error(destination(gate_action = c(a = "remove")), "absorb", class = "BayesTools_total_budget_unavailable")
+  destination <- function(...) unlist(bt_total_budget(design, prior_R2(...), half, .5)[c("redistribute", "remove")], use.names = FALSE)
+  expect_identical(destination(), c(FALSE, FALSE))
+  expect_identical(destination(gate_action = "absorb"), c(FALSE, FALSE))
+  expect_identical(destination(gate_action = c(a = "redistribute")), c(TRUE, FALSE))
+  expect_identical(destination(gate_action = c(a = "remove")), c(FALSE, TRUE))
   destination <- function(...) bt_r2_budget(bt_program(), prior_R2(...), design, c(x = .5))$redistribute
   expect_identical(c(destination(), destination(gate_action = "remove"), destination(gate_action = c(a = "redistribute"))), c(FALSE, FALSE, TRUE))
   expect_error(bt_total_budget(design, prior_R2(concentration = c(z = 1)), half), class = "BayesTools_total_budget_error")
@@ -275,6 +311,16 @@ test_that("the support of a contrast respects the common total", {
   expect_equal(bt_continuous_support(bounded$model, c(tau = 1)), c(.3 * sqrt(.2), .7 * sqrt(.8)))
   expect_equal(bt_continuous_support(split_model(~ x, prior_R2(prior("uniform", list(.2, .8))), c(x = .5), total = prior("uniform", list(.3, .7)))$model, c(tau = 1)),
                c(.3 * sqrt(.2), .7))
+  removed <- function(terms) {
+    split_model(~ x, prior_R2(prior("uniform", list(.2, .8)), gate_action = "remove"), terms, total = prior("uniform", list(.3, .7)))
+  }
+  optional <- removed(c(x = .5))
+  expect_equal(bt_continuous_support(optional$model, c(tau = 1)), c(.3 * sqrt(.2), .7 * sqrt(.8)))
+  total <- bt_total_budget_total(optional$budget)
+  expect_equal(c(total$lower, total$upper), c(.3 * sqrt(.2), .7))
+  # One of two terms has any part of the share.
+  pair <- split_model(~ x + f, prior_R2(prior("uniform", list(.2, .8)), gate_action = "remove"), c(x = .5, f = .5), total = prior("uniform", list(.3, .7)))
+  expect_equal(bt_continuous_support(pair$model, w(size, 1), conditional = TRUE, event = "x"), c(.7 * (sqrt(.2) - sqrt(.8)), .7 * sqrt(2)))
 })
 
 test_that("values at a point need the point to determine them", {
@@ -312,7 +358,7 @@ test_that("states without the total are counted once", {
 test_that("the limits along a line are where the density ends", {
   design <- bt_design(~ x + z, data.frame(x = c(-1, 0, 1, 2, 4), z = c(2, -1, 0, 1, -3)))
   set.seed(1)
-  for (action in c("absorb", "redistribute")) {
+  for (action in c("absorb", "redistribute", "remove")) {
     budget <- bt_total_budget(design, prior_R2(prior("beta", list(2, 2), list(.2, .7)), gate_action = action),
                               prior("normal", list(0, 1), list(.1, 1.5)), .5)
     n <- 60L
@@ -324,8 +370,9 @@ test_that("the limits along a line are where the density ends", {
     if (action == "redistribute") share <- share / pmax(rowSums(share), 1e-300)
     explained <- r2 * share * (.1 + 1.4 * stats::runif(n))^2
     total <- ifelse(rowSums(share) > 0, rowSums(explained) / pmax(r2 * rowSums(share), 1e-300), 1)
+    residual <- if (action == "remove") total * (1 - r2) else total - rowSums(explained)
     size <- vapply(names(budget$terms), function(term) mean(design$matrix[, budget$columns[[term]]]^2), 0)
-    draws <- cbind(sqrt(sweep(explained, 2L, size, "/")) * sample(c(-1, 1), 2 * n, TRUE), sqrt(total - rowSums(explained)))
+    draws <- cbind(sqrt(sweep(explained, 2L, size, "/")) * sample(c(-1, 1), 2 * n, TRUE), sqrt(residual))
     colnames(draws) <- c(unlist(budget$columns), budget$id)
     draws <- draws[, budget$ids]
     direction <- matrix(stats::rnorm(3 * n), n, dimnames = dimnames(draws)) * open[, c(1, 2, 3)]
@@ -813,6 +860,124 @@ test_that("the density of a realized share keeps its power near zero", {
     plan <- bt_total_budget_polar(budget, "R2", draws, open, function(i, moved) numeric(length(i)))
     expect_equal(exp(plan$inverse(1:3, rep(case[[3]], 3))$log_kernel), case[[4]], tolerance = 1e-6)
   }
+})
+
+test_that("the conditional densities of a removed share agree with integration over the declared total", {
+  design <- bt_design(~ x + z, data.frame(x = c(-1, 0, 1, 2), z = c(1, -1, 0, 1)))
+  budget <- function(share, total, inclusion = .5) bt_total_budget(design, prior_R2(share, inclusion = inclusion, gate_action = "remove"), total)
+  flat <- function(i, moved) numeric(length(i))
+  # The total and the share are uniform on (.3, .7) and (.2, .8). The division is uniform.
+  limited <- budget(prior("uniform", list(.2, .8)), prior("uniform", list(.3, .7)))
+  joint <- function(t, r) {
+    tau <- t * sqrt(1 - r)
+    ends <- c(max(t, .3, tau / sqrt(.8)), min(.7, tau / sqrt(.2)))
+    if (ends[1L] >= ends[2L]) return(0)
+    stats::integrate(function(total) 2 * t^3 / (total^2 * (total^2 - tau^2)) / .4 / .6, ends[1L], ends[2L], rel.tol = 1e-10)$value
+  }
+  t <- c(.19, .35, .55, .65, .68)
+  r <- c(.1, .45, .6, .4, .5)
+  draws <- cbind(mu_x = t * sqrt(r / limited$basis$x$moment[1]), mu_z = 0, tau = t * sqrt(1 - r))
+  total <- bt_total_budget_polar(limited, "total", draws, "x", flat)
+  share <- bt_total_budget_polar(limited, "R2", draws, "x", flat)
+  exact <- mapply(joint, t, r)
+  expect_equal(exp(total$log_kernel(1:5, t)), exact, tolerance = 1e-5)
+  expect_equal(exp(share$inverse(1:5, r)$log_kernel), exact, tolerance = 1e-5)
+  for (i in 1:5) for (side in c("lower", "upper")) {
+    step <- if (side == "lower") 1e-5 else -1e-5
+    end <- c(total[[side]][i], share$limits[[side]][i])
+    expect_gt(joint(end[1L] + step, r[i]), 0)
+    expect_equal(joint(end[1L] - step, r[i]), 0)
+    expect_gt(joint(t[i], end[2L] + step), 0)
+    if (end[2L] > 0) expect_equal(joint(t[i], end[2L] - step), 0)
+  }
+  # With all terms the total has its declared prior, and without any it is the residual SD.
+  both <- bt_total_budget_polar(limited, "total", cbind(mu_x = .2, mu_z = .2, tau = .3), c("x", "z"), flat)
+  expect_equal(c(both$lower, both$upper), c(.3, .7))
+  expect_equal(both$log_kernel(1, .5) - both$log_kernel(1, .4), 0)
+  none <- bt_total_budget_polar(limited, "total", cbind(mu_x = 0, mu_z = 0, tau = .3), character(), flat)
+  expect_equal(c(none$lower, none$upper), c(.3, .7) * sqrt(c(.2, .8)))
+  alone <- function(tau) stats::integrate(function(total) 2 * tau / total^2 / .4 / .6, max(.3, tau / sqrt(.8)), min(.7, tau / sqrt(.2)))$value
+  expect_equal(exp(none$log_kernel(1, .3)), alone(.3), tolerance = 1e-5)
+
+  # The residual SD has the density f(0) E (1 - R)^(-1 / 2) at zero.
+  at_zero <- function(budget) exp(bt_total_budget_polar(budget, "total", cbind(mu_x = 0, mu_z = 0, tau = .3), character(), flat)$log_kernel(1, 0))
+  half <- prior("normal", list(0, .5), list(0, Inf))
+  expect_equal(at_zero(budget(prior("beta", list(1, 1)), half)), 2 * 2 * stats::dnorm(0, 0, .5), tolerance = 1e-5)
+  expect_equal(at_zero(budget(prior("beta", list(2, 2)), prior_mixture(list(half, prior("uniform", list(0, 2)))))),
+               beta(2, 1.5) / beta(2, 2) * (2 * stats::dnorm(0, 0, .5) + .5) / 2, tolerance = 1e-5)
+  expect_equal(at_zero(budget(prior("beta", list(1, 1)), prior("gamma", list(2, 4)))), 0)
+  expect_equal(at_zero(budget(prior("beta", list(1, .5)), half)), Inf)
+
+  # The prior of the total can be infinite at its upper limit.
+  pole <- budget(prior("beta", list(.5, .5)), prior("beta", list(2, .5)))
+  tau <- c(.2, .4, .6, .8)
+  exact <- vapply(tau, function(tau) {
+    stats::integrate(function(a) {
+      total <- 1 - (1 - tau) * sin(a)^2
+      stats::dbeta(tau^2 / total^2, .5, .5) * 2 * tau / total^2 * .75 * total * 2 * sqrt(1 - tau) * cos(a)
+    }, 0, pi / 2, rel.tol = 1e-9)$value
+  }, 0)
+  none <- bt_total_budget_polar(pole, "total", cbind(mu_x = 0, mu_z = 0, tau = tau), character(), flat)
+  expect_equal(exp(none$log_kernel(1:4, tau)), exact, tolerance = 1e-5)
+  # One of two terms: (RX, R(1 - X), 1 - R) is uniform, so that R* is uniform and T* = T * beta(4, 1)
+  pole <- budget(prior("beta", list(2, 1)), prior("beta", list(5, .5)))
+  one <- bt_total_budget_polar(pole, "total", cbind(mu_x = .6 * sqrt(.5 / pole$basis$x$moment[1]), mu_z = 0, tau = .6 * sqrt(.5)), "x", flat)
+  expect_equal(exp(one$log_kernel(1, .6)), stats::dbeta(.6, 4, 1.5), tolerance = 1e-5)
+  # The density of an SD is zero below zero.
+  density <- .removed_residual(budget(prior("beta", list(1, 1)), half))
+  expect_equal(exp(density(c(-1, 0, .1, 0, -.1), NULL, NULL))[c(1, 2, 4, 5)], c(0, 1, 1, 0) * 4 * stats::dnorm(0, 0, .5), tolerance = 1e-5)
+})
+
+test_that("the density of a residual SD integrates to one if it is infinite at zero", {
+  design <- bt_design(~ x, data.frame(x = c(-1, 0, 1, 2)))
+  set.seed(1)
+  for (shape in c(.1, .5)) for (unit in list(NULL, 1, 1.3, 2)) {
+    scale <- if (is.null(unit)) 1 else unit
+    budget <- bt_total_budget(design, prior_R2(inclusion = .5, gate_action = "remove"), prior("gamma", list(shape, 1)),
+                              unit_variance = if (!is.null(unit)) list(ids = "g", node = "unitVariance", log_value = function(draws) 2 * log(draws[, "g"])))
+    tau <- stats::rgamma(50, shape) * sqrt(stats::runif(50)) / scale
+    plan <- bt_total_budget_plan(budget, tau, cbind(mu_x = 0, tau = tau, g = scale), cbind(mu_x = 0, tau = rep(1, 50)), character(),
+                                 function(i, value) numeric(length(i)), lower = 0)
+    at <- c(.05, .2)
+    exact <- vapply(at, function(t) stats::integrate(function(q) 2 * stats::dgamma(t / q, shape), 0, 1, rel.tol = 1e-9)$value, 0)
+    expect_equal(bt_ordinate(plan, at / scale)$values / scale, exact, tolerance = 1e-4)
+  }
+})
+
+test_that("the prior of a total without the shares of excluded terms is exact near zero", {
+  design <- bt_design(~ x, data.frame(x = c(-1, 0, 1, 2)))
+  law <- function(share, total) bt_total_budget_total(bt_total_budget(design, prior_R2(share, inclusion = .5, gate_action = "remove"), total))
+  # Without the term the total is T * sqrt(1 - R).
+  unit <- prior("uniform", list(0, 1))
+  for (b in c(.6, .7, 1, 2)) {
+    exact <- function(t) .5 + .5 * b / (b - .5) * (1 - t^(2 * b - 1))
+    expect_equal(exp(bt_log_density(law(prior("beta", list(1, b)), unit), c(0, .01, .5))), exact(c(0, .01, .5)), tolerance = 1e-5)
+  }
+  expect_equal(exp(bt_log_density(law(prior("beta", list(1, .5)), prior("uniform", list(.2, .8))), c(0, 1e-6, .1))), rep(log(4) / .6 / 2, 3), tolerance = 1e-5)
+  # Totals with the same share have priors of their own, in any order.
+  for (u in c(1, 2, 1)) {
+    expect_equal(exp(bt_log_density(law(prior("beta", list(1, 1)), prior("uniform", list(0, u))), c(0, .25))), (1.5 - c(0, .25) / u) / u, tolerance = 1e-5)
+  }
+  rare <- bt_total_budget_total(bt_total_budget(design, prior_R2(inclusion = 1e-6, gate_action = "remove"), unit))
+  expect_equal(c(exp(bt_log_density(rare, .25)), bt_cdf(rare, .25)), c(1.5, .4375), tolerance = .005)
+})
+
+test_that("the prior of a share does not depend on the names and keeps the range of a single term", {
+  data <- data.frame(R2 = c(-1, 0, 1, 2), year = c(1, -1, 0, 1))
+  data$score <- data$R2
+  half <- prior("normal", list(0, .5), list(0, Inf))
+  laws <- lapply(c("R2", "score"), function(name) {
+    budget <- bt_total_budget(bt_design(stats::reformulate(c(name, "year")), data),
+                              prior_R2(prior("beta", list(2, 1)), inclusion = stats::setNames(list(.25, 1), c(name, "year"))), half)
+    c(bt_cdf(bt_total_budget_share(budget), c(.3, .5)), bt_cdf(budget$priors[[paste0("mu_", name)]], c(-.1, 0)))
+  })
+  expect_equal(laws[[1L]], laws[[2L]])
+  for (action in c("absorb", "redistribute", "remove")) {
+    law <- bt_total_budget_share(bt_total_budget(bt_design(~ year, data), prior_R2(prior("uniform", list(.2, .8)), inclusion = .5, gate_action = action), half))
+    expect_equal(c(law$lower, bt_quantile(law, c(0, .5))), c(.2, .2, .5), tolerance = 1e-6)
+  }
+  law <- bt_total_budget_share(bt_total_budget(bt_design(~ year, data), prior_R2(prior("uniform", list(.35, .8))), half))
+  expect_equal(exp(bt_log_density(law, c(.34, .35, .8, .81))), c(0, 1, 1, 0) / .45)
 })
 
 test_that("a part of the residual uses the same draws as its unit variance", {

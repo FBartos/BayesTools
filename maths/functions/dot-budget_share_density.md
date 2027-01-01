@@ -4,13 +4,13 @@
 | | |
 | --- | --- |
 | Function | `.budget_share_density()` in [R/total-budget.R](../../R/total-budget.R) |
-| Refers to | [`bt_total_budget()`](bt_total_budget.md) |
-| Referred to by | [`.realized_share_density()`](dot-realized_share_density.md), [`bt_total_budget_density()`](bt_total_budget_density.md), [`bt_total_budget_share()`](bt_total_budget_share.md) |
-| Name also occurs in | `.realized_share_density()`, `bt_total_budget_density()`, `bt_total_budget_polar()` |
+| Refers to | [`.removed_density()`](dot-removed_density.md), [`bt_total_budget()`](bt_total_budget.md) |
+| Referred to by | [`.realized_share_density()`](dot-realized_share_density.md), [`bt_total_budget_share()`](bt_total_budget_share.md) |
+| Name also occurs in | `.budget_joint_density()`, `.realized_share_density()`, `bt_total_budget_polar()` |
 
 ## Model and estimand of the share of the open terms
 
-The density of $`R^*=U/T^2`$ in [`bt_total_budget()`](bt_total_budget.md) given the open terms $`S`$.
+The density of $`R^*=U/T_*^2`$ in [`bt_total_budget()`](bt_total_budget.md) given the open terms $`S`$.
 
 ## Derivation
 
@@ -25,7 +25,7 @@ and $`R`$ are independent, so that
 f(r)=\int_{r/R_u}^{\min(1,r/R_l)}f_R(r/x)\,\frac{x^{a-2}(1-x)^{b-1}}{\mathrm B(a,b)}\,dx
 ```
 
-for $`R\in(R_l,R_u)`$. `exact()` uses the trapezoidal rule in a stretched
+for $`R\in(R_l,R_u)`$. Under removal see [`.removed_density()`](dot-removed_density.md). `exact()` uses the trapezoidal rule in a stretched
 logit of the position of $`x`$ between its limits.
 
 **Step 3.** With the order $`c`$ of $`f_R`$ the leading term for small $`r`$ is
