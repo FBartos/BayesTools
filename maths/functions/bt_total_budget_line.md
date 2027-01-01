@@ -28,11 +28,12 @@ $`s`$, and the interval of $`s`$ around zero inside the support.
    $`V_j=0`$ with $`\alpha_j\ne d_j/2`$, and the kinks of the priors.
 3. The support is $`\tau\ge0`$, the range of $`T`$ and the range of the share,
    each a quadratic inequality in $`s`$ that holds at zero.
-   `.quadratic_limits()` gives the nearest roots on both sides.
+   `.quadratic_limits()` gives the nearest roots on both sides. The range of the share
+   applies only with an open term.
 4. Under removal with a closed term the declared total is larger than the realized one and the
    declared share is larger than the realized one. Their lower limits $`T_l`$ and $`R_l`$ hold for some
    variance of the closed terms if $`\tau^2\ge T_l^2(1-R_u)`$ and
-   $`\tau^2\le T_u^2(1-R_l)`$.
+   $`\tau^2\le T_u^2(1-R_l)`$. The first one always holds if $`R_u=1`$.
 
 ## What must not change
 
