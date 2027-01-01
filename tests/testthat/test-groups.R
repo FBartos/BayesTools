@@ -36,9 +36,9 @@ test_that("one warning names the new groups of several grouping variables", {
       bt_match_groups(new, c(time, "e"), character())
       bt_match_groups(new[1L, ], time, character())
     }))
-    label <- c(wait = "wait = \"5 hours\"", clock = "clock = \"2024-01-14 UTC\"")[[time]]
-    expect_length(nested, 1L)
-    expect_identical(lengths(regmatches(nested, gregexpr(label, nested, fixed = TRUE))), 1L)
+    label <- list(wait = c("16 hours", "5 hours"), clock = c("2024-01-14 10:30:00 UTC", "2024-01-14 UTC"))[[time]]
+    expect_identical(nested, sprintf("The fitted data have no groups %1$s = \"%2$s\", e = \"2\"; %1$s = \"%3$s\". Their effects are new draws.",
+                                     time, label[1L], label[2L]))
   }
 })
 
