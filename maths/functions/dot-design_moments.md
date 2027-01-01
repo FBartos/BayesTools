@@ -8,7 +8,7 @@
 | Function | `.design_moments()` in [R/design.R](../../R/design.R) |
 | Refers to | [`bt_design()`](bt_design.md) |
 | Referred to by | [`bt_design()`](bt_design.md), [`bt_grid()`](bt_grid.md) |
-| Name also occurs in | `.design_build()`, `.design_references()`, `.design_shift()` |
+| Name also occurs in | `.design_references()`, `.design_shift()`, `bt_design()` |
 
 ## Model and estimand of frequency moments
 

@@ -32,12 +32,15 @@ The model still has only the original fitted coordinates.
 ## What must not change
 
 Preserve the trained transformations, levels and coefficient order.
-Completion introduces no new parameters or priors.
+Completion introduces no new parameters or priors. Designs of independent
+random effects of the same groups add up. They need a common reporting basis
+only if the shift of one of them changes a coefficient of another one. For
+example, `(1 | g) + (0 + x | g)` has the coefficients of `(1 + x || g)`.
 
 ## Decisions
 
 * `2026-10-26-one-predictor-scale-per-summary`
-* `2026-10-26-unavailable-original-units-are-missing`
+* `2027-01-01-formula-parsing-changes-treatment-factors-only`
 
 ## Checks
 

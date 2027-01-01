@@ -8,7 +8,7 @@ Pairs an active law with the inclusion declaration used by `prior_spike_and_slab
 | Function | `bt_gate()` in [R/budget.R](../../R/budget.R) |
 | Refers to | [`bt_gate_mean()`](bt_gate_mean.md) |
 | Referred to by | [`bt_gate_mean()`](bt_gate_mean.md) |
-| Name also occurs in | `bt_rescale()`, `bt_spike_gate()`, `prior_spike_and_slab()` |
+| Name also occurs in | `bt_factor_contrasts()`, `bt_rescale()`, `bt_spike_gate()`, `prior_spike_and_slab()` |
 
 ## Model and estimand of a gated prior
 

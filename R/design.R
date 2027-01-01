@@ -1507,7 +1507,10 @@ bt_original_design <- function(design, data) {
       vapply(parts, function(part) match(part[k], variables, nomatch = 0L), 0L)
     })))]
     terms <- lapply(parts[lengths(parts) > 0L], function(part) Reduce(function(a, b) call(":", a, b), lapply(part, column)))
-    formula <- Reduce(function(a, b) call("+", a, b), terms, as.numeric(any(lengths(parts) == 0L)))
+    # Names of products keep the order of the variables, also of those without a term of their own.
+    absent <- lapply(setdiff(variables, unlist(parts[lengths(parts) == 1L])), column)
+    formula <- Reduce(function(a, b) call("+", a, b), c(if (length(absent)) lapply(variables, column), terms), as.numeric(any(lengths(parts) == 0L)))
+    formula <- Reduce(function(a, b) call("-", a, b), absent, formula)
     source <- build(stats::as.formula(call("~", formula)), settings(scaled), settings(centered))
     basis <- do.call(cbind, lapply(designs, function(own) {
       columns <- matrix(0L, nrow(own$columns), length(source$variables), dimnames = list(NULL, source$variables))

@@ -20,7 +20,7 @@ A reference row is zero for every $`\beta`$.
 ## Derivation
 
 **Step 1.** Use the product in [`.design_matrix()`](dot-design_matrix.md) before the column shift.
-Enumerate factor levels and columns of wide numeric axes in `grid`.
+Enumerate factor levels and the columns of numeric axes with several in `grid`.
 For coordinate $`j`$, read positions $`k_{jv}`$ from `design$columns`.
 
 **Step 2.** At row $`r`$, multiply the factor entries of [`.design_codes()`](dot-design_codes.md)

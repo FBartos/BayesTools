@@ -9,7 +9,7 @@
 \alias{bt_grid}
 \alias{bt_basis}
 \alias{bt_original_design}
-\alias{bt_reference_zero}
+\alias{bt_original_designs}
 \alias{bt_formula_axes}
 \alias{bt_expand_smooths}
 \alias{bt_match_terms}
@@ -24,11 +24,9 @@ bt_design(
   scale = TRUE,
   contrast = "meandif",
   formula_parsing = "declared",
-  term_contrasts = NULL,
   random = FALSE,
   weights = NULL,
-  center = scale,
-  logical_factors = FALSE
+  center = scale
 )
 
 bt_design_at(design, newdata, average = character())
@@ -41,7 +39,7 @@ bt_basis(design)
 
 bt_original_design(design, data)
 
-bt_reference_zero(design)
+bt_original_designs(designs, data)
 
 bt_formula_axes(formula, data = NULL, columns = names(data))
 
@@ -60,16 +58,17 @@ and their interaction. A predictor is a data column or a function of data
 columns such as \code{log(x)} or \code{poly(x, 2)}, see Details.}
 
 \item{data}{A training data frame with at least one row. Continuous
-predictors must be finite numeric or integer vectors. Factors and characters are categorical.
-The treatment of logical predictors depends on the parsing options. Supply complete predictor values.
+predictors must be finite numeric or integer vectors. Factors, characters and
+logical predictors are categorical, the last with the levels \code{FALSE} and \code{TRUE}. Supply complete predictor values.
 \code{bt_formula_axes()} reads only the formula without data.}
 
 \item{prefix}{A coefficient name prefix starting with a letter. Names can
 contain letters, digits, underscores and periods. The predictor name
 \code{intercept} and the interaction separator \verb{__xXx__} are reserved.}
 
-\item{scale}{A single logical. If true, divide each continuous predictor by its
-sample standard deviation before forming interactions. Each scaled predictor
+\item{scale}{\code{TRUE} or \code{FALSE} for all continuous predictors, or a named list
+with one of them for each, such as \code{list(x = TRUE, z = FALSE)}. If true, divide the
+predictor by its sample standard deviation before forming interactions. It then
 needs a positive finite standard deviation.}
 
 \item{contrast}{A single coding for all categorical predictors or a character
@@ -78,35 +77,26 @@ vector naming one coding per categorical predictor. Choices are
 \code{"independent"}, or ordered \code{"cumulative"} and
 \code{"cumulative_levels"}. See \code{\link{prior_ordered}}.}
 
-\item{formula_parsing}{Use \code{"declared"} for the same factor basis
-across terms or \code{"R"} for the indicator and contrast columns of
-\code{\link[stats]{model.matrix}}.}
+\item{formula_parsing}{Use \code{"declared"} for the same columns of a factor
+in every term or \code{"R"} for one column per level of a factor with treatment
+contrasts in the terms where \code{\link[stats]{lm}} uses them. Other
+contrasts have the same columns with both options.}
 
-\item{term_contrasts}{Optional named character vector of overrides for
-individual R-coded terms. An independent term codes every categorical
-axis with indicators.}
-
-\item{random}{Logical. With R parsing a random-coefficient design keeps
-one TRUE column per logical predictor even without an intercept,
-unless \code{logical_factors} converts it to a factor. Random designs
+\item{random}{Logical. Designs of random coefficients
 cannot use \code{center = "columns"} or a penalized \code{smooth()} term.}
 
 \item{weights}{Optional finite nonnegative frequencies with positive sum for training means
 and SDs. The variance divisor is the sum of frequencies minus one.
 A weighted SD needs a sum above one. These weights do not change the likelihood or drop factor levels.}
 
-\item{center}{A single logical or \code{"columns"}. If true, subtract each continuous predictor's
-training mean before forming interactions. The default centers the predictors
+\item{center}{As \code{scale}, or \code{"columns"}. If true, subtract the
+training mean of the predictor before forming interactions. The default centers the predictors
 that are scaled. \code{"columns"} instead subtracts the training mean of every
 non-intercept column of the design, including factors and interactions,
 except terms containing
 \code{linear(s())} or \code{smooth(s())}. The intercept is then the linear predictor at these means, as in the
 brms package. It needs an intercept in the formula.
 The applied column shifts are stored in \code{shift}.}
-
-\item{logical_factors}{A single logical. If true, code logical predictors as
-factors in every design. By default, they enter fixed designs with
-\code{formula_parsing = "R"} and scaling as zero and one.}
 
 \item{design}{A design record returned by \code{bt_design()}.}
 
@@ -138,14 +128,14 @@ The record also stores the \code{formula}, \code{prefix}, \code{variables},
 \code{levels}, \code{contrast} names, \code{contrasts} matrices, training
 \code{means} and \code{sds}, applied \code{center} and \code{scale}, and
 the integer coordinate layout \code{columns}. The columns of each numeric
-predictor in \code{numeric} name the elements of \code{means}, \code{sds},
-\code{center} and \code{scale}. \code{sources} lists the data columns that
+predictor in \code{numeric}, such as \code{poly(x, 2)[1]}, name the elements of \code{means}, \code{sds},
+\code{center} and \code{scale}. \code{centered} and \code{scaled} have one setting per numeric predictor. \code{sources} lists the data columns that
 each term comes from, \code{inputs} those of the whole design, and
 \code{transforms} the predictors that are calls. \code{references} has the
 levels, or the mean, SD and range, of the data columns that calls read. The \code{coding} field
 records the parser. The \code{term_contrast} list identifies the effective
-basis for each categorical axis of each term. R-coded designs retain
-\code{raw_column_names} and the promoted indicator axes in \code{promoted}.
+basis for each categorical axis of each term. With R parsing \code{promoted} lists
+the treatment factors that are independent in a term.
 
 \code{bt_design_at()} returns a numeric matrix in the same column order.
 \code{bt_design_levels()} returns a data frame with the levels of the categorical
@@ -175,10 +165,10 @@ latter two are missing without data. \code{bt_match_terms()} returns the
 labels in \code{known} that name the same term up to spaces and the order of
 an interaction, and other labels unchanged.
 
-\code{bt_reference_zero()} returns a data frame with \code{term}, \code{factor},
-\code{reference} and \code{omitted} for treatment references missing a lower-order
-term. It has no rows under R parsing. \code{bt_expand_smooths()} returns a
-formula. \code{bt_term_id()} replaces colons by \verb{__xXx__} and optionally
+\code{bt_original_designs()} returns a list with a record for each set of designs
+that have one basis: their positions in \code{blocks}, and the \code{design} and the \code{basis}
+of \code{bt_original_design()}, whose columns are the coefficients of these designs in turn.
+\code{bt_expand_smooths()} returns a formula. \code{bt_term_id()} replaces colons by \verb{__xXx__} and optionally
 prepends the prefix and an underscore. \code{bt_term_label()} reverses the
 separator substitution and keeps any prefix and index.
 
@@ -217,8 +207,9 @@ additive \code{s()} terms on the right side of the formula.
 With \code{formula_parsing = "declared"} the design uses declared contrasts throughout. Omitting an intercept or a
 main effect leaves the coding of a factor unchanged. With treatment coding
 this fixes a coefficient of the reference level at zero. For example,
-\code{~ f + f:x} has no slope of \code{x} for the first level of \code{f}.
-\code{bt_reference_zero()} lists these coefficients. The mean-difference
+\code{~ f + f:x} has no slope of \code{x} for the first level of \code{f}. With centered
+coding the average slope over the levels is zero.
+\code{bt_restrictions()} lists these consequences of a formula. The mean-difference
 coding divides an orthonormal Helmert basis by \eqn{\sqrt{1-1/k}} for
 \eqn{k} levels, giving unit row norms. The first and second levels of a
 binary factor have codes \eqn{-1} and \eqn{1}. Treatment coding uses the
@@ -266,14 +257,12 @@ formula expression is retained without its calling environment. Prediction
 uses the resolved columns, so changes to the original data or global
 contrast settings cannot affect the result.
 
-With \code{formula_parsing = "R"}, the first factor in an intercept-free
-formula uses indicators. Omitted lower-order terms can require the same
-axis to use several bases in one formula. For example, \code{~ g + g:x}
-uses contrasts for \code{g} and one slope per level for \code{g:x}.
-The training matrix is checked against R's term assignments. Subsequent
-rows use the frozen column map. Standardized logical predictors in
-fixed formulas use numeric zero and one. Convert unstandardized logical
-predictors to factors when R would expand them to indicators.
+With \code{formula_parsing = "R"}, a factor with treatment contrasts becomes
+independent in the terms where \code{\link[stats]{lm}} has one coefficient per
+level: the first factor of a formula without an intercept, and a term without
+its lower-order terms. For example, \code{~ g + g:x} uses contrasts for \code{g} and one
+slope per level for \code{g:x}. Mean-difference, orthonormal, independent and
+ordered contrasts hold in every term.
 
 The coefficient map expands each standardized product algebraically,
 independently of the rank of the training matrix. For example, centering a

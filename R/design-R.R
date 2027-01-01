@@ -162,3 +162,81 @@
   .design_stop("The centering shift is not represented uniquely. Use standardized coefficients.",
                "BayesTools_design_basis_unavailable")
 }
+
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Contrasts of the factors of a formula
+#'
+#' Packages call this once per formula before `bt_design()`, for fixed and random effects.
+#'
+#' @section Model and estimand of the contrast of a factor:
+#' The contrast matrix of a factor decides which parameters a prior and a left-out
+#' term refer to. Each factor has one, in all terms.
+#'
+#' @section Derivation:
+#' 1. A prior of the main effect states the contrast for which it is defined.
+#'    That of several hypotheses has to agree.
+#' 2. A point at zero is the same model for all contrasts and states none.
+#' 3. Without such a prior use the setting of the package. Its entry for
+#'    one factor is a statement, too, and can contradict the prior. A value for all
+#'    factors is a default that the prior replaces.
+#'
+#' @section What must not change:
+#' The prior of an interaction sets no contrast, also where a factor has no main
+#' effect. `.check_term_priors()` refuses a prior that does not fit.
+#'
+#' @section Decisions:
+#' `2027-01-01-formula-parsing-changes-treatment-factors-only`
+#'
+#' @section Checks:
+#' `tests/testthat/test-design.R`.
+#' @name bt_factor_contrasts
+#' @noRd
+NULL
+#' Contrasts of factors from their priors and a setting
+#'
+#' Resolve the contrast of each factor for the argument `contrast` of [bt_design()].
+#'
+#' @param factors Names of the factors of the formula.
+#' @param contrast One contrast for all factors or a named vector with one for each
+#'   factor.
+#' @param priors List of named lists with the priors of terms, such as those of the
+#'   alternative and the null hypothesis.
+#'
+#' @details
+#' The prior of the main effect of a factor sets its contrast, unless it is a
+#' point at zero. Otherwise the factor has the contrast in `contrast`. Priors of interactions set no
+#' contrast. Priors with different contrasts for one factor are an error, as is a prior that contradicts
+#' a named entry of `contrast`.
+#'
+#' @returns A named character vector.
+#' @seealso [bt_design()], [bt_formula_axes()]
+#' @examples
+#' bt_factor_contrasts(c("f", "h"), "meandif", list(list(
+#'   f = prior_factor("normal", list(0, 1), contrast = "treatment"))))
+bt_factor_contrasts <- function(factors, contrast, priors = list()) {
+  choices <- c("meandif", "orthonormal", "treatment", "independent", "cumulative", "cumulative_levels")
+  if (!is.character(contrast) || !length(contrast) || !all(contrast %in% choices) || is.null(names(contrast)) && length(contrast) != 1L ||
+      !is.null(names(contrast)) && !.valid_ids(names(contrast))) {
+    .design_stop(paste0("Supply one contrast for all factors or a named one for each factor. The contrasts are ", paste0("\"", choices, "\"", collapse = ", "), "."))
+  }
+  conflict <- function(...) .design_stop(paste0(...), class = "BayesTools_contrast_conflict")
+  vapply(stats::setNames(nm = factors), function(axis) {
+    stated <- unlist(lapply(priors, function(own) {
+      law <- own[[axis]]
+      if (inherits(law, "bt_gate")) law <- law$law
+      parts <- if (is.null(law$laws)) list(law) else law$laws
+      lapply(parts, function(law) if (inherits(law, "bt_law") && !(law$distribution == "point" && law$lower == 0)) law$contrast)
+    }))
+    stated <- unique(stated)
+    setting <- if (is.null(names(contrast))) contrast else if (axis %in% names(contrast)) contrast[[axis]]
+    if (length(stated) > 1L) {
+      conflict("The priors of ", axis, " have ", paste(stated, collapse = " and "), " contrasts. Use one contrast for all priors of a factor.")
+    }
+    if (length(stated) && !is.null(names(contrast)) && !is.null(setting) && setting != stated) {
+      conflict("The prior of ", axis, " has ", stated, " contrasts, and its stated contrast is ", setting, ". Use the same contrast in both.")
+    }
+    if (!length(stated) && is.null(setting)) .design_stop(paste0("State the contrast of ", axis, "."))
+    if (length(stated)) stated else setting
+  }, "")
+}

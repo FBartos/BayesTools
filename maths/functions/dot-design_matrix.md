@@ -8,7 +8,7 @@
 | Function | `.design_matrix()` in [R/design.R](../../R/design.R) |
 | Refers to | [`bt_design()`](bt_design.md) |
 | Referred to by | [`bt_design()`](bt_design.md), [`bt_term_cells()`](bt_term_cells.md) |
-| Name also occurs in | `.design_build()`, `bt_design_at()` |
+| Name also occurs in | `bt_design()`, `bt_design_at()` |
 
 ## Model and estimand of design evaluation
 

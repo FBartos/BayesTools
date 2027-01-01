@@ -112,12 +112,19 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | [`bt_draws_log_density()`](functions/bt_draws_log_density.md) | Posterior height from continuous draws |
 | [`bt_density_ratio()`](functions/bt_density_ratio.md) | Savage-Dickey evidence for a point null |
 
+## R/derived-law.R
+
+| Name | Computes |
+| --- | --- |
+| [`bt_derived_law()`](functions/bt_derived_law.md) | Prior of a function of independent coordinates |
+
 ## R/design-R.R
 
 | Name | Computes |
 | --- | --- |
 | [`.r_coding()`](functions/dot-r_coding.md) | Term-specific factor columns in R formulas |
 | [`.r_shift()`](functions/dot-r_shift.md) | Expressing a lower product across R contrast bases |
+| [`bt_factor_contrasts()`](functions/bt_factor_contrasts.md) | Contrasts of the factors of a formula |
 
 ## R/design-smooths.R
 
@@ -141,7 +148,7 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | [`bt_design()`](functions/bt_design.md) | Training basis for a regression predictor |
 | [`bt_grid()`](functions/bt_grid.md) | Reference rows for a term |
 | [`bt_basis()`](functions/bt_basis.md) | Coefficients in original predictor units |
-| [`bt_reference_zero()`](functions/bt_reference_zero.md) | Reference effects fixed by missing terms |
+| [`bt_restrictions()`](functions/bt_restrictions.md) | Effects that a formula fixes at zero |
 | [`bt_original_design()`](functions/bt_original_design.md) | Completion of the original predictor basis |
 
 ## R/evidence.R
@@ -512,7 +519,7 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | [`prior_ordered()`](functions/prior_ordered.md) | Signed totals and monotone increments |
 | [`prior_regularized()`](functions/prior_regularized.md) | Shared shrinkage within a coefficient group |
 | [`prior_g()`](functions/prior_g.md) | Joint prior for the included continuous predictors |
-| [`.basis_invariant()`](functions/dot-basis_invariant.md) | Invariance of priors on centered factor coordinates |
+| [`.check_term_priors()`](functions/dot-check_term_priors.md) | Priors that fit the contrasts of a term |
 | [`.structured_recipe()`](functions/dot-structured_recipe.md) | Shared sources and inclusion gates for structured terms |
 | [`bt_structured_rng()`](functions/bt_structured_rng.md) | Joint prior draws of structured terms |
 | [`bt_structured_draws()`](functions/bt_structured_draws.md) | Posterior coordinates and factor cells of a structured term |

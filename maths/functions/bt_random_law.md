@@ -7,18 +7,18 @@ Maps the declared laws of a random block to the quantities of
 | | |
 | --- | --- |
 | Function | `bt_random_law()` in [R/coefficient-coding.R](../../R/coefficient-coding.R) |
-| Refers to | [`bt_random_coefficients()`](bt_random_coefficients.md) |
+| Refers to | [`bt_derived_law()`](bt_derived_law.md), [`bt_random_coefficients()`](bt_random_coefficients.md) |
 | Referred to by | none |
 | Name also occurs in | none |
 
 ## Model and estimand of projected priors
 
-For an SD return the SD component $`\sigma_j`$ of the plan and the factor
+For an SD of one unit return the SD component $`\sigma_j`$ of the plan and the factor
 $`\|w\|`$ of the reported SD $`\sigma_j\|w\|`$. For correlations consider a
-$`p`$-column LKJ law of shape $`\eta`$ whose columns of a factor form an
-identity block of size $`k`$. The targets are the signed correlation of a
-coefficient with one direction of the factor and its multiple correlation
-$`T=\|r\|`$ with the whole factor.
+$`p`$-column LKJ law of shape $`\eta`$ in which the columns of each factor form an
+identity block. The targets are the signed correlation of two linear combinations
+without a common unit and the multiple correlation $`T=\|r\|`$ of such a
+combination with $`k`$ others.
 
 ## Derivation
 
@@ -33,21 +33,29 @@ $`T=\|r\|`$ with the whole factor.
 3. The density depends on the length of $`r`$ only, so a projection on any
    unit vector has the law of one coordinate, $`2U-1`$ with
    $`U\sim\mathrm{Beta}(a,a)`$, $`a=\eta+(p-2)/2`$.
-4. Two coefficients without an LKJ law have a scalar correlation. The signs of
+4. Integrating out a column of a unit adds 1/2 to the shape, as for other columns. The
+   directions of different units therefore act as independent uniform directions in
+   $`p+2\eta-1`$ dimensions. A combination of some of them is again a uniform direction
+   that is independent of the others, whatever the SDs are. Steps 2 and 3
+   hold for it with $`k`$ the rank of `right`.
+5. Two coefficients without an LKJ law have a scalar correlation. The signs of
    the weights reverse it. Its absolute value is uniform on $`[0,1]`$ for a
    uniform law on $`[-1,1]`$, and a point stays a point.
+6. All other quantities depend on the ratio of SDs. Their laws come from
+   [`bt_derived_law()`](bt_derived_law.md) with the SDs of the package.
 
 ## What must not change
 
 Use the coefficient dimension $`p`$ for the LKJ law and $`k`$ for the
-radial law. Refuse weights that mix SD components, because their prior depends
-on the ratio of the SDs.
+radial law. Two quantities with a common unit have no law that is free of the SDs.
 
 ## Decisions
 
 `2026-10-30-centered-factors-are-exchangeable-units`,
-`2027-01-01-two-modes-of-factor-summaries`
+`2027-01-01-two-modes-of-factor-summaries`,
+`2027-01-01-formula-parsing-changes-treatment-factors-only`
 
 ## Checks
 
-`tests/testthat/test-coefficient-coding.R`
+`tests/testthat/test-coefficient-coding.R`,
+`research/converted-random-effects` of BayesToolsVerse

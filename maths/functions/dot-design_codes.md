@@ -8,7 +8,7 @@
 | Function | `.design_codes()` in [R/design.R](../../R/design.R) |
 | Refers to | [`bt_design()`](bt_design.md), [`prior_ordered()`](prior_ordered.md) |
 | Referred to by | [`.r_coding()`](dot-r_coding.md), [`bt_design()`](bt_design.md), [`bt_term_cells()`](bt_term_cells.md), [`prior_ordered()`](prior_ordered.md) |
-| Name also occurs in | `.check_r_matrix()`, `.design_build()`, `.factor_contrast()`, `.r_coding()` |
+| Name also occurs in | `.factor_contrast()`, `.r_coding()`, `bt_design()` |
 
 ## Model and estimand of factor effects
 

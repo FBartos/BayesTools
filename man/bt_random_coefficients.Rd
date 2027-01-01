@@ -5,55 +5,73 @@
 \alias{bt_random_units}
 \alias{bt_random_values}
 \alias{bt_random_law}
+\alias{bt_random_shares}
 \title{Standard deviations and correlations of random coefficients}
 \usage{
 bt_random_coefficients(
   design,
-  structure = c("us", "diag", "id"),
+  structure = "us",
   coding = c("effects", "raw"),
-  basis = diag(length(design$ids))
+  basis = NULL,
+  fitted = list(design)
 )
 
 bt_random_units(design)
 
 bt_random_values(quantity, covariance)
 
-bt_random_law(quantity, plan)
+bt_random_law(quantity, plans)
+
+bt_random_shares(quantities, covariance)
 }
 \arguments{
-\item{design}{A design from \code{\link[=bt_design]{bt_design()}} of the random coefficients.}
+\item{design}{A design from \code{\link[=bt_design]{bt_design()}} of the reported random coefficients.}
 
 \item{structure}{Use \code{"us"} for correlated coefficients, \code{"diag"} for
-uncorrelated ones and \code{"id"} for uncorrelated ones with one SD.}
+uncorrelated ones and \code{"id"} for uncorrelated ones with one SD, one value
+for each design in \code{fitted}.}
 
 \item{coding}{Use \code{"effects"} for the deviations of factor levels or \code{"raw"}
 for the coefficients of the design columns.}
 
-\item{basis}{Matrix that maps the fitted coefficients to the reported units,
-such as \code{\link[=bt_basis]{bt_basis()}}. The default keeps the fitted coefficients.}
+\item{basis}{Matrix that maps the fitted coefficients, its columns, to those of
+\code{design}, its rows, such as the basis of \code{\link[=bt_original_design]{bt_original_design()}}. By default
+\code{design} is the fitted one.}
+
+\item{fitted}{List of the designs of the fitted random effects, whose
+coefficients are the columns of \code{basis} in turn. Effects of different designs are
+independent.}
 
 \item{quantity}{One record of \code{bt_random_coefficients()}.}
 
 \item{covariance}{Function of two weight vectors that returns their covariance
 in each draw.}
 
-\item{plan}{A \code{\link[=bt_covariance]{bt_covariance()}} plan of the same design.}
+\item{plans}{List with the \code{\link[=bt_covariance]{bt_covariance()}} plan of each fitted design, or the plan
+of a single one.}
+
+\item{quantities}{Records of standard deviations from \code{bt_random_coefficients()}.}
 }
 \value{
 \code{bt_random_coefficients()} returns a list with a record for each
 quantity: its type (\code{"sd"}, \code{"cor"} or \code{"total"}), the names of the
 coefficients in \code{term}, the weights \code{left} and \code{right} of the fitted
-coefficients, and the fitted columns \code{own} of each coefficient in \code{term}. Its
-attribute \code{omitted} has the type and the names of the standard deviations and
-multiple correlations that have no single value in these units. \code{bt_random_units()} returns the units of centered factors for
+coefficients, and for each name in \code{term} the fitted coefficients \code{own} of this name, or
+those that contribute to it if it was \code{added} by a change of units.
+\code{bt_random_units()} returns the units of centered factors for
 the argument \code{units} of \code{\link[=bt_covariance]{bt_covariance()}}.
 
 \code{bt_random_values()} returns a vector of draws. Undefined
-correlations are missing. \code{bt_random_law()} returns for a standard deviation the \code{component}
-of \code{plan$sd_labels} and its \code{multiplier}. For a correlation it returns a
+correlations are missing. \code{bt_random_law()} returns for a standard deviation of one unit the
+\code{plan} in \code{plans}, the \code{component} of its \code{sd_labels} and the \code{multiplier}. For a
+correlation with a prior that does not depend on the standard deviations, it returns a
 \code{law} with a \code{slope} and a \code{shift}, and \code{root = TRUE} if the quantity is the
-square root of a variable with this law. It signals
-\code{BayesTools_random_prior_unavailable} if the prior is not available.
+square root of a variable with this law. It returns \code{NULL} for the other
+quantities. \code{\link[=bt_derived_law]{bt_derived_law()}} computes their priors.
+
+\code{bt_random_shares()} returns the \code{total} standard deviation of the
+coefficients, the root of the average of their variances, and the matrix \code{shares} of
+the part of each in the sum of the variances, with a row per draw.
 }
 \description{
 List the quantities that summaries report for the random coefficients of a
@@ -68,16 +86,24 @@ correlations between the deviations of two levels are fixed by the contrast at
 \code{-1/(K-1)} for \code{K} levels and are not listed. The raw coding has the standard
 deviation and the correlations of each design column, \verb{f\{1\}}.
 
-In other units the levels of a factor can have different standard deviations,
-because a change of the origin adds the coefficients of an interaction to them.
-The factor then has no standard deviation or multiple correlation of its own.
+In original units of centered predictors, a coefficient is its value where the predictors
+are zero. This adds the fitted coefficients of interactions to those of lower-order
+terms. The levels of a factor can then have different standard deviations. Each level has
+its own, \code{f[dif: a]}, and the correlations between the levels are listed.
+Uncorrelated effects can be correlated in these units.
 }
 \examples{
 data <- expand.grid(f = factor(c("a", "b", "c")), x = 1:4)
 design <- bt_design(~ f, data, contrast = "meandif", random = TRUE)
 quantities <- bt_random_coefficients(design)
 vapply(quantities, function(q) paste0(q$type, "(", toString(q$term), ")"), "")
+# In original units with independent intercepts and slopes
+fitted <- list(bt_design(~ 1, data, random = TRUE), bt_design(~ 0 + x, data, random = TRUE))
+original <- bt_original_designs(fitted, data)[[1]]
+quantities <- bt_random_coefficients(original$design, c("us", "us"), basis = original$basis,
+  fitted = fitted)
+vapply(quantities, function(q) paste0(q$type, "(", toString(q$term), ")"), "")
 }
 \seealso{
-\code{\link[=bt_coefficients]{bt_coefficients()}}, \code{\link[=bt_covariance]{bt_covariance()}}
+\code{\link[=bt_coefficients]{bt_coefficients()}}, \code{\link[=bt_covariance]{bt_covariance()}}, \code{\link[=bt_derived_law]{bt_derived_law()}}
 }

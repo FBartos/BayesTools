@@ -39,7 +39,9 @@ bt_resolve_cell(selector, cells)
 canonical \code{labels}, structured \code{cells} metadata, \code{rows}
 summaries and the \code{term}. Term cells include the contrast \code{block} and a
 \code{reference} flag for each row whose contrast is identically zero.
-Such rows are omitted by default. Grid cells include the grid \code{data}
+Such rows are omitted by default. The \code{role} of an axis is \code{"level"} or \code{"dif"}
+for a factor, \code{"slope"} for a numeric predictor and \code{"basis"} for a column of
+a predictor with several, such as \code{poly(x, 2)[1]}. Grid cells include the grid \code{data}
 and \code{table_labels}.
 \code{bt_format_cell()} returns a character vector of formatted cell labels.
 \code{bt_parse_cell()} returns the input \code{raw} and its predictor-attached \code{axes}.

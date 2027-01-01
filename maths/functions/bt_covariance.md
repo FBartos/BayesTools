@@ -8,7 +8,7 @@ Compiles the basis used by `bt_covariance_at()`, `bt_covariance_code()` and [`bt
 | Function | `bt_covariance()` in [R/covariance.R](../../R/covariance.R) |
 | Refers to | [`.correlation_law()`](dot-correlation_law.md), [`bt::evaluate_covariance_factors()`](bt__evaluate_covariance_factors.md), [`bt_correlation_factor()`](bt_correlation_factor.md), [`bt_program()`](bt_program.md) |
 | Referred to by | [`.structured_factor()`](dot-structured_factor.md), [`bt::evaluate_covariance_factors()`](bt__evaluate_covariance_factors.md), [`bt_correlation_factor()`](bt_correlation_factor.md) |
-| Name also occurs in | `bt_correlation_factor()`, `bt_covariance_at()`, `bt_covariance_code()`, `src/bt_covariance_factors.h` |
+| Name also occurs in | `bt_correlation_factor()`, `bt_covariance_at()`, `bt_covariance_code()`, `bt_random_law()`, `src/bt_covariance_factors.h` |
 
 ## Model and estimand of a random block
 

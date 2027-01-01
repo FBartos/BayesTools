@@ -16,6 +16,9 @@ and class names in the pre-migration notes describe the historical packages.
   depends on more than one row to the training data. R/regression.R owns
   predictor transformations and R/covariance.R owns variance units, component
   weights and correlation bases. Resolve missing columns before sampling.
+- R/coefficient-coding.R owns the rows of reported fixed and random effects, in fitted
+  and original units. R/derived-law.R owns priors of functions of several
+  coordinates.
 - R/model.R owns declared nodes and events. R/engine.R owns JAGS 5 execution
   and continuation. R/sampler-program.R, src/jags-console.cpp, and
   src/samplers.cpp bind declared samplers directly to compiled JAGS nodes via

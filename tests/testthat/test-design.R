@@ -326,3 +326,20 @@ test_that("designs of effects that add up share a basis in original units if a s
   expect_error(bt_original_designs(list(block(~ x), bt_design(~ 0 + x:z, data, random = TRUE, scale = c(x = FALSE, z = TRUE))), data),
                class = "BayesTools_design_basis_unavailable")
 })
+
+test_that("the prior of a main effect sets the contrast of its factor", {
+  treatment <- prior_factor("normal", list(0, 1), contrast = "treatment")
+  joint <- prior_factor("mnormal", list(0, 1), contrast = "orthonormal")
+  zero <- prior_factor("point", list(0), contrast = "independent")
+  own <- function(contrast, ...) bt_factor_contrasts(c("f", "h"), contrast, list(...))
+  expect_identical(own("meandif"), c(f = "meandif", h = "meandif"))
+  expect_identical(own("meandif", list(f = treatment, `f:h` = joint)), c(f = "treatment", h = "meandif"))
+  expect_identical(own("meandif", list(f = prior("normal", list(0, 1))), list(f = zero)), c(f = "meandif", h = "meandif"))
+  expect_identical(own("meandif", list(f = joint), list(f = zero)), c(f = "orthonormal", h = "meandif"))
+  expect_identical(own(c(h = "independent"), list(f = joint)), c(f = "orthonormal", h = "independent"))
+  expect_identical(own("meandif", list(f = prior_ordered(prior("normal", list(0, 1)))))[["f"]], "cumulative")
+  expect_error(own("meandif", list(f = joint), list(f = treatment)), "orthonormal and treatment", class = "BayesTools_contrast_conflict")
+  expect_error(own(c(f = "meandif", h = "meandif"), list(f = joint)), "stated contrast is meandif", class = "BayesTools_contrast_conflict")
+  expect_error(own(c(f = "meandif")), "State the contrast of h", class = "BayesTools_design_error")
+  expect_error(own("sum"), class = "BayesTools_design_error")
+})

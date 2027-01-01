@@ -7,7 +7,7 @@ Bind the training design to the observation model and its replay.
 | --- | --- |
 | Function | `bt_regression()` in [R/regression.R](../../R/regression.R) |
 | Refers to | [`.auxiliary_statements()`](dot-auxiliary_statements.md), [`.compile_model()`](dot-compile_model.md), [`.rows_code()`](dot-rows_code.md), [`bt_component_scales()`](bt_component_scales.md), [`bt_contributions()`](bt_contributions.md), [`bt_gaussian()`](bt_gaussian.md), [`bt_gaussian_effects()`](bt_gaussian_effects.md), [`bt_gaussian_loglik()`](bt_gaussian_loglik.md), [`bt_latent_gaussian()`](bt_latent_gaussian.md), [`bt_rows()`](bt_rows.md) |
-| Referred to by | [`.basis_invariant()`](dot-basis_invariant.md), [`.bridge_binding()`](dot-bridge_binding.md), [`.rows_code()`](dot-rows_code.md), [`BetaLogit::randomSample()`](BetaLogit__randomSample.md), [`bt_component_scales()`](bt_component_scales.md), [`bt_gate_prior()`](bt_gate_prior.md), [`bt_gaussian()`](bt_gaussian.md), [`bt_gaussian_loglik()`](bt_gaussian_loglik.md), [`bt_latent_gaussian()`](bt_latent_gaussian.md), [`bt_rows()`](bt_rows.md), [`bt_total_budget()`](bt_total_budget.md) |
+| Referred to by | [`.bridge_binding()`](dot-bridge_binding.md), [`.check_term_priors()`](dot-check_term_priors.md), [`.rows_code()`](dot-rows_code.md), [`BetaLogit::randomSample()`](BetaLogit__randomSample.md), [`bt_component_scales()`](bt_component_scales.md), [`bt_gate_prior()`](bt_gate_prior.md), [`bt_gaussian()`](bt_gaussian.md), [`bt_gaussian_loglik()`](bt_gaussian_loglik.md), [`bt_latent_gaussian()`](bt_latent_gaussian.md), [`bt_rows()`](bt_rows.md), [`bt_total_budget()`](bt_total_budget.md) |
 | Name also occurs in | `src/gaussian-nodes.cpp` |
 
 ## Model and estimand of the regression posterior
