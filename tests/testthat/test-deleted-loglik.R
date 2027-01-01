@@ -148,6 +148,9 @@ test_that("nodes average the square of a mean with a log link", {
   mean <- exp(-1 + 3 * out$z[, 1])
   expect_equal(c(sum(out$weights * mean), sum(out$weights * mean^2)), exp(c(-1 + 4.5, -2 + 18)), tolerance = 1e-6)
   # and the variance of an inverse Gaussian response, which has the cube of the mean
-  out <- bt_deleted_loglik(1, "inverse_gaussian", matrix(-1), matrix(3), parameters = list(shape = 2), nodes = TRUE)
-  expect_equal(sum(out$weights * exp(3 * (-1 + 3 * out$z[, 1]))), exp(-3 + 40.5), tolerance = 1e-6)
+  for (loading in c(3, 5)) {
+    out <- bt_deleted_loglik(1, "inverse_gaussian", matrix(-1), matrix(loading), parameters = list(shape = 2), nodes = TRUE)
+    moments <- vapply(1:3, function(j) sum(out$weights * exp(j * (-1 + loading * out$z[, 1]))), 0)
+    expect_equal(log(moments), -(1:3) + (1:3)^2 * loading^2 / 2, tolerance = 1e-6)
+  }
 })

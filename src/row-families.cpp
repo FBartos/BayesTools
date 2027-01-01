@@ -189,12 +189,18 @@ extern "C" SEXP bt_deleted_rows(SEXP law, SEXP y, SEXP size, SEXP center, SEXP l
           REAL(VECTOR_ELT(out, 0))[k + count*s] = top[0] + std::log(sum[0]) - top[k + 1] - std::log(sum[k + 1]) + rows.rest(i);
         }
         if (!nodes) continue;
-        // Nodes that matter for any deletion, for the density of a deleted row, or for the square of its mean
+        // Nodes that matter for any deletion, for the density of a deleted row, or for the moments of its mean, and all between them
+        double from = std::numeric_limits<double>::infinity(), to = -from;
         for (std::size_t q = 0; q < size_z; ++q) {
           bool use = false;
           for (std::size_t k = 0; k < width; ++k) use = use || value[q*width + k] > top[k] - 18.;
           for (std::size_t k = 0; k < moments; ++k) use = use || value[q*width + k + 1] + power*M[INTEGER(own)[k] - 1]*z[q] > top[width + k] - 18.;
           if (!use) continue;
+          from = std::min(from, z[q]);
+          to = std::max(to, z[q]);
+        }
+        for (std::size_t q = 0; q < size_z; ++q) {
+          if (z[q] < from || z[q] > to) continue;
           at[s].push_back(z[q]);
           for (std::size_t k = 1; k < width; ++k) weight[s].push_back(std::exp(value[q*width + k] - top[k])/sum[k]);
         }
