@@ -60,7 +60,7 @@ public:
   //'
   //' @section Checks:
   //' * `tests/testthat/test-rows.R`
-  //' * `tests/testthat/test-maths-n2.R`
+  //' * `tests/testthat/test-maths-row-gates.R`
   //' @noRd
   void evaluate(double* value, const Args& arg, const Lengths& len) const override {
     const reduced::Rows rows(arg[4], len[4]);
@@ -164,7 +164,7 @@ public:
   //'
   //' @section Checks:
   //' * `tests/testthat/test-rows.R`
-  //' * `tests/testthat/test-maths-n2.R`
+  //' * `tests/testthat/test-maths-row-gates.R`
   //' @noRd
   double logDensity(const double* x, jags::PDFType, const Args&, const Lengths& len) const override {
     double sum = 0.;

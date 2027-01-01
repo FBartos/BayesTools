@@ -133,7 +133,7 @@ public:
   //'
   //' @section Checks:
   //' * `tests/testthat/test-rows.R`
-  //' * `tests/testthat/test-maths-n2.R`
+  //' * `tests/testthat/test-maths-row-gates.R`
   //' @noRd
   double sum(const Vec& x) const {
     if (averaged()) {
@@ -201,7 +201,7 @@ public:
   //' @section Checks:
   //' * `tests/testthat/test-rows.R`
   //' * `tests/testthat/test-maths-likelihood-kernels.R`
-  //' * `tests/testthat/test-maths-n2.R`
+  //' * `tests/testthat/test-maths-row-gates.R`
   //' @noRd
   template<class RNG>
   void gaussian_rows(const Vec& x, Vec& k, Vec& w, RNG& rng) const {
@@ -297,7 +297,7 @@ public:
   //' @section Checks:
   //' * `tests/testthat/test-rows.R`
   //' * `tests/testthat/test-r2-sampler.R`
-  //' * `tests/testthat/test-maths-n2.R`
+  //' * `tests/testthat/test-maths-row-gates.R`
   //' * `maths/checks/row-proposals.wl`
   //' @noRd
   double excess(const Conditional& target, const Vec& eta) const {
@@ -358,7 +358,7 @@ private:
   //'
   //' @section Checks:
   //' * `tests/testthat/test-rows.R`
-  //' * `tests/testthat/test-maths-n2.R`
+  //' * `tests/testthat/test-maths-row-gates.R`
   //' @noRd
   void fit() {
     const double count = static_cast<double>(count_);
@@ -617,7 +617,7 @@ public:
   //'
   //' @section Checks:
   //' * `tests/testthat/test-rows.R`
-  //' * `tests/testthat/test-maths-n2.R`
+  //' * `tests/testthat/test-maths-row-gates.R`
   //' * `maths/checks/row-proposals.wl`
   //' @noRd
   template<class RNG>
@@ -726,7 +726,7 @@ public:
   //'
   //' @section Checks:
   //' * `tests/testthat/test-rows.R`
-  //' * `tests/testthat/test-maths-n2.R`
+  //' * `tests/testthat/test-maths-row-gates.R`
   //' @noRd
   template<class RNG>
   void elliptical(std::size_t b, std::size_t g, const Vec& V, const Conditional& target, Totals& all, Vec& z, Vec& eta, RNG& rng) const {
@@ -819,7 +819,7 @@ public:
   //'
   //' @section Checks:
   //' * `tests/testthat/test-rows.R`
-  //' * `tests/testthat/test-maths-n2.R`
+  //' * `tests/testthat/test-maths-row-gates.R`
   //' * `maths/checks/row-proposals.wl`
   //' @noRd
   template<class RNG>
@@ -908,7 +908,7 @@ private:
   //'
   //' @section Checks:
   //' * `tests/testthat/test-rows.R`
-  //' * `tests/testthat/test-maths-n2.R`
+  //' * `tests/testthat/test-maths-row-gates.R`
   //' * `maths/checks/row-proposals.wl`
   //' @noRd
   template<class RNG>
@@ -1066,7 +1066,7 @@ public:
   //'
   //' @section Checks:
   //' * `tests/testthat/test-rows.R`
-  //' * `tests/testthat/test-maths-n2.R`
+  //' * `tests/testthat/test-maths-row-gates.R`
   //' * `tests/testthat/test-r2-sampler.R`
   //' @noRd
   double log_prior(std::size_t b, const Vec& A, const Vec& z) const {
