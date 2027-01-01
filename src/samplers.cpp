@@ -88,8 +88,7 @@ ViewPlan build_view_plan(const GraphView* gv) {
   return plan;
 }
 
-// Capture the hooked children only at the two ends of a reversible sweep.
-// The domain owns the auxiliary distribution, the chain owns all random draws.
+// See `eval_likelihood()` for the paired child scores.
 struct ExchangeStep {
   struct Start {
     std::vector<Vec> parents;
@@ -102,12 +101,78 @@ struct ExchangeStep {
   bool simulated = false;
   double correction = 0.0;
 
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Direction of the auxiliary correction
+  //'
+  //' Prepare the paired calls in `eval_likelihood()` after choosing a proposal.
+  //'
+  //' @section Model and estimand of the direction mixture:
+  //' Conditional on both endpoints, pair each auxiliary simulation law with
+  //' its reverse in the opposite direction. Their joint proposal includes
+  //' the direction probability.
+  //'
+  //' @section Derivation:
+  //' 1. Draw `reverse` with probability one half from `chain_rng`.
+  //' 2. Share it across all children. Exchanging endpoints and flipping the
+  //'    coin preserves its mass, so its log probability ratio is zero.
+  //'
+  //' @section What must not change:
+  //' Do not sample the direction while searching for the proposal or choose
+  //' it using an acceptance ratio.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' * `tests/testthat/test-cpp20-abi-codec.R`
+  //' * `maths/checks/sampler-maps.py`
+  //' @noRd
   void finish(RNG& chain_rng) {
     rng = &chain_rng;
     reverse = rng->uniform() < 0.5;
   }
 };
 
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
+//' Child likelihoods and the domain correction
+//'
+//' Evaluate the proposal likelihood and optionally pair its endpoints.
+//'
+//' @section Model and estimand of the domain hook:
+//' For a fixed graph view let \eqn{L_c(x)} be the likelihood contribution
+//' of child \eqn{c} and \eqn{T_c(x)} its proposal counterpart. The target
+//' likelihood is their original product \eqn{\prod_c L_c(x)}. Unhooked
+//' children have \eqn{T_c=L_c}.
+//'
+//' @section Derivation:
+//' 1. Without a grid use the graph directly. Otherwise add the children's
+//'    log scores, substituting the domain hook only for registered children.
+//'    With `step` save each hooked child's parents, density and usage flag
+//'    before the graph changes.
+//' 2. At the second endpoint the domain receives both parent vectors and
+//'    the coin from `ExchangeStep::finish()`. If the parents agree, the
+//'    entire child ratio is one. For a deterministic correction return
+//' \deqn{D_c=\log\frac{L_c(y)T_c(x)}{L_c(x)T_c(y)}.}
+//' 3. For an auxiliary law with forward density \eqn{f_c} and paired
+//'    reverse density \eqn{g_c} on common coordinates, `pair.correction`
+//'    also includes \eqn{\log(g_c/f_c)}. The domain can cancel unknown
+//'    constants algebraically. Conditional independence given endpoints
+//'    and direction makes `step.correction` the sum of these log ratios.
+//'
+//' @section What must not change:
+//' Keep `term` deterministic for the proposal. Simulate only at the paired
+//' endpoint. Do not retain graph pointers as copies of the old values or
+//' accept an unanswered request as a zero correction.
+//'
+//' @section Decisions:
+//' None recorded
+//'
+//' @section Checks:
+//' * `tests/testthat/test-cpp20-abi-codec.R`
+//' * `maths/checks/sampler-maps.py`
+//' @noRd
 double eval_likelihood(const ViewPlan& plan, unsigned int chain, bt_proposal_grid_v1* grid,
                        ExchangeStep* step = nullptr) {
   if (!grid || !plan.any_hook) {
@@ -208,6 +273,32 @@ double eval_likelihood(const ViewPlan& plan, unsigned int chain, bt_proposal_gri
   return sum;
 }
 
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
+//' Full conditional used in a proposal
+//'
+//' Combine graph priors with `eval_likelihood()` for slice and finite steps.
+//'
+//' @section Model and estimand of the conditional log score:
+//' Given the rest of the graph, let \eqn{p(x)} be the joint prior factors
+//' in the view and \eqn{T(x)} its exact or surrogate likelihood.
+//'
+//' @section Derivation:
+//' 1. Add `lp` and `ll` to obtain \eqn{\log p(x)+\log T(x)} up to a
+//'    constant independent of the group.
+//' 2. Without a hook or grid the graph supplies the full conditional directly.
+//'
+//' @section What must not change:
+//' Change only the registered likelihood contributions. Keep every prior
+//' factor, including priors of dormant parameters.
+//'
+//' @section Decisions:
+//' None recorded
+//'
+//' @section Checks:
+//' * `tests/testthat/test-generic-samplers.R`
+//' * `tests/testthat/test-cpp20-abi-codec.R`
+//' @noRd
 double eval_full_conditional(const ViewPlan& plan, unsigned int chain, bt_proposal_grid_v1* grid) {
   if (!grid || !plan.any_hook) {
     return plan.view->logFullConditional(chain);
@@ -271,6 +362,36 @@ struct Kernel final : jags::Sampler {
     return true;
   }
 
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Tangent coordinates for adapting a block
+  //'
+  //' Record scalar and simplex variation for `Kernel::fit_pca()`.
+  //'
+  //' @section Model and estimand of the continuous block coordinates:
+  //' At fixed indicators each Dirichlet vector has unit sum. Estimate its
+  //' covariance in the subspace orthogonal to the all-ones vector.
+  //'
+  //' @section Derivation:
+  //' 1. Copy each continuous scalar and omit discrete entries.
+  //' 2. For a simplex of length \eqn{m}, `sum_prev` accumulates the first
+  //'    \eqn{k} coordinates for \eqn{k=1,\ldots,m-1}. Store
+  //' \deqn{u_k=(\sum_{j=1}^k x_j-k x_{k+1})/\sqrt{k(k+1)}.}
+  //'    These rows have norm one and sum zero. Each later row is constant
+  //'    on the support of an earlier row, so their inner product vanishes.
+  //'
+  //' @section What must not change:
+  //' Use the same entry order in `Kernel::tangent_dir_to_step()`. The
+  //' discarded coordinate is constant only on the simplex.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' * `tests/testthat/test-generic-samplers.R`
+  //' * `tests/testthat/test-cpp20-abi-codec.R`
+  //' * `maths/checks/sampler-maps.py`
+  //' @noRd
   void state_to_tangent(const Vec& x, Vec& u) const {
     int pos = 0;
     for (auto const& e : entries) {
@@ -289,6 +410,35 @@ struct Kernel final : jags::Sampler {
     }
   }
 
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Lift a direction to a simplex
+  //'
+  //' Map a column of the frozen basis to a step for `Kernel::line()`.
+  //'
+  //' @section Model and estimand of the block direction:
+  //' For the row-orthonormal map \eqn{U} in `Kernel::state_to_tangent()`,
+  //' a displacement \eqn{w v} in tangent coordinates needs the unique
+  //' zero-sum simplex step \eqn{d=U^\top wv}.
+  //'
+  //' @section Derivation:
+  //' 1. For each column entry add `coef` to the first \eqn{k} positions and
+  //'    subtract \eqn{k} times that value at position \eqn{k+1}.
+  //' 2. Set the last displacement to minus the preceding sum. Since
+  //'    \eqn{UU^\top=I}, this recovers the chosen displacement on the plane.
+  //'
+  //' @section What must not change:
+  //' The fixed step scale affects bracketing only. Never renormalize a
+  //' proposed position after a line move.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' * `tests/testthat/test-generic-samplers.R`
+  //' * `tests/testthat/test-cpp20-abi-codec.R`
+  //' * `maths/checks/sampler-maps.py`
+  //' @noRd
   void tangent_dir_to_step(const Vec& vecs, int col, double w, Vec& d) const {
     std::fill(d.begin(), d.end(), 0.0);
     int pos = 0;
@@ -312,6 +462,39 @@ struct Kernel final : jags::Sampler {
     }
   }
 
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Learning slice directions during adaptation
+  //'
+  //' Choose a basis for `Kernel::sweep()`. This changes proposal widths only.
+  //'
+  //' @section Model and estimand of the adaptation covariance:
+  //' Estimate the covariance of `Kernel::state_to_tangent()` from warm-up
+  //' states with every continuous coordinate active. The posterior after
+  //' adaptation is conditional on a fixed set of directions.
+  //'
+  //' @section Derivation:
+  //' 1. `Kernel::update()` accumulates `m2` by adding the outer product of
+  //'    deviations from the old and new means. Symmetrize, divide by
+  //'    \eqn{n-1} and add the common diagonal `ridge` to form `A`.
+  //' 2. A Jacobi rotation with tangent `t` solves
+  //'    \eqn{t^2+2\,\mathrm{tau}\,t-1=0} to zero the selected off-diagonal.
+  //'    Rotate `V` in the same order. Its columns stay orthonormal even
+  //'    if the sweep limit is reached.
+  //' 3. Use 2.5 times the estimated SD on each axis with the stated width
+  //'    bounds. If there are too few observations, retain the previous basis.
+  //'
+  //' @section What must not change:
+  //' Freeze the basis before retained sampling. Width limits must never
+  //' restrict the support of a coordinate.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' * `tests/testthat/test-generic-samplers.R`
+  //' * `tests/testthat/test-cpp20-abi-codec.R`
+  //' @noRd
   void fit_pca(PcaState& st) const {
     const int m = pca_dof;
     if (m < 2 || st.n < 2 * m + 10) return;
@@ -455,7 +638,6 @@ struct Kernel final : jags::Sampler {
       int directions = 0;
       for (auto const& e : entries) directions += std::max(1, static_cast<int>(e.node->length()) - 1);
       auto record = std::make_shared<Record>(entries.front().id(), method, static_cast<int>(c), directions);
-      record->exchange = group_spec.exchange;
       reports.push_back(record);
       if (collector) collector->push_back(record);
     }
@@ -475,8 +657,45 @@ struct Kernel final : jags::Sampler {
   }
   bool checkAdaptation() const override { return true; }
 
-  // Restricted line slice with randomized finite stepping-out and
-  // shrinkage. Bracketing expands a uniformly split number of times.
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Stepping out and shrinking on a line
+  //'
+  //' Draw along a fixed `direction` in a scalar or block conditional.
+  //'
+  //' @section Model and estimand of the line slice:
+  //' On \eqn{x+t d} let \eqn{f(t)} be the conditional density from
+  //' `eval_full_conditional()` or the supplied `collapsed` score, zero outside
+  //' the intersection of the coordinate supports. The length factor
+  //' \eqn{\|d\|} is constant. The augmented target is uniform under this curve.
+  //'
+  //' @section Derivation:
+  //' 1. Intersect the coordinate bounds in `left` and `right`, allowing either
+  //'    sign of \eqn{d_j}. Subtracting a unit exponential from `current`
+  //'    gives the log of a uniform height below \eqn{f(0)}.
+  //' 2. Align a unit bracket at random and split 31 extra steps uniformly
+  //'    between `a` and `b`. Step out until below the height or out of steps.
+  //'    From an accepted point the same grid is obtained by translating the
+  //'    offset modulo one and transferring the crossed steps between the
+  //'    two budgets. This pairing has unit Jacobian and equal probability.
+  //' 3. Draw uniformly inside the clipped bracket. Each rejected point cuts
+  //'    off the side away from zero. It must also lie beyond the eventual
+  //'    accepted point on that side. The reverse path can therefore use the
+  //'    same rejected points, brackets and densities. This gives reversibility
+  //'    on the slice and hence for the marginal conditional.
+  //'
+  //' @section What must not change:
+  //' A single-node view can omit only terms constant along the line.
+  //' Do not reflect, clip or project a trial back into the target support.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' * `tests/testthat/test-generic-samplers.R`
+  //' * `tests/testthat/test-cpp20-abi-codec.R`
+  //' * `tests/testthat/test-maths-gaussian-joint.R`
+  //' @noRd
   void line(Vec& x, const Vec& direction, const Vec& lower, const Vec& upper,
             unsigned int chain, RNG& rng, const std::function<double(const Vec&)>& collapsed = {},
             const ViewPlan* single = nullptr, int focal = 0, bt_proposal_grid_v1* active_grid = nullptr) {
@@ -521,8 +740,7 @@ struct Kernel final : jags::Sampler {
     throw std::runtime_error("Line slice could not resolve the conditional support");
   }
 
-  // The graph must give the observations the density that the declared
-  // variances, slope and design give them.
+  // Compare the graph to the conditional observation law of `Kernel::gaussian()`.
   void verify_gaussian(const GaussianJointData& d, const std::vector<int>& gates, const Vec& x,
                        std::size_t first_innovation, unsigned int chain) const {
     double graph = 0.0, declared = 0.0;
@@ -542,6 +760,55 @@ struct Kernel final : jags::Sampler {
     }
   }
 
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Collapsed Gaussian sweep and conditional restoration
+  //'
+  //' Update scales, slope, indicators, coefficients and cluster innovations.
+  //'
+  //' @section Model and estimand of the Gaussian graph block:
+  //' Given outside nodes, the observations are independent normals with
+  //' mean \eqn{o_i+X_{i,A}\beta_A+l_i z_{c(i)}} and precision `d.precision`.
+  //' The active set \eqn{A} follows `gates`. Raw coefficients have independent
+  //' normal priors with declared means and SDs, and cluster innovations
+  //' \eqn{z_c} are standard normal. Preserve the joint posterior with the
+  //' graph priors on the remaining parameters \eqn{\lambda}.
+  //'
+  //' @section Derivation:
+  //' 1. `refresh_base` reads precisions or uses
+  //'    \eqn{1/(v_i+\tau^2)} with zero spread under a closed gate. Add any
+  //'    slope times its supplied predictor to `offset`. `verify_gaussian`
+  //'    compares the conditional log density with the graph at probe states.
+  //' 2. `marginal` integrates cluster innovations, adding \eqn{l_c l_c^\top}
+  //'    to each cluster covariance. With stacked loadings \eqn{U} and
+  //'    diagonal conditional precision \eqn{P}, `gaussian_collapsed()`
+  //'    integrates active coefficients as well. The resulting law has
+  //' \deqn{E[Y]=o+X_A m_A,\quad V=P^{-1}+UU^\top+X_A\,\mathrm{diag}(s_A^2)X_A^\top.}
+  //' 3. Add `prior` to that log density, retaining spread factors that
+  //'    depend on a parameter or indicator. Draw the scale gate with
+  //'    probability \eqn{1/(1+\exp(\mathrm{off}-\mathrm{on}))}. Refresh a
+  //'    dormant spread from its prior and slice active continuous entries
+  //'    using `Kernel::line()`. For a slope increment \eqn{t},
+  //'    `gaussian_slope()` gives the log likelihood difference
+  //'    \eqn{t\,\mathrm{score}-t^2\,\mathrm{information}/2}.
+  //' 4. `gaussian_joint_update()` updates coefficient gates and draws the
+  //'    coefficients conditionally, including inactive prior draws. Restore
+  //'    each innovation given those coefficients with precision
+  //'    \eqn{1+l_c^\top P_c l_c} and mean
+  //'    \eqn{l_c^\top P_c(y_c-o_c-X_{c,A}\beta_A)/(1+l_c^\top P_c l_c)}.
+  //'    Composing these conditional updates preserves the joint posterior.
+  //'
+  //' @section What must not change:
+  //' Use the same transformed slope and observations. Never condition a
+  //' collapsed step on the old innovations or restore them before the slabs.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' * `tests/testthat/test-cpp20-abi-codec.R`
+  //' * `tests/testthat/test-maths-gaussian-joint.R`
+  //' @noRd
   void gaussian(Vec& x, unsigned int chain, RNG& rng) {
     if (!group_spec.gaussian) throw std::runtime_error("Missing GaussianJoint plan");
     const auto& gp = *group_spec.gaussian;
@@ -712,8 +979,7 @@ struct Kernel final : jags::Sampler {
     view->setValue(x, chain);
   }
 
-  // At a branch switch translate the active intercept to keep the
-  // average bias-adjusted predictor constant. The change of variables
+  // See `Kernel::fit_working_chart()` for the coordinate map.
   struct BranchFit {
     bool ok = false;
     Vec mode, lower, scale;
@@ -723,7 +989,48 @@ struct Kernel final : jags::Sampler {
     Vec y_pre, X_pre, prec_pre, load_pre, info;
   };
 
-  // has unit Jacobian. Sample in this coordinate by exact enumeration.
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Finite conditional with optional location transport
+  //'
+  //' Enumerate a branch or indicator for `Kernel::sweep()`.
+  //'
+  //' @section Model and estimand of the transported gate probabilities:
+  //' At fixed other nodes let \eqn{F_g(x)} be the full or surrogate joint
+  //' conditional for state \eqn{g}, including prior odds. Given common
+  //' coordinates \eqn{u} and invertible maps \eqn{x=T_g(u)}, the conditional
+  //' mass is proportional to \eqn{F_g(T_g(u))|\det T'_g(u)|}.
+  //'
+  //' @section Derivation:
+  //' 1. For branch levels starting at one, hold `center` equal to the
+  //'    intercept plus `shift` of the active slopes. Subtract the new shift
+  //'    to invert. The translation has unit Jacobian. A plain readout uses
+  //'    the original coordinates.
+  //' 2. For a binary indicator, optionally hold fixed the normal coordinates
+  //'    of `Kernel::fit_working_chart()`. Subtract the active predictor and
+  //'    any cluster contribution from `offset` first. Invert the current
+  //'    map to form `moves`, then translate innovations by the difference
+  //'    of the two cluster means. This triangular translation contributes
+  //'    a unit determinant.
+  //' 3. Add `jacobian` to the open log score. Normalize `lp` after subtracting
+  //'    its maximum and draw a state. The reverse probability is the old
+  //'    state's mass in this same list. Multiplying by the corresponding
+  //'    target mass gives a symmetric product.
+  //' 4. `FiniteReadout` stores normalized probabilities at transition time
+  //'    before the draw, outside adaptation.
+  //'
+  //' @section What must not change:
+  //' Include all priors and use the same common coordinates both ways.
+  //' The working normal only defines a map, even for nonnormal outcomes.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' * `tests/testthat/test-generic-samplers.R`
+  //' * `tests/testthat/test-cpp20-abi-codec.R`
+  //' * `maths/checks/sampler-maps.py`
+  //' @noRd
   void finite(Vec& x, const ResolvedEntry& indicator, unsigned int chain, RNG& rng, Record& report,
               bt_proposal_grid_v1* active_grid = nullptr) {
     const int first = indicator.role == SamplerRole::kBranch ? 1 : 0;
@@ -899,8 +1206,53 @@ struct Kernel final : jags::Sampler {
     set(first + selected);
   }
 
-  // Condition the working Gaussian chart for a given non-slab, non-innovation
-  // offset vector. Writes into `w` and `scratch` and populates `out`.
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Gaussian coordinates for transporting location coefficients
+  //'
+  //' Build the open-state map used by `Kernel::finite()` and `Kernel::joint_branch_gate()`.
+  //'
+  //' @section Model and estimand of the working regression:
+  //' Given the other coordinates, take a working Gaussian regression of
+  //' `wc.y` on `wc.X` with offset `offset_in`, residual covariance \eqn{V}
+  //' and optional standard normal cluster effects. Write \eqn{m,s} for slab
+  //' means and SDs. Match prior and working posterior standard normal
+  //' coordinates while keeping the fitted graph density in the state odds.
+  //'
+  //' @section Derivation:
+  //' 1. Use weighted scalar precisions or whiten residuals and design by the
+  //'    fixed or dynamic block Cholesky factors. For `kBlockEig2` rotate by
+  //'    \eqn{Q^\top} and scale by \eqn{D^{-1/2}} with
+  //'    \eqn{D_{ii}=\lambda_i+a}. The remaining covariance is
+  //'    \eqn{I+bvv^\top}, with `ut` \eqn{v=D^{-1/2}u}. Its inverse square
+  //'    root is \eqn{I-\alpha vv^\top}, where
+  //'    \eqn{\alpha=b/[r(1+r)]}, \eqn{r=\sqrt{1+b v^\top v}}. This acts
+  //'    by \eqn{1/r} along \eqn{v} and by one on its orthogonal complement.
+  //' 2. Whiten any loadings with the rows. For each cluster save `info`
+  //'    \eqn{1+l^\top P l} for pre-integration precision \eqn{P}. Integrate
+  //'    the innovation before computing the working regression with
+  //'    `gaussian_collapsed()`'s scaled normal equations.
+  //' 3. Write \eqn{S=\mathrm{diag}(s)}, \eqn{D_*=\mathrm{diag}(\mathrm{scale})}.
+  //'    In coordinates \eqn{D_*^{-1}(\beta-m)} the posterior has `mode`
+  //'    \eqn{v_*} and precision \eqn{LL^\top} (`lower`). For shared \eqn{u},
+  //' \deqn{\beta_0=m+Su,\qquad \beta_1=m+D_*(v_*+L^{-\top}u).}
+  //' 4. Invert the open map by multiplying its centered coordinates by
+  //'    \eqn{L^\top}. Since `w.log_scale` is \eqn{\log(s_j/D_{*,jj})},
+  //'    `out.log_jac` is the relative log determinant
+  //' \deqn{\log|\partial\beta_1/\partial\beta_0|=-\sum_j(\mathrm{log\_scale}_j+\log L_{jj}).}
+  //'
+  //' @section What must not change:
+  //' Use the original slab units and the transpose solve. The offset must
+  //' exclude the terms being transported in both directions.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' * `tests/testthat/test-cpp20-abi-codec.R`
+  //' * `tests/testthat/test-maths-gaussian-joint.R`
+  //' * `maths/checks/sampler-maps.py`
+  //' @noRd
   void fit_working_chart(const WorkingChartData& wc, const Vec& mean, const Vec& sd,
                          const std::vector<int>& group, const Vec& offset_in,
                          const Vec* raw_loading, const std::vector<int>& innovations,
@@ -1089,8 +1441,47 @@ struct Kernel final : jags::Sampler {
     }
   }
 
-  // Exact reversible partition-Gibbs update over (branch x gate) with
-  // per-branch Gaussian slab transports (and exact cluster-mean tracking).
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Joint branch and gate update
+  //'
+  //' Enumerate the two gate states for every branch in `Kernel::sweep()`.
+  //'
+  //' @section Model and estimand of the joint finite conditional:
+  //' Let \eqn{b} be the branch and \eqn{g} a binary gate. Condition on other
+  //' nodes, a common slab coordinate `u` and centered innovations
+  //' `gamma_tilde`. The probability of each cell is its full or surrogate
+  //' graph density at the reconstructed state times the map determinant.
+  //'
+  //' @section Derivation:
+  //' 1. Probe each branch with the gate closed. Remove cluster contributions
+  //'    from the offset. Use `Kernel::fit_working_chart()` for each distinct
+  //'    offset. On a domain failure use the same prior map for both gate states.
+  //' 2. Invert the current slab map. For each cluster define `cluster_shift`
+  //'    using the pre-integration response and precision,
+  //' \deqn{a_{bg}=\frac{l^\top P(y-o_b-gX\beta_{bg})}{1+l^\top P l}.}
+  //'    Subtract this from the current innovation, or use zero shift where
+  //'    the map has no cluster terms.
+  //' 3. Reconstruct each `cell_x` using that cell's slab map and innovation
+  //'    \eqn{\tilde\gamma+a_{bg}}. Its triangular derivative leaves only
+  //'    `log_jac` of an open working map. Add this to the conditional log
+  //'    score, keeping the original state unchanged for the current cell.
+  //' 4. Sample the normalized `lp`. The reverse enumeration has the same
+  //'    offsets and common coordinates, so the two transition flows equal
+  //'    the product of the two cell masses divided by their sum over all cells.
+  //'
+  //' @section What must not change:
+  //' Keep branch-specific offsets, inactive slab priors and all cells.
+  //' Innovation centering must use the same rows as the working design.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' * `tests/testthat/test-cpp20-abi-codec.R`
+  //' * `tests/testthat/test-maths-gaussian-joint.R`
+  //' * `maths/checks/sampler-maps.py`
+  //' @noRd
   void joint_branch_gate(Vec& x, const ResolvedEntry& branch_entry, const ResolvedEntry& gate_entry,
                          unsigned int chain, RNG& rng, bt_proposal_grid_v1* active_grid = nullptr) {
     const int b_pos = branch_entry.start;
@@ -1319,6 +1710,57 @@ struct Kernel final : jags::Sampler {
     view->setValue(x, chain);
   }
 
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Reversible sweep over a declared group
+  //'
+  //' Compose conditional transitions for `Kernel::update()`.
+  //'
+  //' @section Model and estimand of the sweep proposal:
+  //' For fixed outside nodes, use density \eqn{F(x)=p(x)T(x)} with all
+  //' graph prior factors \eqn{p} and likelihood `eval_likelihood()`. A
+  //' corrected sweep needs a kernel satisfying
+  //' \eqn{F(x)q(x,dy)=F(y)q(y,dx)}.
+  //'
+  //' @section Derivation:
+  //' 1. For continuous blocks choose between coordinate lines and a frame.
+  //'    When all are active, `pca_ready` permits a random permutation of
+  //'    frozen principal axes. Otherwise orthogonalize normal directions in
+  //'    scalar and simplex tangent coordinates, reverse the frame with
+  //'    probability one half and apply the fixed widths. Inactive coordinates
+  //'    remain fixed during these lines. Sparse shapes reduce the probability
+  //'    of this route.
+  //' 2. On the coordinate route, use `Kernel::line()` for active scalars.
+  //'    A slope step can subtract `shift` times that step from the intercept,
+  //'    a shear with unit Jacobian. For a simplex choose a uniform pivot and
+  //'    visit partners in either cyclic direction with opposite displacements.
+  //' 3. For an inactive node, or a sparse simplex chosen for refresh, draw
+  //'    from its conditional prior. Forward and reverse prior probabilities
+  //'    cancel the prior ratio. Accept with \eqn{\min(1,T(y)/T(x))} or
+  //'    directly when the dormant likelihood is declared invariant.
+  //' 4. For discrete sites use `Kernel::finite()`. With an eligible pair
+  //'    `do_joint_bg` sometimes substitutes `Kernel::joint_branch_gate()`
+  //'    at the branch position and omits the separate gate step.
+  //' 5. The adjoint of a sequence of reversible updates is that sequence in
+  //'    reverse. Pair the two entry orders, the pivot orders and each frame
+  //'    with its reverse. Directional blocks have fixed gates during the
+  //'    frame. Dormant prior refreshes commute with the active moves when
+  //'    the likelihood is invariant. A corrected block must preserve these
+  //'    conditions for a single endpoint correction to suffice.
+  //'
+  //' @section What must not change:
+  //' Do not use a fixed systematic coordinate order for a corrected sweep.
+  //' Keep gate membership and frame selection probabilities consistent
+  //' between paired paths.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' * `tests/testthat/test-generic-samplers.R`
+  //' * `tests/testthat/test-cpp20-abi-codec.R`
+  //' * `maths/checks/sampler-maps.py`
+  //' @noRd
   void sweep(Vec& x, unsigned int chain, RNG& rng, Record& report,
              bt_proposal_grid_v1* active_grid = nullptr) {
     Vec lo(dimension), hi(dimension), d(dimension);
@@ -1478,6 +1920,7 @@ struct Kernel final : jags::Sampler {
     }
   }
 
+  // See `Kernel::rescale()` for the prior factors along the scale orbit.
   static double scalar_prior_log_density(const StochasticNode* node, double val, unsigned int chain) {
     const auto* dist = dynamic_cast<const jags::ScalarDist*>(node->distribution());
     if (!dist) return -inf;
@@ -1487,6 +1930,7 @@ struct Kernel final : jags::Sampler {
     return dist->logDensity(val, jags::PDF_PRIOR, pars, node->lowerLimit(chain), node->upperLimit(chain));
   }
 
+  // See `Kernel::shift_intercept()` and `Kernel::rescale()` for the required prior.
   static bool is_std_normal_innovation(const ResolvedEntry& e) {
     return e.role == SamplerRole::kInnovation && e.node->length() == 1 && !jags::isBounded(e.node) &&
            e.node->distribution()->name() == "dnorm" && e.node->parents().size() >= 2 &&
@@ -1494,8 +1938,41 @@ struct Kernel final : jags::Sampler {
            e.node->parents()[0]->value(0)[0] == 0.0 && e.node->parents()[1]->value(0)[0] == 1.0;
   }
 
-  // Plain Metropolis moves outside the sweep still need the same likelihood
-  // ratio, with the original prior and Jacobian where the proposal needs them.
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Paired correction for an additional Metropolis move
+  //'
+  //' Test a shift or change of scale outside the corrected sweep.
+  //'
+  //' @section Model and estimand of the extra move:
+  //' For target \eqn{p(x)L(x)} compare a proposed `y` with `x`. Let
+  //' \eqn{T} be the surrogate likelihood and \eqn{D} the paired log
+  //' correction of `eval_likelihood()`. The proposal here is either prior
+  //' reversible or a symmetric auxiliary step with a change of variables.
+  //'
+  //' @section Derivation:
+  //' 1. Save `before` and the child parents. Set the graph to `y` and
+  //'    evaluate `after` with one new direction coin. The log likelihood
+  //'    contribution is \eqn{\log T(y)-\log T(x)+D}. The surrogate terms
+  //'    cancel, leaving the full likelihood and auxiliary density ratios.
+  //' 2. For a prior-reversible step the prior cancels the reverse proposal
+  //'    ratio. Otherwise add the log prior difference and `jacobian` of the
+  //'    transformation paired with its inverse in `Kernel::rescale()`.
+  //' 3. Accept with probability \eqn{\min(1,\exp(\mathrm{change}))}.
+  //'    Restore `x` on rejection. No exact log density has been cached.
+  //'
+  //' @section What must not change:
+  //' This proposal did not run a surrogate sweep. Omitting `after` minus
+  //' `before` would therefore remove part of its likelihood ratio.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' * `tests/testthat/test-generic-samplers.R`
+  //' * `tests/testthat/test-cpp20-abi-codec.R`
+  //' * `maths/checks/sampler-maps.py`
+  //' @noRd
   void exchange_move(Vec& x, Vec& y, unsigned int chain, RNG& rng,
                      bool prior = false, double jacobian = 0.0) {
     ExchangeStep step;
@@ -1512,6 +1989,36 @@ struct Kernel final : jags::Sampler {
     else view->setValue(x, chain);
   }
 
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Likelihood check for a prior-reversible move
+  //'
+  //' Correct a proposed translation or rescaling of the current group.
+  //'
+  //' @section Model and estimand of the likelihood-only ratio:
+  //' For prior \eqn{p} and likelihood \eqn{L}, assume
+  //' \eqn{p(x)q(x,dy)=p(y)q(y,dx)} in the current conditional graph.
+  //'
+  //' @section Derivation:
+  //' 1. Multiply both proposal flows by the corresponding likelihood.
+  //'    Their ratio is \eqn{L(y)/L(x)}. Use `Kernel::exchange_move()` for
+  //'    paired auxiliary proposals and invalidate `known_lp`.
+  //' 2. Otherwise compute the log likelihood difference, subtracting the
+  //'    current log prior from any known full conditional. Cache the full
+  //'    score of the accepted state or restore the original state.
+  //'
+  //' @section What must not change:
+  //' Prior reversibility alone does not establish equality of likelihoods.
+  //' Retain the check even on a working predictor ridge.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' * `tests/testthat/test-generic-samplers.R`
+  //' * `tests/testthat/test-cpp20-abi-codec.R`
+  //' * `maths/checks/sampler-maps.py`
+  //' @noRd
   void likelihood_move(Vec& x, Vec& y, unsigned int chain, RNG& rng,
                        bool& have_lp, double& known_lp) {
     if (group_spec.exchange && !reports[chain]->fallback && main_plan.any_hook) {
@@ -1535,10 +2042,40 @@ struct Kernel final : jags::Sampler {
     }
   }
 
-  // Exact centered (mu_intercept, z_1..z_K) translation move along the constant
-  // predictor ridge mu' = mu + s, z_c' = z_c - s / lambda (unit Jacobian).
-  // Draws s from its exact prior conditional and verifies with an exact MH
-  // likelihood check (accepting at ~100% when mu + lambda * z_c is invariant).
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Moving the intercept and innovations together
+  //'
+  //' Propose a translation for a scalar loading and normal intercept.
+  //'
+  //' @section Model and estimand of the intercept shift:
+  //' Condition on positive `lambda` \eqn{\lambda} and other parameters.
+  //' The active intercept has prior \eqn{\mu\sim N(m_0,1/p_0)} and the
+  //' \eqn{K} innovations \eqn{z_i} are independent standard normals.
+  //' Keep \eqn{\mu+\lambda z_i} fixed during the proposal.
+  //'
+  //' @section Derivation:
+  //' 1. Use coordinates \eqn{(\mu,z_i+\mu/\lambda)}. This shear has unit
+  //'    determinant. A displacement \eqn{s} gives
+  //'    \eqn{\mu'=\mu+s,\ z'_i=z_i-s/\lambda}, reversed by \eqn{-s}.
+  //' 2. Expand the prior quadratic along the line. The conditional precision
+  //'    `post_prec` and mean `post_mean` of the displacement are
+  //' \deqn{P=p_0+K/\lambda^2,\qquad m=\{p_0(m_0-\mu)+\sum_i z_i/\lambda\}/P.}
+  //' 3. Draw `s` from \eqn{N(m,1/P)}. This conditional prior draw is prior
+  //'    reversible. Apply `Kernel::likelihood_move()` for the actual graph.
+  //'
+  //' @section What must not change:
+  //' The scalar loading must stay fixed. Do not apply this conditional to
+  //' bounded intercepts or innovations with a different prior.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' * `tests/testthat/test-generic-samplers.R`
+  //' * `tests/testthat/test-cpp20-abi-codec.R`
+  //' * `maths/checks/sampler-maps.py`
+  //' @noRd
   void shift_intercept(Vec& x, unsigned int chain, RNG& rng, bool& have_lp, double& known_lp) {
     const ResolvedEntry* intercept = nullptr;
     const WorkingChartData* wc = nullptr;
@@ -1578,10 +2115,52 @@ struct Kernel final : jags::Sampler {
     likelihood_move(x, y, chain, rng, have_lp, known_lp);
   }
 
-  // Exact scale-group interweaving move along the likelihood-invariant orbit
-  // (tau_between -> e^u tau_between, z -> e^-u z, holding tau_within constant
-  // when rho is present). Samples u via a 1D prior-only slice step (zero
-  // likelihood evaluations) followed by an exact MH likelihood check.
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Scale and innovation moves
+  //'
+  //' Move along a scale orbit, then check the full likelihood.
+  //'
+  //' @section Model and estimand of the scale transformation:
+  //' Let `a` be the positive scale and \eqn{z} the `K` innovations. In
+  //' a split model `ws` \eqn{w} is `rho` or its complement. For the prior
+  //' slice, require independent scale and share priors conditional on the
+  //' other nodes and standard normal innovations. Preserve the posterior,
+  //' including the density in the original scale and share coordinates.
+  //'
+  //' @section Derivation:
+  //' 1. With `c` \eqn{=e^u}, set \eqn{z'=z/c}. Without a split set
+  //'    \eqn{a'=ac}. With a split hold \eqn{a^2(1-w)} fixed and multiply
+  //'    \eqn{a^2 w} by \eqn{c^2}. Thus
+  //' \deqn{d=1-w+wc^2,\qquad a'=a\sqrt d,\qquad w'=wc^2/d.}
+  //' 2. Invert with \eqn{-u}. The unsplit determinant is \eqn{c^{1-K}}.
+  //'    With a split the scale and share determinant is
+  //'    \eqn{\sqrt d\,c^2/d^2}. Complementing the share twice leaves the
+  //'    absolute value unchanged. Multiplying by \eqn{c^{-K}} gives
+  //' \deqn{\log J=(2-K)u-3\log a'+3\log a.}
+  //' 3. `log_f` adds the scalar log priors, \eqn{-\|z\|^2/(2c^2)}
+  //'    and `jac`, dropping the constant \eqn{3\log a}. Slice in `u` by
+  //'    randomized stepping out and shrinkage as in `Kernel::line()`. The
+  //'    group law makes translation of the origin add only a constant to
+  //'    the log density. Apply `Kernel::likelihood_move()`.
+  //' 4. For undeclared sharing, an inactive share or nonstandard innovations,
+  //'    use a symmetric normal `t` with the unsplit transformation. Accept
+  //'    with the full log posterior difference plus \eqn{(1-K)t}, using
+  //'    `Kernel::exchange_move()` for a paired likelihood.
+  //'
+  //' @section What must not change:
+  //' Apply the share floor to both endpoints of this extra move only.
+  //' It must not bound the model or the ordinary slice. Retain the prior
+  //' ratio for the symmetric step even when the likelihood is constant.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' * `tests/testthat/test-generic-samplers.R`
+  //' * `tests/testthat/test-cpp20-abi-codec.R`
+  //' * `maths/checks/sampler-maps.py`
+  //' @noRd
   void rescale(Vec& x, unsigned int chain, RNG& rng, bool& have_lp, double& known_lp) {
     const ResolvedEntry* scale_entry = nullptr;
     const ResolvedEntry* rho_entry = nullptr;
@@ -1714,6 +2293,32 @@ struct Kernel final : jags::Sampler {
     likelihood_move(x, y, chain, rng, have_lp, known_lp);
   }
 
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Likelihood correction for a variance budget
+  //'
+  //' Apply `orbit_proposal()` at the current gate pattern.
+  //'
+  //' @section Model and estimand of the budget move:
+  //' Given the gates, the root fraction has a Beta prior and amounts have
+  //' independent unit-rate Gamma priors. The posterior also includes every
+  //' child likelihood, even those reading individual amounts.
+  //'
+  //' @section Derivation:
+  //' 1. Pass `open` and `alpha` in graph order to `orbit_proposal()`.
+  //'    Its transformation and reverse step balance under the joint prior.
+  //' 2. The remaining Metropolis ratio is \eqn{L(y)/L(x)}. Restore `x` on
+  //'    rejection. Count successful proposals and acceptances after adaptation.
+  //'
+  //' @section What must not change:
+  //' An unchanged active variance does not imply an unchanged graph density.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' * `tests/testthat/test-orbit.R`
+  //' @noRd
   void orbit(Vec& x, unsigned int chain, RNG& rng, Record& report) {
     if (!entries.front().orbit.is_root) throw std::runtime_error("Invalid orbit root declaration");
     std::vector<int> open;
@@ -1738,9 +2343,42 @@ struct Kernel final : jags::Sampler {
     if (!adapt) { ++report.proposed; report.accepted += keep; }
   }
 
-  // Exact elliptical slice sampler (Murray, Adams & MacKay 2010) for
-  // coupled i.i.d. N(0, 1) latent innovation blocks. Zero tuning parameters;
-  // updates all G coordinates simultaneously in O(1) likelihood evaluations.
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Elliptical slice for Gaussian innovations
+  //'
+  //' Draw a common angle for all entries of the group.
+  //'
+  //' @section Model and estimand of the innovation block:
+  //' For independent standard normal coordinates `x` the conditional target
+  //' is \eqn{\phi_I(x)T(x)} for likelihood `eval_likelihood()`. Augment
+  //' with independent `nu` \eqn{\sim N(0,I)} and a uniform height under
+  //' \eqn{T(x)}.
+  //'
+  //' @section Derivation:
+  //' 1. Set `log_y` to the log likelihood minus a unit exponential. Propose
+  //'    `prop` \eqn{=x\cos\theta+\nu\sin\theta}. Completing the rotation
+  //'    with \eqn{\nu'=\nu\cos\theta-x\sin\theta} preserves both the normal
+  //'    product and volume. The reverse angle is \eqn{-\theta}.
+  //' 2. Start with a uniform angle and a full-circle bracket containing zero.
+  //'    On rejection shrink the side away from zero. The same rejected
+  //'    angles bracket the old and accepted points in the reverse path,
+  //'    with the same uniform densities.
+  //' 3. Accept when the log likelihood exceeds `log_y`. If a surrogate was
+  //'    used the endpoint correction in `Kernel::update()` still applies.
+  //'
+  //' @section What must not change:
+  //' Use the likelihood alone in the height test. The rotation already
+  //' accounts for the entire joint innovation prior.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' * `tests/testthat/test-generic-samplers.R`
+  //' * `tests/testthat/test-cpp20-abi-codec.R`
+  //' * `maths/checks/sampler-maps.py`
+  //' @noRd
   void elliptical(Vec& x, unsigned int chain, RNG& rng, bt_proposal_grid_v1* active_grid = nullptr) {
     constexpr double kTwoPi = 6.283185307179586476925286766559;
     Vec nu(dimension), prop(dimension);
@@ -1777,6 +2415,56 @@ struct Kernel final : jags::Sampler {
     throw std::runtime_error("Elliptical slice could not resolve the conditional support");
   }
 
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Full-target correction of a surrogate sweep
+  //'
+  //' Dispatch one group update and record corrections made to its proposal.
+  //'
+  //' @section Model and estimand of the corrected transition:
+  //' Given all other graph nodes, the posterior is
+  //' \eqn{\pi(x)\propto p(x)L(x)}. Assume a reversible proposal kernel
+  //' \eqn{q} for \eqn{\tilde\pi(x)\propto p(x)T(x)} with the same prior
+  //' and a deterministic surrogate likelihood positive on the target support.
+  //'
+  //' @section Derivation:
+  //' 1. Dispatch `Kernel::gaussian()` directly. Otherwise use `Kernel::sweep()`
+  //'    or `Kernel::elliptical()`, enabling the grid only for a corrected
+  //'    group with a hook and no fallback. Without a surrogate no extra
+  //'    likelihood test is needed.
+  //' 2. Proposal reversibility gives \eqn{q(y,dx)/q(x,dy)=\tilde\pi(x)/\tilde\pi(y)}
+  //'    in the ratio of flows. Subtract the coarse log change from the full
+  //'    log change to get
+  //' \deqn{\mathrm{change}=\log\frac{L(y)T(x)}{L(x)T(y)}.}
+  //'    Only the endpoint usage flags matter. A screened finite self-move
+  //'    can defer and skip the full evaluation.
+  //' 3. For exchange use `eval_likelihood()` at the two endpoints. With
+  //'    forward auxiliary law \eqn{f} and paired reverse law \eqn{g}, add
+  //'    \eqn{\log(g/f)} to the preceding expression. `step.correction`
+  //'    already contains the entire result. Accept when log uniform is
+  //'    below `change`, otherwise restore the graph and `x`.
+  //' 4. Apply any separate shift, scale or budget move to the resulting
+  //'    state. Outside adaptation count each sweep correction once, including
+  //'    one simulated attempt if any child drew auxiliaries or reached its cap.
+  //' 5. During adaptation learn widths and optional axes. After 50 ordinary
+  //'    correction attempts compare the accepted fraction raised to
+  //'    \eqn{1/d} with `threshold`, using at most four directions and one for
+  //'    elliptical slices. A low rate selects full updates. Freeze this choice
+  //'    and the widths and axes before retained sampling.
+  //'
+  //' @section What must not change:
+  //' Do not add prior or transport terms a second time. Count attempted
+  //' simulation separately from ordinary warm-up and never treat an
+  //' auxiliary log ratio as a cached full conditional.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' * `tests/testthat/test-generic-samplers.R`
+  //' * `tests/testthat/test-cpp20-abi-codec.R`
+  //' * `maths/checks/sampler-maps.py`
+  //' @noRd
   void update(unsigned int chain, RNG* rng) override {
     Vec x(dimension);
     view->getValue(x, chain);

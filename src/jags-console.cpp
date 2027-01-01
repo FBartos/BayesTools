@@ -1192,8 +1192,7 @@ SEXP serialize_reports(const std::vector<bt::RecordPtr>& records, int sample_ste
   for (R_xlen_t k = 0; k < n; ++k) {
     const auto& s = *records[static_cast<std::size_t>(k)];
     SEXP entry = PROTECT(Rf_allocVector(VECSXP, 3));
-    // Keep the original report prefix for readers of saved executions.
-    const int count = s.exchange ? 13 : 11;
+    constexpr int count = 13;
     SEXP meta = PROTECT(Rf_allocVector(REALSXP, count));
     double fields[] = {
         static_cast<double>(s.id), static_cast<double>(s.chain), static_cast<double>(s.dimension),

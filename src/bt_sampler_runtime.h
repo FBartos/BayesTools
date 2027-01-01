@@ -22,7 +22,6 @@ struct Record {
   int warmAccepted = 0;
   int proposed = 0;
   int accepted = 0;
-  bool exchange = false;
   int simulated = 0;
   int simulatedAccepted = 0;
   int redraws = 0;

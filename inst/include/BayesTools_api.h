@@ -43,8 +43,6 @@ typedef struct bt_matrix_mut_v1 {
   int64_t col_stride;
 } bt_matrix_mut_v1;
 
-#define BT_HAS_EXCHANGE_REQUEST_V1 1
-
 /* An optional paired evaluation at the end of a proposal. The usual
    arguments and result still describe the current endpoint. Also return
    the log likelihood ratio less the log proposal-density ratio for this
@@ -70,7 +68,7 @@ typedef struct bt_proposal_grid_v1 {
   double log_weight_step;
   int32_t max_rules;
   int32_t used_surrogate;
-  /* Optional tail. A domain must check struct_size before reading it. */
+  /* Set pair only for the final evaluation of an exchange move. */
   int32_t exchange;
   bt_exchange_request_v1* pair;
 } bt_proposal_grid_v1;

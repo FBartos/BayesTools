@@ -7,7 +7,7 @@ Evaluate the collapsed likelihood for any change in the bias slope.
 | --- | --- |
 | Function | `bt::gaussian_slope()` in [src/gaussian_joint.h](../../src/gaussian_joint.h) |
 | Refers to | [`bt::GaussianClusters::integrate()`](bt__GaussianClusters__integrate.md), [`bt::gaussian_collapsed()`](bt__gaussian_collapsed.md) |
-| Referred to by | [`bt::gaussian_joint_update()`](bt__gaussian_joint_update.md) |
+| Referred to by | [`bt::Kernel::gaussian()`](bt__Kernel__gaussian.md), [`bt::gaussian_joint_update()`](bt__gaussian_joint_update.md) |
 | Name also occurs in | `src/gaussian_joint.h`, `src/samplers.cpp` |
 
 ## Model and estimand of the slope update
