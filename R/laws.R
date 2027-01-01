@@ -905,7 +905,7 @@ prior_jeffreys <- function(type = c("location", "scale", "gamma_shape")) {
 #' Student draws have the same marginals but change general contrasts.
 #'
 #' @section Decisions:
-#' None recorded
+#' `2027-01-01-contrasts-decide-the-prior-family`
 #'
 #' @section Checks:
 #' `tests/testthat/test-structured-laws.R`, `tests/testthat/test-joint-design.R`
@@ -999,6 +999,7 @@ prior_factor <- function(distribution, parameters, truncation = list(lower = -In
     .law_error(paste0("The ", contrast, " contrasts require a univariate prior distribution."))
   }
   law <- prior(if (normal) "normal" else if (point) "point" else key, parameters, truncation, prior_weights)
+  if (inherits(law, "bt_dirichlet")) .law_error("A Dirichlet law is not a prior of the coefficients of a factor.")
   if (centered && !normal && !law$distribution %in% c("point", "flat")) {
     .law_error(paste0("The ", contrast, " contrasts require a multivariate prior distribution: \"mnormal\", \"mt\" or \"mcauchy\"."))
   }

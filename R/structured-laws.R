@@ -571,9 +571,11 @@ prior_g <- function(g = prior("invgamma", list(1/2, 1/16)), terms = NULL, sigma 
 #' @section What must not change:
 #' Independent component choices per coordinate do not give a common scale.
 #' A prior that does not fit the contrasts is refused and never converted.
-#' `bt_expand_priors()` checks scalar term assignments. Direct expansion in
-#' `bt_regression()` checks only laws with a declared contrast. Conditional
-#' laws of variance budgets follow their own contrast rules.
+#' `bt_expand_priors()` and `bt_regression()` check every law that is stated for
+#' a term. The conditional laws of `bt_r2_coefficients()` carry an attribute
+#' that exempts them, because a variance budget has its own contrasts. In
+#' `bt_regression()` a scalar law under the ID of a coefficient is not checked.
+#' The name of a term with one coefficient is also its ID.
 #'
 #' @section Decisions:
 #' `2026-10-31-centered-contrasts-have-a-fixed-basis`,
@@ -637,8 +639,8 @@ prior_g <- function(g = prior("invgamma", list(1/2, 1/16)), terms = NULL, sigma 
   .model_stop(text, c("BayesTools_contrast_prior", "BayesTools_structured_law_error"))
 }
 
-# Scalar laws are checked for the terms in 'assigned' only. In a model they can
-# also be the conditional laws of a variance budget, which has its own contrasts.
+# Scalar laws are checked for the coefficients in 'assigned' only, which excludes
+# the conditional laws of a variance budget.
 # See `.basis_invariant()` for terms with both kinds of contrasts.
 .check_term_priors <- function(design, laws, assigned = character()) {
   laws <- laws[!vapply(laws, function(law) is.null(law$contrast), logical(1)) | names(laws) %in% assigned]
@@ -719,7 +721,10 @@ bt_expand_priors <- function(design, priors) .expand_priors(design, priors, stat
     }
     if (is_term) {
       ids <- design$ids[design$terms == key]
-      assigned <- c(assigned, ids)
+      # A law of a variance budget is conditional on its amounts, not a term prior.
+      conditional <- isTRUE(attr(law, "conditional", exact = TRUE))
+      attr(law, "conditional") <- NULL
+      if (stated || !conditional && !key %in% design$ids) assigned <- c(assigned, ids)
     } else if (!key %in% c(design$ids, extra) && identical(law$distribution, "regularized") &&
                is.null(law$factor_law)) {
       if (is.null(law$terms)) {
@@ -739,7 +744,7 @@ bt_expand_priors <- function(design, priors) .expand_priors(design, priors, stat
     default$terms <- unique(design$terms[design$ids %in% ids])
     out[ids] <- rep(list(default), length(ids))
   }
-  .check_term_priors(design, out, if (stated) assigned)
+  .check_term_priors(design, out, assigned)
   out
 }
 

@@ -222,6 +222,38 @@ test_that("the contrasts of a term decide between univariate and multivariate pr
   expect_error(expand(prior("laplace", list(0, 1)), "f", "meandif"), "prior_regularized", class = bad)
 })
 
+test_that("models refuse term priors that do not fit the contrasts of their design", {
+  d <- data.frame(f = factor(rep(c("a", "b", "c"), 2)), x = c(1, 3, 2, 5, 4, 7), y = 0)
+  normal <- prior("normal", list(0, .5))
+  joint <- prior_factor("mnormal", list(0, .5), contrast = "meandif")
+  difference <- prior_factor("normal", list(.3, .5), contrast = "treatment")
+  sd <- prior("normal", list(0, 1), list(0, Inf))
+  code <- "for(i in 1:N){ y[i] ~ dnorm(eta[i], 1) }"
+  bad <- "BayesTools_contrast_prior"
+  design <- function(contrast, ...) bt_design(~ f, d, contrast = contrast, ...)
+  fit <- function(law, contrast = "meandif", nulls = list()) bt_regression(design(contrast), code, list(y = d$y), list(intercept = normal, f = law), nulls)
+  for (law in list(normal, prior("t", list(0, .5, 4)), prior("point", list(.2)))) expect_error(fit(law), "multivariate prior", class = bad)
+  expect_error(fit(joint, nulls = list(f = normal)), "multivariate prior", class = bad)
+  expect_error(fit(joint, "treatment"), "univariate prior", class = bad)
+  expect_s3_class(fit(joint, nulls = list(f = prior("point", list(0)))), "bt_model")
+  # a common scale and the scale of one component
+  spread <- "for(i in 1:N){ y[i] ~ dnorm(eta[i], pow(spread[i], -2)) }"
+  scaled <- function(law, contrast, component) {
+    scale <- design(contrast, prefix = "s")
+    ids <- scale$ids[-1L]
+    laws <- c(list(intercept = normal, tau = sd), stats::setNames(rep(list(law), length(ids)), ids))
+    root <- list(id = "tau", node = "spread", prefix = "tau:", design = scale, ids = ids, groups = paste0("tau:", scale$terms[-1L]))
+    if (component) bt_regression(bt_design(~ 1, d), spread, list(y = d$y), laws, component_scales = list(tau = root)) else
+      bt_regression(bt_design(~ 1, d), spread, list(y = d$y), laws, scale = scale)
+  }
+  for (component in c(TRUE, FALSE)) {
+    expect_error(scaled(difference, "meandif", component), "multivariate prior", class = bad)
+    expect_error(scaled(joint, "treatment", component), "univariate prior", class = bad)
+    expect_s3_class(scaled(joint, "meandif", component), "bt_model")
+    expect_s3_class(scaled(difference, "treatment", component), "bt_model")
+  }
+})
+
 test_that("a mixture with a point at zero is a gate of its other components", {
   zero <- prior("point", list(0), prior_weights = 3)
   normal <- prior("normal", list(0, 1))
