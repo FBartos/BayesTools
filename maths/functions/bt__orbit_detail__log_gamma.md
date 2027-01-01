@@ -8,7 +8,7 @@ Draws amounts and Beta ratios for [`orbit_proposal()`](bt__orbit_proposal.md).
 | Function | `bt::orbit_detail::log_gamma()` in [src/orbit.h](../../src/orbit.h) |
 | Refers to | [`bt::orbit_proposal()`](bt__orbit_proposal.md) |
 | Referred to by | [`bt::orbit_proposal()`](bt__orbit_proposal.md) |
-| Name also occurs in | `src/gaussian-nodes.cpp`, `src/latent_rows.h`, `src/log_gamma_mixture.h`, `src/orbit.h` |
+| Name also occurs in | `src/budget_sweep.h`, `src/gaussian-nodes.cpp`, `src/latent_rows.h`, `src/log_gamma_mixture.h`, `src/orbit.h` |
 
 ## Model and estimand of a log amount
 

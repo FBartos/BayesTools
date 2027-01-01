@@ -7,7 +7,7 @@ Supplies reflection limits for density estimates of coefficients or effects.
 | --- | --- |
 | Function | `bt_continuous_support()` in [R/linear.R](../../R/linear.R) |
 | Refers to | [`.budget_range()`](dot-budget_range.md), [`.linear_states()`](dot-linear_states.md), [`.structured_limits()`](dot-structured_limits.md), [`bt_on_bounds()`](bt_on_bounds.md) |
-| Referred to by | [`.structured_limits()`](dot-structured_limits.md) |
+| Referred to by | [`.structured_limits()`](dot-structured_limits.md), [`bt_affine()`](bt_affine.md) |
 | Name also occurs in | none |
 
 ## Model and estimand of continuous support

@@ -1,6 +1,4 @@
-// Standalone chain of the budget updates in budget_sweep.h for a fixed
-// Gaussian likelihood. The package tests compare it with the prior and with
-// numerical integration.
+// Test entry point for the updates in budget_sweep.h.
 #define R_NO_REMAP
 #include <R.h>
 #include <Rinternals.h>
@@ -10,9 +8,42 @@
 #include "budget_sweep.h"
 #include "r_native_rng.h"
 
-// units: list(alpha, fixed, random, c, d, columns, map, open); prior: c(a, b,
-// redistribute); 'open' states whether a random half is open and 'odds' are
-// the prior log odds of the fixed gates.
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
+//' Standalone Gaussian budget chain
+//'
+//' Exposes one sweep for comparison with independent integrals.
+//'
+//' @section Model and estimand of the budget chain:
+//' For the prior in `log_parts()`, hold the random gates (`open`) fixed
+//' and give fixed gates independent prior log odds `odds`. In residual
+//' units the coefficient vector \eqn{e} follows the exact direction law of
+//' `bt_r2_coefficients()`, with zero blocks for closed fixed gates.
+//' Preserve the posterior proportional to the prior times
+//' \deqn{\exp(g^\top e-e^\top P e/2).}
+//'
+//' @section Derivation:
+//' 1. Read \eqn{a,b} and the redistribution flag from `prior_`. Sum the
+//'    unit concentrations for \eqn{A}. Apply `update_fixed()` to each
+//'    fixed term given all the others.
+//' 2. No random variance enters this test likelihood. Draw a closed random
+//'    part by the independence step of `Envelope::build()` or update an open
+//'    one by `budget::slice()` in log length. Then use `refresh_closed()`.
+//'    Each step preserves its conditional, hence the sweep preserves the joint.
+//' 3. Each column records the fixed gates, `f`, `h`, `e` and the cumulative
+//'    accepted fraction of fixed length refreshes (`counts`).
+//'
+//' @section What must not change:
+//' Keep the latent amounts of closed parts. The fraction excludes gate
+//' selection and is undefined without fixed proposals.
+//'
+//' @section Decisions:
+//' None recorded
+//'
+//' @section Checks:
+//' * `tests/testthat/test-gaussian-sampler.R`
+//' * `tests/testthat/test-maths-budget-gates.R`
+//' @noRd
 extern "C" SEXP bt_budget_chain(SEXP units, SEXP prior_, SEXP P, SEXP g, SEXP odds, SEXP n_) {
   using namespace bt::budget;
   using bt::r::field;

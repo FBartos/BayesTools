@@ -9,7 +9,7 @@ rates and the probit moment approximation.
 | Function | `bt::polya::gamma()` in [src/polya_gamma.h](../../src/polya_gamma.h) |
 | Refers to | none |
 | Referred to by | none |
-| Name also occurs in | `.bt_component_open_limit()`, `.budget_simulation()`, `.conv_end_asymp()`, `.conv_end_order()`, `.conv_law_tails()`, `.conv_log_density()`, `.law_parameters()`, `.ordered_inv_abs_moment()`, `.row_response()`, `.sampler_budget()`, `.sampler_normal()`, `.structured_bridge()`, `bt_program()`, `bt_r2_orbit()`, `src/bt_allocation_conv.h`, `src/gaussian-nodes.cpp`, `src/gaussian_reduced.h`, `src/latent_rows.h`, `src/log_gamma_mixture.h`, `src/normal-sweep.cpp`, `src/normal_sweep.h`, `src/polya_gamma.h`, `src/row_families.h`, `src/row_updates.h`, `src/samplers.cpp` |
+| Name also occurs in | `.bt_component_open_limit()`, `.budget_simulation()`, `.conv_end_asymp()`, `.conv_end_order()`, `.conv_law_tails()`, `.conv_log_density()`, `.law_parameters()`, `.ordered_inv_abs_moment()`, `.row_response()`, `.sampler_budget()`, `.sampler_normal()`, `.structured_bridge()`, `bt_program()`, `bt_r2_orbit()`, `src/bt_allocation_conv.h`, `src/gaussian-nodes.cpp`, `src/gaussian_reduced.h`, `src/latent_rows.h`, `src/log_gamma_mixture.h`, `src/normal_sweep.h`, `src/polya_gamma.h`, `src/row_families.h`, `src/row_updates.h`, `src/samplers.cpp` |
 
 ## Model and estimand of a gamma draw
 
