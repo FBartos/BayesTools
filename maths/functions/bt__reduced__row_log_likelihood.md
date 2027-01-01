@@ -8,7 +8,7 @@ Supplies the shape and proposal calculations and [`bt::reduced::GroupQuadrature:
 | Function | `bt::reduced::row_log_likelihood()` in [src/latent_rows.h](../../src/latent_rows.h) |
 | Refers to | [`bt::reduced::GroupQuadrature::integrate()`](bt__reduced__GroupQuadrature__integrate.md), [`bt::rows::log_density()`](bt__rows__log_density.md), [`bt_latent_gaussian()`](bt_latent_gaussian.md) |
 | Referred to by | [`bt::reduced::GroupQuadrature::integrate()`](bt__reduced__GroupQuadrature__integrate.md), [`bt::reduced::ShapeProfile::operator()`](bt__reduced__ShapeProfile__operator.md), [`bt::reduced::Surrogate::fit()`](bt__reduced__Surrogate__fit.md), [`bt::reduced::row_slopes()`](bt__reduced__row_slopes.md) |
-| Name also occurs in | `src/gaussian-nodes.cpp`, `src/group_quadrature.h`, `src/latent_rows.h` |
+| Name also occurs in | `src/deleted_rows.h`, `src/gaussian-nodes.cpp`, `src/group_quadrature.h`, `src/latent_rows.h` |
 
 ## Model and estimand of the predictor-dependent score
 

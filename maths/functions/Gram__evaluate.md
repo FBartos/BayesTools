@@ -8,7 +8,7 @@ Maps the open coordinates of a structured regression prior through `btgram`.
 | Function | `Gram::evaluate()` in [src/gaussian-nodes.cpp](../../src/gaussian-nodes.cpp) |
 | Refers to | none |
 | Referred to by | none |
-| Name also occurs in | `.smooth_bind()`, `.transform_bind()`, `.transform_values()`, `bt_covariance_at()`, `bt_gaussian_inclusion()`, `bt_gaussian_ordinate()`, `bt_group_loglik()`, `bt_hypothesis()`, `bt_linear_probability()`, `src/budget_sweep.h`, `src/effect-moves.cpp`, `src/gaussian-nodes.cpp`, `src/jags-target.cpp`, `src/log_gamma_mixture.h`, `src/mode-jumps.cpp`, `src/reduced-sampler.cpp`, `src/row_nodes.h` |
+| Name also occurs in | `.smooth_bind()`, `.transform_bind()`, `.transform_values()`, `bt_averaged_loglik()`, `bt_covariance_at()`, `bt_gaussian_inclusion()`, `bt_gaussian_ordinate()`, `bt_group_loglik()`, `bt_hypothesis()`, `bt_linear_probability()`, `src/budget_sweep.h`, `src/effect-moves.cpp`, `src/gaussian-nodes.cpp`, `src/jags-target.cpp`, `src/log_gamma_mixture.h`, `src/mode-jumps.cpp`, `src/reduced-sampler.cpp`, `src/row-families.cpp`, `src/row_nodes.h` |
 
 ## Model and estimand of the active prior
 

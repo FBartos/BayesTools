@@ -9,7 +9,7 @@ The sampler rebuilds the Gaussian statistics when the latent variables change.
 | Function | `bt_latent_gaussian()` in [R/gaussian.R](../../R/gaussian.R) |
 | Refers to | [`bt::reduced::reduce()`](bt__reduced__reduce.md), [`bt_gaussian()`](bt_gaussian.md), [`bt_gaussian_effects()`](bt_gaussian_effects.md), [`bt_group_loglik()`](bt_group_loglik.md), [`bt_regression()`](bt_regression.md), [`bt_shape_ordinate()`](bt_shape_ordinate.md) |
 | Referred to by | [`.likelihood_draws()`](dot-likelihood_draws.md), [`LatentSampler::update()`](LatentSampler__update.md), [`bt::reduced::RowLaw::draw()`](bt__reduced__RowLaw__draw.md), [`bt::reduced::Surrogate::fit()`](bt__reduced__Surrogate__fit.md), [`bt::reduced::linear_predictor()`](bt__reduced__linear_predictor.md), [`bt::reduced::reduce()`](bt__reduced__reduce.md), [`bt::reduced::row_log_likelihood()`](bt__reduced__row_log_likelihood.md), [`bt::reduced::row_slopes()`](bt__reduced__row_slopes.md), [`bt_group_loglik()`](bt_group_loglik.md), [`bt_regression()`](bt_regression.md), [`bt_shape_ordinate()`](bt_shape_ordinate.md) |
-| Name also occurs in | `.latent_check()`, `.likelihood_draws()`, `src/gaussian-nodes.cpp`, `src/gaussian_reduced.h`, `src/latent_rows.h` |
+| Name also occurs in | `.latent_check()`, `.likelihood_draws()`, `src/deleted_rows.h`, `src/gaussian-nodes.cpp`, `src/gaussian_reduced.h`, `src/latent_rows.h` |
 
 ## Model and estimand of the latent Gaussian form
 
