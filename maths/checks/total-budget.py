@@ -51,6 +51,15 @@ below = lambda y: mp.quad(lambda x: (1 if y >= x else mp.betainc(2, 3, 0, y / x,
                           x**mp.mpf("0.5") * (1 - x)**mp.mpf("1.5") / mp.beta(1.5, 2.5), [0, y, 1])
 results["share of open terms"] = abs(mp.diff(below, value, h=mp.mpf("1e-4")) - product) < 1e-5
 
+# Removed shares: (T, R) -> (T sqrt(1 - R (1 - x)), R x / (1 - R + R x)) given the part x of the open terms
+t, x, rho = sp.symbols("t x rho", positive=True)
+k = 1 - r + r / x
+T_declared, R_declared = t * sp.sqrt(k), r / (x * k)
+results["realized total"] = sp.simplify(T_declared**2 * (1 - R_declared * (1 - x)) - t**2) == 0
+results["realized share"] = sp.simplify(R_declared * x / (1 - R_declared + R_declared * x) - r) == 0
+change = sp.Matrix([T_declared, R_declared]).jacobian([t, r]).det()
+results["removed shares"] = sp.simplify(change - 1 / (x * k**sp.Rational(3, 2))) == 0
+
 for name, holds in results.items():
     print(name, bool(holds))
 raise SystemExit(0 if all(bool(x) for x in results.values()) else 1)

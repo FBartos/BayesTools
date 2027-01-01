@@ -10,20 +10,21 @@
 
 ## Model and estimand of the realized share
 
-In [`bt_total_budget()`](bt_total_budget.md) return the prior of $`R^*=\sum_jV_j/T^2`$ given
+In [`bt_total_budget()`](bt_total_budget.md) return the prior of $`R^*=\sum_jV_j/T_*^2`$ given
 $`T>0`$ and at least one open term. Its weight is the probability of an open
 term given $`T>0`$. Without an open term the share is zero.
 
 ## Derivation
 
 1. Under redistribution $`R^*=R`$. Under absorption $`R^*=RX`$ with
-   $`X=\sum_jg_j\phi_j`$, see [`.budget_share_density()`](dot-budget_share_density.md).
+   $`X=\sum_jg_j\phi_j`$. Under removal $`R^*=RX/(1-R+RX)`$. See [`.budget_share_density()`](dot-budget_share_density.md).
 2. The weight is one minus the probability that all terms are closed while the
    total is open, divided by `total_inclusion`. It is one if a term is always open.
 
 ## What must not change
 
-$`T`$ and $`R^*`$ are independent given the gates.
+$`T`$ and $`R^*`$ are independent given the gates. $`T_*`$ and $`R^*`$ are
+dependent under removal with a closed term.
 
 ## Decisions
 

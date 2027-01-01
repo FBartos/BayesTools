@@ -26,6 +26,9 @@ The limit of $`f_Y(y)`$ of [`.budget_factor()`](dot-budget_factor.md) for $`y\to
 4. If $`T`$ is the factor of order one, the limit is
    $`f_T(0)\mathrm E|Q|^{-1}`$. If $`Q`$ has both signs, only half of the
    draws contribute on each side of zero, and the mean of both limits is returned.
+5. The realized total under removal is small if $`T`$ is, or if $`1-R`$ and the part
+   $`X`$ of the open terms both are. The orders of these two add up. Without an open term
+   $`X`$ is zero.
 
 ## What must not change
 
