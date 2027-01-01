@@ -154,3 +154,33 @@ test_that("nodes average the square of a mean with a log link", {
     expect_equal(log(moments), -(1:3) + (1:3)^2 * loading^2 / 2, tolerance = 1e-6)
   }
 })
+
+test_that("large groups with slopes have exact scores", {
+  n <- 150
+  x <- seq(-1, 1, length.out = n)
+  center <- -.5 + .4 * x
+  loading <- .6 + .3 * x
+  u <- (seq_len(n) * 0.618034) %% 1
+  p <- stats::plogis(center + .5 * loading)
+  tau <- c(-.5, .8)
+  cases <- list(
+    logit = list(as.numeric(u < p), function(y, x) stats::dbinom(y, 1, stats::plogis(x), log = TRUE)),
+    poisson = list(stats::qpois(u, exp(center)), function(y, x) stats::dpois(y, exp(x), log = TRUE)),
+    negbinomial = list(stats::qnbinom(u, size = 3, mu = exp(center)), function(y, x) stats::dnbinom(y, size = 3, mu = exp(x), log = TRUE), list(shape = 3)),
+    gamma = list(stats::qgamma(u, 3, 3 / exp(center)), function(y, x) stats::dgamma(y, 3, 3 / exp(x), log = TRUE), list(shape = 3)),
+    student = list(center + .3 * stats::qt(u, 4), function(y, x) stats::dt((y - x) / .3, 4, log = TRUE) - log(.3), list(sigma = .3, nu = 4)),
+    cumulative_logit = list(1 + (u > .4) + (u > .7), function(y, x) {
+      bounds <- c(-Inf, tau, Inf)
+      log(stats::plogis(bounds[y + 1] - x) - stats::plogis(bounds[y] - x))
+    }, list(disc = 1, threshold1 = tau[1], threshold2 = tau[2]), 3)
+  )
+  for (family in names(cases)) {
+    case <- cases[[family]]
+    arguments <- list(case[[1L]], family, matrix(center), matrix(loading), parameters = if (length(case) > 2L) case[[3L]] else list(), size = if (length(case) > 3L) case[[4L]])
+    all <- do.call(bt_deleted_loglik, arguments)
+    exact <- deleted_reference(function(x, j) case[[2L]](case[[1L]][j], x), center, loading, 140L)[["score"]]
+    expect_lt(abs(all[140L] - exact), 1e-5)
+    # one or all deletions use different sums
+    expect_equal(do.call(bt_deleted_loglik, c(arguments, list(deleted = 140L)))[1L], all[140L], tolerance = 1e-10)
+  }
+})

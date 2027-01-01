@@ -87,6 +87,8 @@ extern "C" SEXP bt_deleted_rows(SEXP law, SEXP y, SEXP size, SEXP center, SEXP l
       double trials = 0.;
       for (std::size_t i = 0; i < n; ++i) trials += REAL(size)[i];
       trials = std::max(1., std::log(trials));
+      bool common = true;
+      for (std::size_t j = 0; j < m; ++j) common = common && !Rf_isMatrix(VECTOR_ELT(parameters, static_cast<int>(j)));
       Vec value, z, last(width), top(width + moments), before(width + moments), now(width + moments);
       for (std::size_t s = 0; s < draws; ++s) {
         const double *c = REAL(center) + n*s, *M = REAL(loading) + n*s;
@@ -95,8 +97,8 @@ extern "C" SEXP bt_deleted_rows(SEXP law, SEXP y, SEXP size, SEXP center, SEXP l
           const bool by_row = Rf_isMatrix(own_values);
           for (std::size_t i = 0; i < n; ++i) rows.x[i*(m + 1) + j + 1] = REAL(own_values)[by_row ? i + n*s : s];
         }
-        rows.update();
-        integrand.set(c, M);
+        rows.update(common);
+        integrand.set(c, M, REAL(start)[s]);
 
         // Newton steps from the start place the first node near a maximum.
         double widest = 0.;
@@ -163,6 +165,8 @@ extern "C" SEXP bt_deleted_rows(SEXP law, SEXP y, SEXP size, SEXP center, SEXP l
         evaluate(center_node, 0);
         top = now;
         const Vec first = now;
+        double extra = 0.;
+        for (std::size_t k = 0; k < moments; ++k) extra = std::max(extra, power*std::abs(M[INTEGER(own)[k] - 1]));
         for (int side = -1; side < 2; side += 2) {
           integrand.side();
           before = first;
@@ -177,6 +181,10 @@ extern "C" SEXP bt_deleted_rows(SEXP law, SEXP y, SEXP size, SEXP center, SEXP l
             }
             before = now;
             if (!more) break;
+            // Nodes at which every integrand is negligible
+            double room = HUGE_VAL;
+            for (std::size_t j = 0; j < now.size(); ++j) room = std::min(room, top[j] - 20. - now[j]);
+            k += static_cast<int>(integrand.skip(node, side, step, room, extra));
           }
         }
 
@@ -185,8 +193,7 @@ extern "C" SEXP bt_deleted_rows(SEXP law, SEXP y, SEXP size, SEXP center, SEXP l
         Vec sum(width, 0.);
         for (std::size_t q = 0; q < size_z; ++q) for (std::size_t k = 0; k < width; ++k) sum[k] += std::exp(value[q*width + k] - top[k]);
         for (std::size_t k = 0; k < count; ++k) {
-          const std::size_t i = INTEGER(own)[k] - 1;
-          REAL(VECTOR_ELT(out, 0))[k + count*s] = top[0] + std::log(sum[0]) - top[k + 1] - std::log(sum[k + 1]) + rows.rest(i);
+          REAL(VECTOR_ELT(out, 0))[k + count*s] = top[0] + std::log(sum[0]) - top[k + 1] - std::log(sum[k + 1]) + integrand.rest(k);
         }
         if (!nodes) continue;
         // Nodes that matter for any deletion, for the density of a deleted row, or for the moments of its mean, and all between them

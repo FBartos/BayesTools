@@ -23,12 +23,17 @@
 #'    \eqn{1/\log N}, and \eqn{\Phi(x)^N} within \eqn{1/\sqrt{2\log N}}.
 #' 3. A product of densities without a concave logarithm can have several modes. Each lies between zero and the values of
 #'    \eqn{z} at which single rows peak, and the nodes cover all of these within ten prior SDs. For Student errors \eqn{P} is at least
-#'    \eqn{1+\sum_jM_j^2/s_j^2}, because another mode can be narrower than the one of step 2.
+#'    \eqn{1+\sum_jM_j^2/s_j^2}, because another mode can be narrower than the one of step 2. The slope of a Student log density
+#'    in \eqn{z} is at most \eqn{(\nu_j+1)|M_j|/(2\sigma_j\sqrt{\nu_j})}. Nodes at which this bound keeps every integrand below
+#'    \eqn{e^{-20}} of its maximum are left out.
 #' 4. Nodes are added on each side until every integrand decreases and is below \eqn{e^{-20}} of its maximum.
 #' 5. The weights of `nodes` are the normalized second integrand, so that they average functions of \eqn{z} over
 #'    \eqn{p(z\mid y_{-i})}. With a log link the square of the mean is proportional to \eqn{e^{2M_iz}}, and the variance
 #'    of an inverse Gaussian response to \eqn{e^{3M_iz}}. The rule of step 4 also applies to the product with the second integrand.
-#' 6. Poisson and logit rows depend on \eqn{z} through \eqn{e^{c_j+M_jz}}, which changes by a constant factor between nodes.
+#' 6. With \eqn{\eta=c_j+M_jz}, the log densities of Poisson, logit, negative binomial, gamma, inverse Gaussian and cumulative logit
+#'    rows are \eqn{a_j\eta-\sum_kw_{jk}g_{jk}(e^{p_{jk}+q_{jk}\eta})} and a constant, with \eqn{g(u)=u} or \eqn{\log(1+u)}. Each exponential
+#'    changes by a constant factor between nodes, and logarithms with weight one are the logarithm of a product. Student rows have
+#'    \eqn{-w_j\log(1+r_j^2)} with \eqn{r_j} linear in \eqn{z}.
 #'
 #' @section What must not change:
 #' Both integrals use the same nodes, and the placement of the nodes has no effect on the target.
