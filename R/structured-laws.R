@@ -601,6 +601,13 @@ prior_g <- function(g = prior("invgamma", list(1/2, 1/16)), terms = NULL, sigma 
       if (!.contrast_prior(law, length(centered) > 0L)) {
         .stop_contrast_prior(term, law, if (length(centered)) centered else other, coding)
       }
+      # A univariate prior is the same for treatment and the independent contrasts of R parsing.
+      fitted <- c(coding, if (length(design$promoted[[term]])) "treatment")
+      if (!is.null(law$contrast) && !inherits(law, "structured_law") && !(law$distribution == "point" && law$lower == 0) && !law$contrast %in% fitted) {
+        .model_stop(paste0("The prior of ", term, " has ", law$contrast, " contrasts, and the contrasts of the model are ",
+                           paste(unique(coding), "for", vapply(unique(coding), function(own) paste(names(coding)[coding == own], collapse = " and "), ""), collapse = " and "),
+                           ". Use a prior with contrast = \"", coding[[1L]], "\"."), c("BayesTools_contrast_prior", "BayesTools_structured_law_error"))
+      }
     }
   }
 }

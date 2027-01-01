@@ -911,7 +911,8 @@ bt_design <- function(formula, data, prefix = "mu", scale = TRUE, contrast = "me
     combinations = .design_combinations(input, transforms, data),
     levels = levels, contrast = coding, contrasts = codes, means = means, sds = sds, weights = weights,
     random = random, scaled = scale, centered = center,
-    center = replace(means, !rep(center, lengths(numeric)), 0), scale = replace(1 + 0 * means, scaled, sds[scaled]),
+    # A predictor that is centered in the data has a mean of zero up to rounding.
+    center = replace(means, !rep(center, lengths(numeric)) | abs(means) <= 1e-8 * sds, 0), scale = replace(1 + 0 * means, scaled, sds[scaled]),
     version = 2L))
   fields$matrix <- .design_matrix(fields, data)
   if (by_column) {
@@ -1570,4 +1571,49 @@ bt_original_designs <- function(designs, data) {
   lapply(unname(split(seq_along(designs), factor(group, unique(group)))), function(own) {
     c(list(blocks = own), .complete_designs(unname(designs[own]), data))
   })
+}
+
+#' Note on the terms that a conversion to original units adds
+#'
+#' Describe the coefficients in original units of terms that the formula does not have.
+#'
+#' @param original A record of [bt_original_designs()], or the result of [bt_original_design()].
+#' @param designs List of the fitted designs of the columns of its `basis`, or a single design.
+#' @param subject Start of the sentence, such as `"The random effects of g leave out"`.
+#'
+#' @details
+#' Predictors that are centered for the fit move a part of an interaction to
+#' its lower-order terms, as in \eqn{(x-m)(z-k)=xz-kx-mz+mk}. The original units therefore have
+#' coefficients of `x` and `z` for `~ 1 + x:z`. If each of them is a multiple of one fitted coefficient, their
+#' tests are the same.
+#'
+#' @returns A list with the names of the `added` terms, those of the fitted `sources`
+#'   and the `note`, or `NULL` if the conversion adds no term.
+#' @seealso [bt_original_design()], [bt_restrictions()]
+#' @examples
+#' data <- data.frame(x = 1:6, z = c(2, 5, 3, 7, 1, 4))
+#' design <- bt_design(~ x:z, data)
+#' bt_added_terms(bt_original_design(design, data), design)$note
+bt_added_terms <- function(original, designs, subject = "The formula leaves out") {
+  if (inherits(designs, "bt_design")) designs <- list(designs)
+  basis <- original$basis
+  key <- function(terms) vapply(strsplit(terms, ":", fixed = TRUE), function(axes) paste(sort(axes), collapse = ":"), "")
+  rows <- original$design$terms
+  columns <- unlist(lapply(designs, `[[`, "terms"))
+  if (!is.matrix(basis) || nrow(basis) != length(rows) || ncol(basis) != length(columns)) .design_stop("Supply the fitted designs of the basis.")
+  new <- !key(rows) %in% key(columns) & rowSums(basis != 0) > 0
+  if (!any(new)) return(NULL)
+  added <- unique(rows[new])
+  sources <- unique(columns[colSums(basis[new, , drop = FALSE] != 0) > 0])
+  # One fitted coefficient decides each added row, and no other row of its term has a part of another one.
+  own <- key(rows) %in% key(sources)
+  single <- length(sources) == 1L && all(rowSums(basis[new | own, , drop = FALSE] != 0) <= 1)
+  and <- function(x) paste0(paste(utils::head(x, -1L), collapse = ", "), if (length(x) > 1L) " and ", utils::tail(x, 1L))
+  named <- function(terms) and(c(setdiff(terms, "intercept"), if ("intercept" %in% terms) "the intercept"))
+  centered <- unique(unlist(lapply(designs, function(own) names(Filter(function(columns) any(own$center[columns] != 0), own$numeric)))))
+  centered <- intersect(centered, unlist(strsplit(sources, ":", fixed = TRUE)))
+  note <- paste0(subject, " ", named(added), ". In original units ", if (length(added) > 1L) "they follow" else "it follows", " from ", and(sources), ", because ",
+                 and(centered), if (length(centered) > 1L) " were" else " was", " centered for the fit.",
+                 if (single) paste0(" The tests of ", named(c(added, sources)), " are the same test."))
+  list(added = added, sources = sources, note = note)
 }

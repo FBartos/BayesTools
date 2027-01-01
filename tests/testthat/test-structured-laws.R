@@ -204,6 +204,9 @@ test_that("the contrasts of a term decide between univariate and multivariate pr
   for (contrast in c("treatment", "independent")) for (term in terms) for (law in c(univariate, shared)) {
     expect_identical(unique(unname(expand(law, term, contrast))), list(law))
   }
+  # A prior of the same kind states another contrast than that of the model.
+  expect_error(expand(prior_factor("mnormal", list(0, .5), contrast = "orthonormal"), "f:x", "meandif"), "orthonormal contrasts.*meandif for f", class = bad)
+  expect_error(expand(prior_factor("normal", list(0, .5), contrast = "independent"), "f", "treatment"), "independent contrasts.*treatment for f", class = bad)
   # Numeric terms and coefficients named by their ID have no such rule.
   expect_named(expand(univariate[[3L]], "x", "meandif"), "mu_x")
   expect_named(expand(univariate[[5L]], "mu_f[1]", "meandif"), "mu_f[1]")

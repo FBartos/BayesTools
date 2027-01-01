@@ -343,3 +343,25 @@ test_that("the prior of a main effect sets the contrast of its factor", {
   expect_error(own(c(f = "meandif")), "State the contrast of h", class = "BayesTools_design_error")
   expect_error(own("sum"), class = "BayesTools_design_error")
 })
+
+test_that("the added terms of original units name their sources", {
+  data <- data.frame(x = c(1, 4, 2, 7, 3, 9), z = c(2, 5, 3, 7, 1, 4), f = factor(rep(c("a", "b", "c"), 2)))
+  added <- function(formula, ..., rows = data) {
+    design <- bt_design(formula, rows, ...)
+    bt_added_terms(bt_original_design(design, rows), design)
+  }
+  own <- added(~ x:z)
+  expect_setequal(own$added, c("x", "z"))
+  expect_identical(own$sources, "x:z")
+  expect_match(own$note, "leaves out x and z. In original units they follow from x:z, because x and z were centered for the fit. The tests of x, z and x:z are the same test.", fixed = TRUE)
+  # a sum of two coefficients has a test of its own
+  expect_no_match(added(~ x:z + x:f)$note, "same test")
+  expect_match(added(~ f:x)$note, "The tests of f and f:x are the same test", fixed = TRUE)
+  expect_match(added(~ 0 + x)$note, "leaves out the intercept. In original units it follows from x, because x was centered", fixed = TRUE)
+  expect_null(added(~ x * z))
+  expect_null(added(~ x:z, center = FALSE))
+  # predictors that are centered in the data
+  rows <- transform(data, x = x - mean(x), z = z - mean(z))
+  expect_null(added(~ x:z, rows = rows))
+  expect_identical(unname(bt_design(~ x, rows)$center), 0)
+})

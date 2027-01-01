@@ -51,7 +51,7 @@
 - Compile nested `random_variance_allocation()` declarations of random effects in a program with `bt_variance_allocation()`, and check them with `bt_allocation_tree()`.
 - Report the effects of a factor by level or by design column with `bt_coefficients()`, and the SDs, correlations and shares of its random effects with `bt_random_coefficients()`, `bt_random_values()` and `bt_random_shares()`.
 - Name design columns as in `f{1}` and `poly(x, 2)[1]`.
-- Express coefficients in original units when the formula omits lower-order terms of an interaction with `bt_original_design()`, and those of several random effects of one group with `bt_original_designs()`.
+- Express coefficients in original units when the formula omits lower-order terms of an interaction with `bt_original_design()`, and those of several random effects of one group with `bt_original_designs()`. `bt_added_terms()` names the terms that this adds.
 - Scale and center each predictor on its own, as in `bt_design(scale = c(x = TRUE, z = FALSE))`. Each factor has one contrast in all terms, which `bt_factor_contrasts()` takes from its prior or a setting.
 - Combine several factors with mean-difference or orthonormal contrasts in correlated random effects.
 - Compute the prior of a function of several parameters, such as an SD in original units, with `bt_derived_law()` and `bt_node_law()`.
