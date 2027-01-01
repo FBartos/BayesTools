@@ -946,6 +946,14 @@ test_that("the density of a residual SD integrates to one if it is infinite at z
   for (shape in c(.1, .5)) for (unit in c(1, 1.3, 3)) check(shape, unit = unit)
   for (upper in c(.5, .8)) for (unit in c(1, 1.3)) check(.1, upper, unit, n = 100)
   for (weight in c(1.3, 3)) check(.1, weight = weight)
+  # A total with a positive lower limit, where a share up to one still lets the residual reach zero
+  budget <- bt_total_budget(design, prior_R2(prior("beta", list(1, .05)), inclusion = .5, gate_action = "remove"), prior("uniform", list(.25, 1)))
+  tau <- stats::runif(100, .25, 1) * sqrt(1 - stats::rbeta(100, 1, .05))
+  plan <- bt_total_budget_plan(budget, 1.3 * tau, cbind(mu_x = 0, tau = tau), cbind(mu_x = 0, tau = rep(1 / 1.3, 100)), character(),
+                               function(i, value) numeric(length(i)), lower = 0)
+  expect_identical(range(plan$limits$lower), c(0, 0))
+  at <- c(.05, .2)
+  expect_equal(bt_ordinate(plan, 1.3 * at)$values * 1.3, .1 * at^-.9 * (1 - .25^.9) / (.75 * .9), tolerance = 1e-4)
 })
 
 test_that("the prior of a total without the shares of excluded terms is exact near zero", {

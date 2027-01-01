@@ -1344,12 +1344,10 @@ bt_total_budget_line <- function(budget, draws, direction, open = names(budget$t
     limits <- c(limits, list(removed * (residual - constant(budget$total$lower^2 * (1 - budget$share$upper))) + (1 - removed) * (total - constant(budget$total$lower^2))))
   }
   if (budget$total$upper < Inf) limits <- c(limits, list(cbind(rep(budget$total$upper^2, nrow(draws)), 0, 0) - total))
-  # A model without terms has no share, and a limit of zero would become positive by rounding.
-  some <- rowSums(open[, terms, drop = FALSE]) > 0
-  if (budget$share$upper < 1) limits <- c(limits, list(some * (budget$share$upper * total - explained)))
+  if (budget$share$upper < 1) limits <- c(limits, list(budget$share$upper * total - explained))
   if (budget$share$lower > 0) {
     # Without a term that leaves its part to the residual
-    known <- if (budget$redistribute) some else all
+    known <- if (budget$redistribute) rowSums(open[, terms, drop = FALSE]) > 0 else all
     limits <- c(limits, list(known * (explained - budget$share$lower * total)))
     if (budget$total$upper < Inf) limits <- c(limits, list(removed * (constant(budget$total$upper^2 * (1 - budget$share$lower)) - residual)))
   }
@@ -1620,8 +1618,10 @@ bt_total_budget_polar <- function(budget, part = c("total", "R2"), draws, open, 
   a <- pmax(q[, 1L], 0)
   b <- q[, 2L]
   c <- q[, 3L]
-  root <- sqrt(pmax(b^2 - 4 * a * c, 0))
-  crosses <- b^2 > 4 * a * c
+  discriminant <- b^2 - 4 * a * c
+  root <- sqrt(pmax(discriminant, 0))
+  # A square touches zero without crossing it, also if its discriminant has a rounding error.
+  crosses <- discriminant > 16 * .Machine$double.eps * b^2
   # Two forms of the roots without cancellation
   s <- -(b + ifelse(b >= 0, 1, -1) * root) / 2
   roots <- cbind(ifelse(c != 0, s / c, NA_real_), ifelse(s != 0, a / s, NA_real_))
