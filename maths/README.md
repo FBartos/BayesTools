@@ -23,6 +23,12 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | [`bt_autoextend()`](functions/bt_autoextend.md) | Stopping rule for sample extension |
 | [`bt_autofit()`](functions/bt_autofit.md) | Warm-up screening before posterior sampling |
 
+## R/averaged-loglik.R
+
+| Name | Computes |
+| --- | --- |
+| [`bt_averaged_loglik()`](functions/bt_averaged_loglik.md) | Integration over shared normal effects |
+
 ## R/bridge-product.R
 
 | Name | Computes |
@@ -92,6 +98,12 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | [`bt_covariance()`](functions/bt_covariance.md) | Covariance of random coefficients in observation order |
 | [`.structured_factor()`](functions/dot-structured_factor.md) | Triangular factor of a one-parameter correlation |
 | [`bt_correlation_factor()`](functions/bt_correlation_factor.md) | Correlation loadings with a shared switch |
+
+## R/deleted-loglik.R
+
+| Name | Computes |
+| --- | --- |
+| [`bt_deleted_loglik()`](functions/bt_deleted_loglik.md) | Density of an observation given the others with the same effect |
 
 ## R/density-ratio.R
 
