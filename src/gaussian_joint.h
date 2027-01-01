@@ -22,12 +22,14 @@ struct GaussianJointData {
 
 namespace gaussian_detail {
 
+// See gaussian_collapsed() for the factor, mode and log penalty.
 struct Conditional {
   std::vector<std::size_t> active;
   std::vector<double> lower, mode, residual;
   double penalty;
 };
 
+// See gaussian_joint_update() for the active set.
 inline bool included(const GaussianJointData& d, std::size_t j,
                      const std::vector<int>& gates) {
   const int group = d.group[j];
@@ -42,13 +44,51 @@ inline void require_finite(double x) {
 
 } // namespace gaussian_detail
 
-// A proposal may use the same observation blocks as the likelihood.
-// Work with L^-1(y - offset) and L^-1 X, where L L' = covariance.
-// Each block is stored as its order and its column-major entries. For
-// known covariance the compiler can supply L directly (negative order).
+// See apply() for the map of each column-major covariance block.
 struct GaussianWhitening {
   std::vector<double> y, X, unit, factor;
 
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Whitening a Gaussian proposal
+  //'
+  //' Supply unit-precision rows to the working regression in `fit_working_chart()`.
+  //'
+  //' @section Model and estimand of the working covariance:
+  //' For fixed parameters outside a gate, take working residuals
+  //' \eqn{r=y-o-X\beta-u e} with independent blocks
+  //' \eqn{r_b\sim N(0,V_b)}. The optional loading `extra_vec` multiplies one
+  //' cluster innovation within each block. Preserve the quadratic form and the
+  //' posterior odds between the transported states of `finite()`.
+  //'
+  //' @section Derivation:
+  //' 1. A positive block order supplies \eqn{V_b}. Factor its lower triangle as
+  //'    \eqn{V_b=L_b L_b^\top}. A negative order supplies `lower` \eqn{L_b} directly.
+  //' 2. Forward substitution on \eqn{y-o}, every column of `X` and any loading
+  //'    gives residual \eqn{L_b^{-1}r_b} at zero offset and unit precision.
+  //'    With \eqn{L} block diagonal the working density on the original rows is
+  //' \deqn{(2\pi)^{-n/2}|L|^{-1}\exp(-\|L^{-1}r\|^2/2).}
+  //' 3. For the gate move, `condition()` from `gaussian_collapsed()` gives
+  //'    mode \eqn{\hat v}, diagonal scaling \eqn{H} and precision factor \eqn{F}.
+  //'    Write the closed slab as \eqn{m+D z} with prior SD matrix \eqn{D}.
+  //'    Its open value and the absolute determinant of this change are
+  //' \deqn{m+DH^{-1}(\hat v+F^{-\top}z),\qquad J=1/(|H||F|).}
+  //' 4. Translating cluster innovations has unit Jacobian. For full graph
+  //'    densities \eqn{\pi_0,\pi_1} at the paired states the odds are
+  //'    \eqn{R=J\pi_1/\pi_0}. Enumeration selects open with probability
+  //'    \eqn{R/(1+R)}. This Gibbs proposal has acceptance probability one.
+  //'
+  //' @section What must not change:
+  //' Use the graph density even when the working covariance is approximate.
+  //' Only the slab Jacobian enters `log_jac`. Whitening changes the working
+  //' data, not the sampled coordinates.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-cpp20-abi-codec.R` and `maths/checks/gaussian-joint.wl`.
+  //' @noRd
   void apply(GaussianJointData& d, const double* block, std::size_t available,
              double* extra_vec = nullptr) {
     const std::size_t n = d.n;
@@ -101,9 +141,7 @@ struct GaussianWhitening {
   }
 };
 
-// Integrate a standard-normal innovation shared by each cluster. A running
-// scalar normal regression gives the triangular whitening of y and every
-// column of X in O(n p). Restore the innovations given the final location.
+// See integrate() for the cluster likelihood and conditional draw.
 struct GaussianClusters {
   std::vector<std::size_t> owner;
   std::vector<double> y, X, precision, information, score, gain;
@@ -119,7 +157,7 @@ struct GaussianClusters {
     information.resize(k);
   }
 
-  // The whitening of one more column, after integrate() of the same d
+  // See integrate() for the map of one more column of the same data.
   void transform(const GaussianJointData& d, const double* loading, const double* src, double* dest,
                  const double* offset = nullptr) {
     score.assign(information.size(), 0.);
@@ -131,6 +169,48 @@ struct GaussianClusters {
     }
   }
 
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Integrating one shared innovation per cluster
+  //'
+  //' Transform the rows for `gaussian_collapsed()` and save the conditional precision.
+  //'
+  //' @section Model and estimand of the cluster transformation:
+  //' Given coefficients and scales, write \eqn{r_i=y_i-o_i-X_i\beta=u_i e_g+\epsilon_i}
+  //' for `owner` \eqn{g}, `loading` \eqn{u_i}, independent \eqn{e_g\sim N(0,1)}
+  //' and independent errors \eqn{\epsilon_i\sim N(0,1/w_i)}.
+  //' Return independent rows with the same marginal likelihood as
+  //' `bt_gaussian_loglik()` for this model. `restore()` draws the innovations
+  //' given the final coefficients as in `bt_gaussian_effects()`.
+  //'
+  //' @section Derivation:
+  //' 1. Within each cluster start `information` \eqn{h=1} and `score` \eqn{b=0}.
+  //'    Before row \eqn{i}, the conditional law is \eqn{N(b/h,1/h)}.
+  //'    Set \eqn{a=\sqrt{w_i}u_i}, \eqn{h'=h+a^2}, \eqn{b'=b+w_i u_i r_i}.
+  //' 2. The following rotation of the two standardized residuals has determinant
+  //'    \eqn{(h+a^2)/h'=1}. It preserves their sum of squares.
+  //' \deqn{\frac{1}{\sqrt{h'}}\begin{pmatrix}\sqrt h&-a\\a&\sqrt h\end{pmatrix}
+  //' \begin{pmatrix}\sqrt h(e_g-b/h)\\\sqrt{w_i}(r_i-u_i e_g)\end{pmatrix}
+  //' =\begin{pmatrix}\sqrt{h'}(e_g-b'/h')\\\sqrt{w_i h/h'}(r_i-u_i b/h)\end{pmatrix}.}
+  //' 3. Integrating the first normal leaves `precision` \eqn{p_i=w_i h/h'}
+  //'    and residual \eqn{t_i=r_i-u_i b/h}. The unscaled row map is unit
+  //'    triangular. Its density on the original rows is
+  //' \deqn{(2\pi)^{-n/2}\prod_i\sqrt{p_i}\,\exp(-\tfrac12\sum_i p_i t_i^2),
+  //' \qquad \prod_i p_i=\prod_i w_i/\prod_g h_{g,\mathrm{final}}.}
+  //' 4. `transform()` applies this linear map separately to \eqn{y-o}, `X` and
+  //'    any slope using `gain` \eqn{u_i/h}. On the original rows `restore()`
+  //'    recomputes the final score and draws \eqn{b/h+\xi/\sqrt h}, \eqn{\xi\sim N(0,1)}.
+  //'
+  //' @section What must not change:
+  //' Accumulate scores from the input rows. Keep the precision determinant
+  //' when scales or loadings change.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-maths-gaussian-joint.R` and `maths/checks/gaussian-joint.wl`.
+  //' @noRd
   GaussianJointData integrate(GaussianJointData d, const double* loading) {
     std::fill(information.begin(), information.end(), 1.);
     y.resize(d.n);
@@ -155,6 +235,7 @@ struct GaussianClusters {
     return d;
   }
 
+  // See integrate() for the conditional law on the original rows.
   template<class RNG>
   void restore(const GaussianJointData& d, const double* loading, const int* gates,
                const double* beta, double* innovations, RNG& rng) {
@@ -186,9 +267,7 @@ struct GaussianJointWorkspace {
 
 namespace gaussian_detail {
 
-// Work in independent N(0,1) prior coordinates. With W = diag(precision),
-// A = sqrt(W) X diag(sd), divide columns by h_j = sqrt(1 + A_j' A_j).
-// The resulting precision has diagonal one, including empty columns.
+// See gaussian_collapsed() for the scaled columns and Gram matrix.
 inline void prepare(const GaussianJointData& d, GaussianJointWorkspace& w) {
   const std::size_t n = d.n, p = d.p;
   if (!n || !p || d.groups > p || std::max(n, p) > std::numeric_limits<std::size_t>::max() / p ||
@@ -244,6 +323,7 @@ inline void prepare(const GaussianJointData& d, GaussianJointWorkspace& w) {
   }
 }
 
+// See gaussian_collapsed() for the transpose solve used for modes and draws.
 inline void solve_transpose(const Conditional& fit, std::vector<double>& x) {
   const std::size_t k = fit.active.size();
   for (std::size_t j = k; j-- > 0;) {
@@ -253,12 +333,7 @@ inline void solve_transpose(const Conditional& fit, std::vector<double>& x) {
   }
 }
 
-// For the selected columns, beta = m + diag(sd / h) v.
-// Compute L L' = diag(1/h^2) + B' B with B = A diag(1/h).
-// The Gaussian integral is proportional to
-//   exp(-(||r - B v_hat||^2 + ||v_hat / h||^2)/2) / prod(h_j L_jj)
-// where r = sqrt(W) (y - offset - X m). Evaluating the residual avoids
-// subtracting nearly equal prior and fitted quadratic forms.
+// See gaussian_collapsed() for the active factorization and penalty.
 inline void condition(const GaussianJointData& d, const GaussianJointWorkspace& w,
                       Conditional& fit) {
   const std::size_t n = d.n;
@@ -308,6 +383,7 @@ inline void condition(const GaussianJointData& d, const GaussianJointWorkspace& 
   require_finite(fit.penalty);
 }
 
+// See gaussian_joint_update() for the sign of the log likelihood ratio.
 inline double log_ratio(const Conditional& proposed, const Conditional& current) {
   double answer = current.penalty - proposed.penalty;
   for (std::size_t i = 0; i < current.residual.size(); ++i) {
@@ -320,11 +396,50 @@ inline double log_ratio(const Conditional& proposed, const Conditional& current)
 
 } // namespace gaussian_detail
 
-// Log likelihood with location coefficients integrated out, conditional
-// on a specified indicator vector. This is a joint Gaussian density:
-// retain the determinant of the sampling precision when it changes,
-// omitting only -n/2 log(2*pi). Prior odds of the indicators and priors
-// of candidate scale parameters are external to this likelihood.
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
+//' Gaussian likelihood conditional on the gates
+//'
+//' Integrate the location coefficients in scaled prior coordinates.
+//'
+//' @section Model and estimand of the collapsed log likelihood:
+//' Fix the gates and scales. Restrict `X`, `mean` \eqn{m} and the diagonal
+//' matrix \eqn{D} of prior SDs to `active` columns. For diagonal `precision`
+//' \eqn{W}, offset \eqn{o}, \eqn{\beta\sim N(m,D^2)} and
+//' \eqn{y\mid\beta\sim N(o+X\beta,W^{-1})}, return
+//' \eqn{\log p(y\mid G,\mathrm{scales})+n\log(2\pi)/2}.
+//' This is the likelihood part of `.configuration_laws()`. Closed slabs
+//' integrate to one.
+//'
+//' @section Derivation:
+//' 1. `prepare()` forms \eqn{A=W^{1/2}XD}, `inverse` \eqn{1/h_j} with
+//'    \eqn{h_j=\sqrt{1+A_j^\top A_j}}, and `columns` \eqn{B=AH^{-1}}
+//'    for \eqn{H=\mathrm{diag}(h)}. In \eqn{\beta=m+DH^{-1}v}, the Jacobian
+//'    \eqn{|D|/|H|} leaves prior density
+//'    \eqn{(2\pi)^{-k/2}|H|^{-1}\exp(-\|H^{-1}v\|^2/2)} for \eqn{k} active columns.
+//' 2. `condition()` subtracts their `shift` from `centered` to get
+//'    \eqn{r=W^{1/2}(y-o-Xm)}. The unit-diagonal `gram` has lower factor
+//'    `lower` \eqn{F}. Two triangular solves give `mode` \eqn{\hat v} from
+//' \deqn{FF^\top=H^{-2}+B^\top B,\qquad FF^\top\hat v=B^\top r.}
+//' 3. The joint quadratic splits into
+//'    \eqn{\|F^\top(v-\hat v)\|^2+\|r-B\hat v\|^2+\|H^{-1}\hat v\|^2}.
+//'    The integral of the first exponential is \eqn{(2\pi)^{k/2}/|F|}.
+//'    Thus `residual` is \eqn{e=r-B\hat v}, `penalty` is
+//'    \eqn{P=\sum_j\log(h_j F_{jj})+\|H^{-1}\hat v\|^2/2}, and `result` is
+//' \deqn{\ell=\tfrac12\sum_i\log W_{ii}-P-\tfrac12 e^\top e.}
+//'
+//' @section What must not change:
+//' Keep the precision term for changing scales, e.g. \eqn{W_{ii}=1/(v_i+\tau^2)}
+//' for known variances \eqn{v_i}. Evaluate residuals directly to avoid
+//' subtracting large fitted and total sums of squares. Add priors separately.
+//'
+//' @section Decisions:
+//' None recorded
+//'
+//' @section Checks:
+//' `tests/testthat/test-generic-samplers.R`, `tests/testthat/test-maths-gaussian-joint.R`
+//' and `maths/checks/gaussian-joint.wl`.
+//' @noRd
 inline double gaussian_collapsed(const GaussianJointData& d, const int* gates,
                                  GaussianJointWorkspace& w) {
   using namespace gaussian_detail;
@@ -345,11 +460,42 @@ inline double gaussian_collapsed(const GaussianJointData& d, const int* gates,
   return result;
 }
 
-// The collapsed log likelihood is quadratic in a slope b that adds b*z to the
-// offset. With C the covariance after integrating the included coefficients
-// and r the residual at the current offset, return z' C^-1 r and z' C^-1 z.
+// See gaussian_slope() for the derivatives.
 struct GaussianSlope { double score, information; };
 
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
+//' Score and information for an additive slope
+//'
+//' Evaluate the collapsed likelihood for any change in the bias slope.
+//'
+//' @section Model and estimand of the slope update:
+//' Keep gates and scales fixed in `gaussian_collapsed()`. With the current
+//' slope already in the offset, let \eqn{d=y-o-Xm},
+//' \eqn{C=W^{-1}+XD^2 X^\top}. For the change \eqn{o\mapsto o+t z},
+//' return `score` \eqn{S=\ell'(0)} and `information` \eqn{I=-\ell''(0)}.
+//'
+//' @section Derivation:
+//' 1. Expand \eqn{-(d-tz)^\top C^{-1}(d-tz)/2}. The determinant is constant.
+//' \deqn{\ell(t)-\ell(0)=t(S-t I/2),\qquad S=z^\top C^{-1}d,\quad I=z^\top C^{-1}z.}
+//' 2. For input \eqn{x}, stack `residual` and `mode` times `inverse` from
+//'    `condition()` as \eqn{T x=(W^{1/2}x-B\hat v_x,H^{-1}\hat v_x)}.
+//'    The collapsed quadratic gives \eqn{\|T x\|^2=x^\top C^{-1}x}.
+//' 3. The solves are linear, so polarization gives \eqn{S=(Tz)^\top Td}
+//'    and \eqn{I=\|Tz\|^2}. Use `current` for \eqn{d} and `trial` for \eqn{z},
+//'    clearing `shift` for the latter. The slice adds the candidate log prior.
+//'
+//' @section What must not change:
+//' Apply `GaussianClusters::integrate()`'s map to `z` too. Keep both prior terms.
+//' A change in the residual SD changes \eqn{C} and needs a new integral.
+//'
+//' @section Decisions:
+//' None recorded
+//'
+//' @section Checks:
+//' `tests/testthat/test-generic-samplers.R`, `tests/testthat/test-maths-gaussian-joint.R`
+//' and `maths/checks/gaussian-joint.wl`.
+//' @noRd
 inline GaussianSlope gaussian_slope(const GaussianJointData& d, const double* z,
                                     const int* gates, GaussianJointWorkspace& w) {
   using namespace gaussian_detail;
@@ -374,10 +520,54 @@ inline GaussianSlope gaussian_slope(const GaussianJointData& d, const double* z,
   return slope;
 }
 
-// Each Bernoulli conditional integrates *all* location coefficients,
-// including the coefficients of other groups. Restore all slab coordinates
-// before returning to JAGS. Closed groups have zero physical contribution,
-// while their dormant stochastic nodes are independent prior draws.
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
+//' Joint update of Gaussian gates and slabs
+//'
+//' Complete the collapsed sweep in `gaussian()` of `src/samplers.cpp`.
+//'
+//' @section Model and estimand of the joint Gaussian update:
+//' Preserve the conditional posterior of `bt_model()` given all other nodes.
+//' Independent gates \eqn{G_g\sim\mathrm{Bernoulli}(p_g)} have probabilities
+//' `inclusion`. A column is active if `group` is zero or its gate is open.
+//' With independent raw slabs \eqn{\beta_j\sim N(m_j,s_j^2)}, the likelihood
+//' uses only active columns as in `gaussian_collapsed()`. Write \eqn{\lambda}
+//' for the scale and slope state and \eqn{q} for its prior factors. Integrating
+//' clusters and slabs gives the target
+//' \deqn{\pi(G,\lambda\mid y)\propto q(\lambda)\exp\{\ell(G,\lambda)\}
+//' \prod_g p_g^{G_g}(1-p_g)^{1-G_g}.}
+//'
+//' @section Derivation:
+//' 1. Before this call, `gaussian()` enumerates scale indicators by their two
+//'    log masses and samples active continuous coordinates by slice sampling.
+//'    For an increment \eqn{t}, use the new integral or `gaussian_slope()`
+//'    and all changing log priors. For log target \eqn{f} and uniform \eqn{U},
+//'    `line()` accepts within the slice
+//'    \eqn{f(\lambda+t)-f(\lambda)\ge\log U}, shrinking on rejection.
+//'    The fixed direction scale contributes a constant Jacobian.
+//' 2. Here `log_ratio()` gives \eqn{\Delta=\ell_{\rm trial}-\ell_{\rm current}}
+//'    by differencing penalties and factoring each difference of squares.
+//'    With gate state `old` \eqn{a}, the conditional log odds are
+//' \deqn{\log(p_g/(1-p_g))+(1-2a)\Delta.}
+//' 3. Compare a fresh uniform logit to these log odds. The probabilities
+//'    are those of `bt_gaussian_inclusion()`. In this Gibbs step the posterior
+//'    and reverse proposal ratios cancel. Update `current` immediately.
+//' 4. For the final gates, draw \eqn{\xi\sim N(0,I)}. With the factor and
+//'    mode of `gaussian_collapsed()`, `noise` is \eqn{F^{-\top}\xi} and
+//' \deqn{\beta_{\rm active}=m+DH^{-1}(\hat v+F^{-\top}\xi).}
+//'    Refresh dormant slabs independently from their priors. The caller
+//'    restores cluster innovations last.
+//'
+//' @section What must not change:
+//' Integrate every slab for each gate, even those belonging to other terms.
+//' A closed gate suppresses the physical contribution only.
+//'
+//' @section Decisions:
+//' None recorded
+//'
+//' @section Checks:
+//' `tests/testthat/test-maths-gaussian-joint.R` and `tests/testthat/test-generic-samplers.R`.
+//' @noRd
 template<class RNG>
 void gaussian_joint_update(const GaussianJointData& d, const double* inclusion,
                            int* gates, double* beta, RNG& rng, GaussianJointWorkspace& w) {
@@ -423,6 +613,7 @@ void gaussian_joint_update(const GaussianJointData& d, const double* inclusion,
   if (d.groups) std::copy(w.gates.begin(), w.gates.end(), gates);
 }
 
+// See gaussian_joint_update() above for the same sweep with reusable storage.
 template<class RNG>
 void gaussian_joint_update(const GaussianJointData& d, const double* inclusion,
                            int* gates, double* beta, RNG& rng) {
