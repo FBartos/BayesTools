@@ -41,20 +41,24 @@ $`e^{-20}`$ of its maximum.
 
 **Step 3.** Several effects: $`w_i^\top z`$ depends on the projection of $`z`$ on the span of the rows. `.effect_basis()` has its
 orthonormal basis $`B`$, and the other directions integrate to one. With nodes $`u_t`$ of the standard normal and
-$`z=c+Lu`$, $`LL^\top=P^{-1}`$, `.lattice_average()` averages the importance ratios
+$`z=c+Lu`$, where $`LL^\top=P^{-1}`$ at first, `.lattice_average()` averages importance ratios.
+The nodes come from a mixture of $`M`$ normal laws $`q_m=N(c_m,L_mL_m^\top)`$, and the ratios use its density,
 
 ```math
-e^{l_s(z_t)}|L|\,\varphi(z_t)/\varphi(u_t).
+e^{l_s(z_t)}\varphi(z_t)\Big/\frac1M\sum_mq_m(z_t).
 ```
 
-The probabilities of $`u_t`$ are the fractional parts of $`t\sqrt{p_j}`$ with primes $`p_j`$, shifted by draw. After
-the first 64 nodes $`c`$ and $`LL^\top`$ are the weighted moments of the nodes, unless more than half of them
-are effective. Four interleaved parts of the nodes
-give the standard error, and draws with an error above .05 double their nodes up to 4096.
+One law is the distribution $`N(0,I)`$ of the effects, so that the ratios stay bounded for a bounded likelihood. The others
+are first the working model of each column of `weights`, with 64 nodes each, and then have the weighted moments of the nodes for each
+likelihood. The probabilities of $`u_t`$ are the fractional parts of $`t\sqrt{p_j}`$ with primes $`p_j`$, shifted by draw and law.
+The densities $`q_m`$ have integral one. `.lattice_controls()` regresses the ratios on $`q_m(z_t)/\frac1M\sum_mq_m(z_t)-1`$, which have
+mean zero, so that the average of a normal likelihood with the law $`q_m`$ is exact.
+Four interleaved parts of the nodes give the standard error, and draws with an error above .01 get 512 nodes, which double up to 4096 while the error is above .05.
 
 ## What must not change
 
-All columns of `log_lik` use the same nodes. The nodes never use or change the random number generator of the session.
+All columns of `log_lik` use the same nodes. Each column has its own law in the mixture, because the likelihood without some rows can be
+much wider. The nodes never use or change the random number generator of the session.
 
 ## Decisions
 

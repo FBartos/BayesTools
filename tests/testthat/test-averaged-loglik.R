@@ -84,6 +84,44 @@ test_that("selected likelihoods agree with adaptive integration", {
   expect_lt(max(out$error), .05)
 })
 
+test_that("likelihoods without some rows can be much wider", {
+  # Without its two precise rows the likelihood covers directions that the other rows hardly restrict.
+  y <- c(1.2, -.8, .1, .4)
+  sd <- c(.1, .1, .5, .5)
+  W <- array(c(1, 0, .7, 0, 0, 1, 0, .7), c(4, 2))
+  W <- aperm(array(c(W, W / 2), c(4, 2, 2)), c(3, 1, 2))
+  rows <- .normal_rows(y, sd, W)
+  likelihood <- function(z, draw) {
+    l <- rows(z, draw)
+    cbind(rowSums(l), rowSums(l[, 3:4, drop = FALSE]))
+  }
+  scale <- matrix(rep(y / sd, each = 2), 2)
+  for (weights in list(NULL, cbind(1, c(0, 0, 1, 1)))) {
+    out <- bt_averaged_loglik(likelihood, scale, sweep(W, 2, sd, "/"), weights)
+    for (d in 1:2) for (s in 1:2) {
+      use <- if (s == 1) 1:4 else 3:4
+      V <- diag(sd[use]^2) + tcrossprod(W[d, use, ])
+      expect_lt(abs(out$values[d, s] - .normal_log_density(y[use], V)), .04)
+    }
+  }
+  expect_lt(max(out$error), .05)
+})
+
+test_that("draws can differ in the directions of their effects", {
+  # The first row adds a direction in the first draw only, the last row in the second draw only.
+  y <- c(.5, -.3, .8)
+  W <- array(0, c(2, 3, 2))
+  W[1, , ] <- cbind(c(1, 0, 0), c(0, 1, 0))
+  W[2, , ] <- cbind(c(0, 1, 1), c(0, 0, 2))
+  average <- function(W) bt_averaged_loglik(function(z, draw) rowSums(.normal_rows(y, rep(1, 3), W)(z, draw)), matrix(y, dim(W)[1], 3, byrow = TRUE), W)$values
+  expected <- vapply(1:2, function(d) .normal_log_density(y, diag(3) + tcrossprod(W[d, , ])), 0)
+  expect_lt(max(abs(average(W) - expected)), .01)
+  for (d in 1:2) expect_lt(abs(average(W[d, , , drop = FALSE]) - expected[d]), .01)
+  # More draws than one part has
+  many <- average(W[rep(1:2, 2501), , , drop = FALSE])
+  expect_lt(max(abs(many - expected)), .03)
+})
+
 test_that("rows without effects and invalid inputs", {
   flat <- bt_averaged_loglik(function(z, draw) draw + 0, matrix(0, 2, 1), array(0, c(2, 1, 3)))
   expect_identical(flat$values, matrix(c(1, 2)))
@@ -91,4 +129,8 @@ test_that("rows without effects and invalid inputs", {
   expect_lt(max(abs(none$values)), 1e-8)
   expect_error(bt_averaged_loglik(function(z, draw) NA, matrix(0, 1, 1), matrix(1)), "without missing", class = "bt_invalid_model")
   expect_error(bt_averaged_loglik(function(z, draw) 0, matrix(0, 1, 1), matrix(1, 1, 2)), "loadings", class = "bt_invalid_model")
+  expect_error(bt_averaged_loglik(function(z, draw) 1:2, matrix(0, 4, 1), matrix(1, 4, 1)), "one row of values", class = "bt_invalid_model")
+  expect_error(bt_averaged_loglik(function(z, draw) numeric(), matrix(0, 4, 1), matrix(1, 4, 1)), "one row of values", class = "bt_invalid_model")
+  expect_error(bt_averaged_loglik(function(z, draw) 0 * draw, matrix(0, 4, 1), matrix(1, 4, 1), cbind(1, 0)), "number of columns", class = "bt_invalid_model")
+  expect_error(bt_averaged_loglik(function(z, draw) -Inf + 0 * draw, matrix(0, 4, 1), matrix(1, 4, 1)), "not representable", class = "bt_invalid_model")
 })

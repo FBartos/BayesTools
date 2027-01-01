@@ -22,15 +22,19 @@
 #'    \eqn{e^{-20}} of its maximum.
 #' 3. Several effects: \eqn{w_i^\top z} depends on the projection of \eqn{z} on the span of the rows. `.effect_basis()` has its
 #'    orthonormal basis \eqn{B}, and the other directions integrate to one. With nodes \eqn{u_t} of the standard normal and
-#'    \eqn{z=c+Lu}, \eqn{LL^\top=P^{-1}}, `.lattice_average()` averages the importance ratios
-#'    \deqn{e^{l_s(z_t)}|L|\,\varphi(z_t)/\varphi(u_t).}
-#'    The probabilities of \eqn{u_t} are the fractional parts of \eqn{t\sqrt{p_j}} with primes \eqn{p_j}, shifted by draw. After
-#'    the first 64 nodes \eqn{c} and \eqn{LL^\top} are the weighted moments of the nodes, unless more than half of them
-#'    are effective. Four interleaved parts of the nodes
-#'    give the standard error, and draws with an error above .05 double their nodes up to 4096.
+#'    \eqn{z=c+Lu}, where \eqn{LL^\top=P^{-1}} at first, `.lattice_average()` averages importance ratios.
+#'    The nodes come from a mixture of \eqn{M} normal laws \eqn{q_m=N(c_m,L_mL_m^\top)}, and the ratios use its density,
+#'    \deqn{e^{l_s(z_t)}\varphi(z_t)\Big/\frac1M\sum_mq_m(z_t).}
+#'    One law is the distribution \eqn{N(0,I)} of the effects, so that the ratios stay bounded for a bounded likelihood. The others
+#'    are first the working model of each column of `weights`, with 64 nodes each, and then have the weighted moments of the nodes for each
+#'    likelihood. The probabilities of \eqn{u_t} are the fractional parts of \eqn{t\sqrt{p_j}} with primes \eqn{p_j}, shifted by draw and law.
+#'    The densities \eqn{q_m} have integral one. `.lattice_controls()` regresses the ratios on \eqn{q_m(z_t)/\frac1M\sum_mq_m(z_t)-1}, which have
+#'    mean zero, so that the average of a normal likelihood with the law \eqn{q_m} is exact.
+#'    Four interleaved parts of the nodes give the standard error, and draws with an error above .01 get 512 nodes, which double up to 4096 while the error is above .05.
 #'
 #' @section What must not change:
-#' All columns of `log_lik` use the same nodes. The nodes never use or change the random number generator of the session.
+#' All columns of `log_lik` use the same nodes. Each column has its own law in the mixture, because the likelihood without some rows can be
+#' much wider. The nodes never use or change the random number generator of the session.
 #'
 #' @section Decisions:
 #' `2027-01-01-loo-averages-over-effects`
@@ -54,16 +58,17 @@ NULL
 #' @param residual Draws by rows: outcomes minus their means without the effects, divided by their SDs.
 #' @param loadings An array of draws by rows by effects, or a matrix for one effect: the change of the mean
 #'   of a row with an effect, divided by the SD of the row.
-#' @param weights Likelihood powers of the rows, one by default.
+#' @param weights Likelihood powers of the rows, one by default. A matrix has one column of powers per likelihood, for example
+#'   with zeros for the rows that a likelihood lacks.
 #'
 #' @details
 #' `residual`, `loadings` and `weights` describe a normal approximation to the likelihood. They only place the nodes of the
 #' numerical integration, so the likelihood can have any form. The approximation should have the location and width of the
-#' likelihood as a function of the effects. Likelihoods in several columns share the nodes, for example with and
-#' without one of the rows.
+#' likelihood as a function of the effects. Multiply correlated rows by the inverse of a Cholesky factor of their covariance first.
+#' Likelihoods in several columns share the nodes, for example with and without some of the rows.
 #'
 #' One effect uses the trapezoidal rule. Its step resolves normal densities and probabilities of every row, and the nodes
-#' extend until the integrand is negligible. Several effects use a lattice of 512 to 4096 points,
+#' extend until the integrand is negligible. Several effects use a lattice of up to 4096 points,
 #' and `error` is the standard error of each log average. Only effects that change the mean of a row are integrated.
 #'
 #' @returns A list with `values`, a matrix of log averages with one row per draw and one column per
@@ -90,15 +95,19 @@ bt_averaged_loglik <- function(log_lik, residual, loadings, weights = NULL) {
   }
   n <- nrow(residual)
   if (is.null(weights)) weights <- rep(1, ncol(residual))
-  if (!is.numeric(weights) || length(weights) != ncol(residual) || any(!is.finite(weights) | weights < 0)) {
-    .model_stop("Supply one nonnegative weight per row.")
+  columns <- if (is.matrix(weights)) ncol(weights)
+  weights <- as.matrix(weights)
+  if (!is.numeric(weights) || nrow(weights) != ncol(residual) || !ncol(weights) || any(!is.finite(weights) | weights < 0)) {
+    .model_stop("Supply one nonnegative weight per row, or a matrix of weights with one column per likelihood.")
   }
   evaluate <- function(z, draw) {
     value <- log_lik(z, draw)
-    if (!is.matrix(value)) value <- matrix(value, length(draw))
-    if (!is.numeric(value) || nrow(value) != length(draw) || anyNA(value) || any(value == Inf)) {
+    if (!is.matrix(value) && length(value) == length(draw)) value <- matrix(value, length(draw))
+    if (!is.matrix(value) || !is.numeric(value) || nrow(value) != length(draw) || !ncol(value) || anyNA(value) || any(value == Inf)) {
       .model_stop("The likelihood needs one row of values per draw, without missing or infinite ones.")
     }
+    if (is.null(columns)) columns <<- ncol(value)
+    if (ncol(value) != columns) .model_stop("The likelihood needs the same number of columns at all effects, one per column of 'weights'.")
     value
   }
   basis <- if (dim(loadings)[3L] == 1L) list(matrix(1, n, 1L)) else .effect_basis(loadings)
@@ -112,32 +121,35 @@ bt_averaged_loglik <- function(log_lik, residual, loadings, weights = NULL) {
     for (j in seq_len(ncol(b))) out <- out + loadings[, , j] * b[, j]
     matrix(out, n)
   })
-  product <- function(x, y) drop((x * y) %*% weights)
+  # one working model per column of weights
+  product <- function(x, y) (x * y) %*% weights
   if (r == 1L) {
     precision <- 1 + product(W[[1L]], W[[1L]])
     largest <- do.call(pmax, c(list(0), lapply(seq_len(ncol(residual)), function(i) abs(W[[1L]][, i]))))
     value <- .line_average(function(z, draw) evaluate(basis[[1L]][draw, , drop = FALSE] * z, draw),
-                           product(W[[1L]], residual) / precision, pmin(.84 / sqrt(precision), .7 / largest))
+                           product(W[[1L]], residual)[, 1L] / precision[, 1L], pmin(.84 / sqrt(do.call(pmax, as.data.frame(precision))), .7 / largest))
     return(list(values = value, error = 0 * value))
   }
-  P <- array(0, c(n, r, r))
-  b <- matrix(0, n, r)
-  for (i in seq_len(r)) {
-    b[, i] <- product(W[[i]], residual)
-    for (j in seq_len(i)) P[, i, j] <- P[, j, i] <- product(W[[i]], W[[j]]) + (i == j)
-  }
-  # P = CC' gives the root L = C'^-1 of its inverse.
-  root <- aperm(.inverse_lower(.row_cholesky(P)), c(1L, 3L, 2L))
-  center <- matrix(0, n, r)
-  for (k in seq_len(r)) {
-    half <- rowSums(matrix(root[, , k], n) * b)
-    center <- center + matrix(root[, , k], n) * half
-  }
-  .lattice_average(function(u, draw) {
-    z <- 0
-    for (i in seq_len(r)) z <- z + basis[[i]][draw, , drop = FALSE] * u[, i]
-    evaluate(z, draw)
-  }, center, root)
+  P <- lapply(seq_len(r), function(i) lapply(seq_len(i), function(j) product(W[[i]], W[[j]]) + (i == j)))
+  b <- lapply(W, product, residual)
+  working <- lapply(seq_len(ncol(weights)), function(s) {
+    own <- array(0, c(n, r, r))
+    for (i in seq_len(r)) for (j in seq_len(i)) own[, i, j] <- own[, j, i] <- P[[i]][[j]][, s]
+    # P = CC' gives the root L = C'^-1 of its inverse.
+    factor <- .row_cholesky(own)
+    root <- aperm(.inverse_lower(factor), c(1L, 3L, 2L))
+    .normal_law(.row_product(root, .row_product(aperm(root, c(1L, 3L, 2L)), matrix(vapply(b, function(x) x[, s], numeric(n)), n))), root, aperm(factor, c(1L, 3L, 2L)))
+  })
+  # Parts of the draws limit the memory for the nodes.
+  parts <- lapply(split(seq_len(n), (seq_len(n) - 1L) %/% 5000L), function(at) {
+    take <- function(law) .normal_law(law$center[at, , drop = FALSE], law$root[at, , , drop = FALSE], law$inverse[at, , , drop = FALSE])
+    .lattice_average(function(u, draw) {
+      z <- 0
+      for (i in seq_len(r)) z <- z + basis[[i]][at[draw], , drop = FALSE] * u[, i]
+      evaluate(z, at[draw])
+    }, lapply(working, take))
+  })
+  list(values = do.call(rbind, lapply(parts, `[[`, "values")), error = do.call(rbind, lapply(parts, `[[`, "error")))
 }
 
 # See `bt_averaged_loglik()` for the model and derivation.
@@ -166,24 +178,28 @@ bt_averaged_loglik <- function(log_lik, residual, loadings, weights = NULL) {
       draw <- draw[more]
     }
   }
+  if (any(sum == -Inf)) .model_stop("The average of a likelihood over the effects is not representable.")
   sum + log(step) - .5 * log(2 * pi)
 }
 
-# Orthonormal directions of the effects that change the mean of a row, by draw. Zero if a draw lacks the direction.
+# Orthonormal directions of the effects that change the mean of a row, by draw. Draws with fewer directions have zeros in the last ones.
 .effect_basis <- function(loadings) {
   d <- dim(loadings)
   basis <- list()
+  rank <- integer(d[1L])
   for (i in seq_len(d[2L])) {
     v <- matrix(loadings[, i, ], d[1L], d[3L])
     size <- rowSums(v^2)
     for (pass in 1:2) for (b in basis) v <- v - rowSums(v * b) * b
     left <- rowSums(v^2)
-    use <- left > 1e-12 * size
-    if (!any(use)) next
-    v <- v / sqrt(left)
-    v[!use, ] <- 0
-    basis[[length(basis) + 1L]] <- v
-    if (length(basis) == d[3L]) break
+    use <- left > 1e-12 * size & rank < d[3L]
+    rank[use] <- rank[use] + 1L
+    for (k in unique(rank[use])) {
+      at <- which(use & rank == k)
+      if (k > length(basis)) basis[[k]] <- matrix(0, d[1L], d[3L])
+      basis[[k]][at, ] <- v[at, , drop = FALSE] / sqrt(left[at])
+    }
+    if (all(rank == d[3L])) break
   }
   basis
 }
@@ -219,61 +235,125 @@ bt_averaged_loglik <- function(log_lik, residual, loadings, weights = NULL) {
   out
 }
 
-.lattice_average <- function(log_lik, center, root, tolerance = .05, nodes = c(64L, 512L, 1024L, 2048L, 4096L)) {
-  r <- ncol(center)
+# Products of matrices and vectors by draw
+.row_product <- function(M, x) {
+  out <- matrix(0, nrow(x), ncol(x))
+  for (j in seq_len(ncol(x))) out <- out + matrix(M[, , j], nrow(x)) * x[, j]
+  out
+}
+
+# Normal laws by draw: the mean, a root of the covariance and its inverse
+.normal_law <- function(center, root, inverse) {
+  log_det <- 0
+  for (i in seq_len(ncol(center))) log_det <- log_det + log(root[, i, i])
+  list(center = center, root = root, inverse = inverse, log_det = log_det)
+}
+
+# Mean over the nodes by draw, and its standard error from four interleaved parts
+.lattice_mean <- function(x) {
+  parts <- vapply(0:3, function(p) rowMeans(x[, seq_len(ncol(x)) %% 4L == p, drop = FALSE]), numeric(nrow(x)))
+  dim(parts) <- c(nrow(x), 4L)
+  mean <- rowMeans(parts)
+  list(mean = mean, error = sqrt(rowSums((parts - mean)^2) / 12))
+}
+
+# The regression of values at the nodes on variables with mean zero, by draw
+.lattice_controls <- function(x) {
+  n <- dim(x)[1L]
+  size <- dim(x)[2L]
+  m <- dim(x)[3L]
+  at <- lapply(seq_len(m), function(i) matrix(x[, , i], n))
+  centered <- lapply(at, function(y) y - rowMeans(y))
+  S <- array(0, c(n, m, m))
+  for (i in seq_len(m)) for (j in seq_len(i)) S[, i, j] <- S[, j, i] <- rowMeans(centered[[i]] * centered[[j]]) + (i == j) * 1e-8
+  inverse <- .inverse_lower(.row_cholesky(S))
+  function(y) {
+    b <- .row_product(inverse, matrix(vapply(centered, function(z) rowMeans(z * y), numeric(n)), n))
+    b <- .row_product(aperm(inverse, c(1L, 3L, 2L)), b)
+    out <- 0
+    for (i in seq_len(m)) out <- out + b[, i] * at[[i]]
+    out
+  }
+}
+
+.lattice_average <- function(log_lik, laws, tolerance = .05, nodes = c(64L, 512L, 1024L, 2048L, 4096L)) {
+  n <- nrow(laws[[1L]]$center)
+  r <- ncol(laws[[1L]]$center)
   slope <- sqrt(.first_primes(2L * r))
-  draw <- seq_len(nrow(center))
+  draw <- seq_len(n)
+  identity <- array(rep(diag(r), each = n), c(n, r, r))
+  prior <- .normal_law(matrix(0, n, r), identity, identity)
+  working <- laws
   values <- error <- NULL
   for (size in nodes) {
     n <- length(draw)
-    log_det <- 0
-    for (i in seq_len(r)) log_det <- log_det + log(root[, i, i])
+    # Nodes of a mixture of normal laws, with the prior for likelihoods that are wider than their law
+    mixture <- c(laws, list(prior))
+    each <- if (size == nodes[1L]) size else max(64L, 4L * ceiling(size / length(mixture) / 4))
+    size <- each * length(mixture)
     Z <- array(0, c(n, r, size))
+    controls <- array(0, c(n, size, length(laws)))
     terms <- NULL
     for (k in seq_len(size)) {
-      # Shifts by draw and by the four parts
-      x <- outer(draw, slope[r + seq_len(r)]) + rep(k * slope[seq_len(r)], each = n)
-      u <- stats::qnorm(pmin(pmax(x - floor(x), 1e-12), 1 - 1e-12))
-      z <- center
-      for (j in seq_len(r)) z <- z + matrix(root[, , j], n) * u[, j]
-      now <- log_lik(z, draw) + log_det + .5 * rowSums(u^2 - z^2)
+      t <- (k - 1L) %% each + 1L
+      law <- mixture[[(k - 1L) %/% each + 1L]]
+      # Shifts by draw and law, and four interleaved parts
+      x <- outer(draw + .5 * ((k - 1L) %/% each), slope[r + seq_len(r)]) + rep(t * slope[seq_len(r)], each = n)
+      z <- law$center + .row_product(law$root, stats::qnorm(pmin(pmax(x - floor(x), 1e-12), 1 - 1e-12)))
+      density <- lapply(mixture, function(law) -law$log_det - .5 * rowSums(.row_product(law$inverse, z - law$center)^2))
+      total <- Reduce(.log_add, density) - log(length(mixture))
+      for (m in seq_along(laws)) controls[, k, m] <- exp(density[[m]] - total) - 1
+      now <- log_lik(z, draw) - .5 * rowSums(z^2) - total
       if (is.null(terms)) terms <- array(0, c(n, ncol(now), size))
       terms[, , k] <- now
       Z[, , k] <- z
     }
-    if (is.null(values)) values <- error <- matrix(0, n, dim(terms)[2L])
+    controls <- .lattice_controls(controls)
+    columns <- dim(terms)[2L]
+    if (is.null(values)) values <- error <- matrix(0, n, columns)
     poor <- logical(n)
-    for (s in seq_len(dim(terms)[2L])) {
+    shares <- vector("list", columns)
+    for (s in seq_len(columns)) {
       x <- matrix(terms[, s, ], n)
       largest <- do.call(pmax, lapply(seq_len(size), function(k) x[, k]))
       if (any(largest == -Inf)) .model_stop("The average of a likelihood over the effects is not representable.")
       weight <- exp(x - largest)
-      parts <- vapply(0:3, function(p) rowMeans(weight[, seq_len(size) %% 4L == p, drop = FALSE]), numeric(n))
-      dim(parts) <- c(n, 4L)
-      mean <- rowMeans(parts)
-      values[draw, s] <- largest + log(mean)
-      error[draw, s] <- sqrt(rowSums((parts - mean)^2) / 12) / mean
-      poor <- poor | error[draw, s] > tolerance
-      if (s == 1L) first <- weight / (size * mean)
+      mean <- rowMeans(weight)
+      plain <- .lattice_mean(weight)
+      # The laws of the nodes have known integrals. Their regression makes the average of a normal likelihood exact.
+      fitted <- .lattice_mean(weight - controls(weight - mean))
+      use <- fitted$error < plain$error & fitted$mean > .1 * mean
+      value <- ifelse(use, fitted$mean, plain$mean)
+      values[draw, s] <- largest + log(value)
+      error[draw, s] <- ifelse(use, fitted$error, plain$error) / value
+      # The errors of the first nodes are less certain.
+      poor <- poor | error[draw, s] > if (is.null(working)) tolerance else tolerance / 5
+      shares[[s]] <- weight / (size * mean)
     }
-    if (size > nodes[1L] && !any(poor) || size == nodes[length(nodes)]) break
-    if (size == nodes[1L]) poor[] <- TRUE
-    # The next nodes follow the moments of the first likelihood, unless the last ones did well.
-    # Few effective nodes keep more of the last covariance.
-    moment <- function(i) rowSums(first * matrix(Z[, i, ], n))
-    last <- center
-    center <- matrix(vapply(seq_len(r), moment, numeric(n)), n)
-    effective <- 1 / rowSums(first^2)
-    share <- ifelse(effective > size / 2, 0, effective / (effective + 10 * r))
-    S <- array(0, dim(root))
-    for (i in seq_len(r)) for (j in seq_len(i)) {
-      old <- rowSums(matrix(root[, i, ], n) * matrix(root[, j, ], n))
-      new <- rowSums(first * matrix(Z[, i, ], n) * matrix(Z[, j, ], n)) - center[, i] * center[, j]
-      S[, i, j] <- S[, j, i] <- share * new + (1 - share) * old
-    }
-    center[share == 0, ] <- last[share == 0, ]
-    root <- .row_cholesky(S)[poor, , , drop = FALSE]
-    center <- center[poor, , drop = FALSE]
+    if (!any(poor) || size >= nodes[length(nodes)]) break
+    # The next laws have the moments of each likelihood. Few effective nodes keep more of the last covariance,
+    # and a law that did well stays.
+    laws <- lapply(seq_len(columns), function(s) {
+      last <- laws[[min(s, length(laws))]]
+      share <- shares[[s]][poor, , drop = FALSE]
+      at <- function(i) matrix(Z[poor, i, ], sum(poor))
+      effective <- 1 / rowSums(share^2)
+      good <- error[draw[poor], s] < tolerance / 10
+      new <- ifelse(good, 0, effective / (effective + 10 * r))
+      center <- vapply(seq_len(r), function(i) rowSums(share * at(i)), numeric(sum(poor)))
+      dim(center) <- c(sum(poor), r)
+      S <- array(0, c(sum(poor), r, r))
+      for (i in seq_len(r)) for (j in seq_len(i)) {
+        old <- rowSums(matrix(last$root[poor, i, ], sum(poor)) * matrix(last$root[poor, j, ], sum(poor)))
+        S[, i, j] <- S[, j, i] <- new * (rowSums(share * at(i) * at(j)) - center[, i] * center[, j]) + (1 - new) * old
+      }
+      center[good, ] <- last$center[poor, , drop = FALSE][good, ]
+      root <- .row_cholesky(S)
+      .normal_law(center, root, .inverse_lower(root))
+    })
+    working <- NULL
+    prior <- lapply(list(center = prior$center, root = prior$root, inverse = prior$inverse), function(x) if (length(dim(x)) == 3L) x[poor, , , drop = FALSE] else x[poor, , drop = FALSE])
+    prior$log_det <- 0
     draw <- draw[poor]
   }
   list(values = values, error = error)
