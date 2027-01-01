@@ -14,8 +14,7 @@ namespace rows {
 
 using Vec = std::vector<double>;
 
-// Sums over rows that determine the likelihood: the log densities, and for an
-// SD with an average the sums of the variances and of the squared residuals
+// Signed sums of the three contributions in `Conditional::sum()`.
 struct Totals {
   double value = 0., spread = 0., square = 0.;
   void add(const Totals& x, double sign = 1.) {
@@ -25,14 +24,7 @@ struct Totals {
   }
 };
 
-// The likelihood as a function of the predictor of parameter j. 'eta' has the
-// predictors of all parameters by rows.
-//
-// The predictor x of an SD with the average s has the log likelihood
-//   -sum(x) + n/2 log(S/N) - S Q/(2 N),  S = sum(size exp(2 x)),
-//   Q = sum(size r^2 exp(-2 x))/s^2,  N = sum(size),
-// with the residuals r. It does not change with the level of x. The rows given
-// S are independent, with the log densities -x - q exp(-2 x)/2.
+// See `Conditional::sum()` for the likelihood and `Conditional::gaussian_rows()` for augmentation.
 class Conditional {
   const Data& d_;
   std::size_t j_;
@@ -42,6 +34,7 @@ class Conditional {
   mutable double gain_ = 1.;   // S/N
 
 public:
+  // Cache the fixed residuals and total weight for `Conditional::sum()`.
   Conditional(const Data& d, std::size_t j, Vec eta, double log_average = 0.) : d_(d), j_(j), eta_(std::move(eta)) {
     if (eta_.size() != d.n*d.m || j >= d.m) throw std::domain_error("Supply one predictor per parameter and row.");
     if (!averaged()) return;
@@ -61,6 +54,7 @@ public:
   void shift(std::size_t j, double value) { for (std::size_t i = 0; i < d_.n; ++i) eta_[i*d_.m + j] += value; }
   double get(std::size_t j) const { return eta_[j]; }
 
+  // One contribution to `Conditional::sum()`.
   Totals part(std::size_t i, double x) const {
     Totals out;
     if (averaged()) {
@@ -73,23 +67,24 @@ public:
     }
     return out;
   }
+  // Accumulate the three terms of `Conditional::sum()`.
   Totals totals(const Vec& x) const {
     Totals out;
     for (std::size_t i = 0; i < d_.n; ++i) out.add(part(i, x[i]));
     return out;
   }
-  // The change of the log likelihood when the totals 'at' change by 'by'
+  // Difference of `Conditional::sum()` from signed increments.
   double change(const Totals& at, const Totals& by) const {
     if (!averaged()) return by.value;
     const double value = by.value + .5*static_cast<double>(d_.n)*std::log1p(by.spread/at.spread) -
       .5*(by.spread*(at.square + by.square) + at.spread*by.square)/weight_;
     return std::isfinite(value) ? value : -HUGE_VAL;
   }
-  // The variances relative to that of the average for the rows given S, at
-  // the predictor x or where their likelihood has its maximum
+  // Plug-in gains for `Conditional::slopes()` as derived in `Conditional::sum()`.
   void center(const Vec& x) const { gain_ = totals(x).spread/weight_; }
   void maximize(const Vec& x) const { gain_ = static_cast<double>(d_.n)/std::max(totals(x).square, 1e-300); }
 
+  // Row term of `Conditional::sum()` or its fixed-gain approximation.
   double operator()(std::size_t i, double x) const {
     if (averaged()) return -x - .5*gain_*square_[i]*std::exp(-2.*x);
     double* own = eta_.data() + i*d_.m;
@@ -97,6 +92,49 @@ public:
     const double value = log_density(d_, i, own);
     return std::isnan(value) ? -HUGE_VAL : value;
   }
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Likelihood of a single predictor
+  //'
+  //' `Conditional` holds the other parameters of `bt_rows()` fixed.
+  //'
+  //' @section Model and estimand of a predictor log likelihood:
+  //' At candidate predictor `x` return the sum of the row log densities
+  //' up to terms constant in `x`. For ordinary links replace column `j_`
+  //' of `eta_` row by row in `bt::rows::log_density()`. With `average`
+  //' the Gaussian scale predictor changes all variances together.
+  //'
+  //' @section Derivation:
+  //' 1. Use `bt::rows::Data::gather()` with average \eqn{s}, size \eqn{d_i}
+  //'    and residual \eqn{r_i}. Set `weight_` \eqn{N=\sum_i d_i} and
+  //'    `square_` \eqn{a_i=d_i r_i^2/s^2}. `Totals` stores `value`,
+  //'    `spread` and `square` respectively.
+  //' \deqn{B=-\sum_i x_i,\quad S=\sum_i d_i e^{2x_i},\quad Q=\sum_i a_i e^{-2x_i}.}
+  //' 2. Substitution of \eqn{\sigma_i=s e^{x_i}/\sqrt{S/N}} into the
+  //'    Gaussian log density gives the following after dropping
+  //'    \eqn{\sum_i\log(d_i/(2\pi))/2-n\log s}.
+  //' \deqn{\ell(x)=B+\tfrac n2\log(S/N)-SQ/(2N).}
+  //' 3. `change` uses `by` for increments from `at`. The log increment
+  //'    uses \eqn{\log(1+\Delta S/S)} and the product increment uses
+  //'    \eqn{\Delta S(Q+\Delta Q)+S\Delta Q}.
+  //' 4. Only for proposals, freeze `gain_` at \eqn{G=S/N} (`center`) or
+  //'    maximize \eqn{n\log G-GQ} in \eqn{G} (`maximize` gives \eqn{n/Q}
+  //'    with a floor on the denominator). Then the row term is
+  //'    \eqn{-x_i-q_i/2}, \eqn{q_i=Ga_i e^{-2x_i}}. `slopes` returns
+  //'    \eqn{(q_i-1,2q_i)}, the slope and negative second derivative.
+  //'    For ordinary links it uses central differences.
+  //'
+  //' @section What must not change:
+  //' For normalized scales use the row count in the log term. Recompute
+  //' the joint change even for one group. A common shift cancels.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' * `tests/testthat/test-rows.R`
+  //' * `tests/testthat/test-maths-row-gates.R`
+  //' @noRd
   double sum(const Vec& x) const {
     if (averaged()) {
       const Totals at = totals(x);
@@ -108,8 +146,7 @@ public:
     return sum;
   }
 
-  // First derivative and minus the second derivative by central differences.
-  // They only shape proposals.
+  // Proposal derivatives in `Conditional::sum()`.
   std::pair<double, double> slopes(std::size_t i, double x) const {
     if (averaged()) {
       const double q = gain_*square_[i]*std::exp(-2.*x);
@@ -120,9 +157,52 @@ public:
     return std::isfinite(out.first) && std::isfinite(out.second) ? out : std::make_pair(0., 0.);
   }
 
-  // Whether the rows are Gaussian, exp(k x - w x^2/2), in this predictor. Those
-  // of a t law have a precision that is drawn given x and not kept.
+  // Exact location kernels in `Conditional::gaussian_rows()`.
   bool gaussian() const { return j_ == 0 && (d_.law == Law::kGaussian || d_.law == Law::kStudent); }
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Exact Gaussian block for location
+  //'
+  //' `gaussian_update` uses these coefficients before reducing the effects.
+  //'
+  //' @section Model and estimand of the conditional location block:
+  //' Preserve the `.rows_code()` posterior of coefficients \eqn{\beta},
+  //' innovations \eqn{z} and their prior parameters given the other predictors.
+  //' For Gaussian or Student location write \eqn{x=o+X\beta+Vz}, where
+  //' \eqn{V} includes the unit of the loadings. Given row precisions
+  //' \eqn{W=\mathrm{diag}(w_i)}, the likelihood is \eqn{N(y;x,W^{-1})}.
+  //'
+  //' @section Derivation:
+  //' 1. `bt_row_draws()` gives `w` and `k` \eqn{=Wy}. For Gaussian rows
+  //'    \eqn{w_i=d_i/\sigma_i^2}. For Student rows draw the relative precision
+  //'    given the current `x` (shape and rate) and divide by \eqn{\sigma_i^2}.
+  //' \deqn{\lambda_i\mid x_i,y_i\sim\mathrm{Gamma}((\nu_i+1)/2,(\nu_i+[(y_i-x_i)/\sigma_i]^2)/2).}
+  //' 2. For a normal prior block \eqn{\beta\sim N(m,P^{-1})} put
+  //'    \eqn{D=[X,V]}, \eqn{H=\mathrm{diag}(P,I)+D^\top WD} and
+  //'    \eqn{h=[(Pm)^\top,0]^\top+D^\top(k-Wo)}. Completing the square gives
+  //'    \eqn{(\beta,z)\mid\cdots\sim N(H^{-1}h,H^{-1})}. Otherwise multiply
+  //'    the specified prior by the same likelihood and innovation density.
+  //' 3. `bt::reduced::reduce()` integrates \eqn{z}. Equivalently, with
+  //'    \eqn{r=y-o-X\beta} and \eqn{M=I+V^\top WV}, the marginal score is
+  //' \deqn{\ell=-\tfrac12[n\log(2\pi)-\log|W|+\log|M|+r^\top(W-WVM^{-1}V^\top W)r].}
+  //' 4. After the marginal sweep, `gate_steps` weights each random gate
+  //'    state by its graph prior times \eqn{e^\ell}. `draw_effects()` restores
+  //'    \eqn{z\sim N(M^{-1}V^\top Wr,M^{-1})} at the final state. This
+  //'    preserves the joint law. Discarding the precisions recovers Student rows.
+  //'
+  //' @section What must not change:
+  //' With `average` \eqn{s}, `gaussian_update` sends \eqn{s^2(k,w)} to
+  //' `bt::reduced::weigh()` with loadings in units of \eqn{s}. Retain
+  //' the response square and \eqn{-n\log s} when changing that scale.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' * `tests/testthat/test-rows.R`
+  //' * `tests/testthat/test-maths-likelihood-kernels.R`
+  //' * `tests/testthat/test-maths-row-gates.R`
+  //' @noRd
   template<class RNG>
   void gaussian_rows(const Vec& x, Vec& k, Vec& w, RNG& rng) const {
     k.resize(d_.n);
@@ -141,24 +221,13 @@ public:
   }
 
 private:
-  // A change of the predictor that matters: means are in units of the data.
+  // Step unit for the finite differences in `Conditional::sum()`.
   double unit(std::size_t i) const {
     return j_ == 0 && (d_.law == Law::kGaussian || d_.law == Law::kStudent) ? Positive(eta_[i*d_.m + 1], d_.link_of(1)).value : 1.;
   }
 };
 
-// A quadratic function k x - w x^2/2 for every row, which only proposes. It has
-// the mean slope and the mean curvature over the predictors of a window of the
-// adaptation. The curvature is at least the squared slope: the maximum of the
-// function then exceeds its value at the mean predictor by one half at most.
-// Both agree on average over the rows of a model that fits. If a few rows have
-// large slopes, as outliers do, their squares are reduced to this average, so
-// that they do not concentrate the proposals.
-//
-// A likelihood that does not change with the level of the predictor has the
-// function at x + c. The level c has a flat prior and is drawn given x, which
-// adds its density to the target. The function of x alone is the integral over
-// c, and 'excess' compares the likelihood with it.
+// Frozen proposal and correction in `Approximation::excess()`.
 class Approximation {
   Vec x_, first_, second_;
   long count_ = 0, next_ = 1, fits_ = 0;
@@ -167,6 +236,7 @@ public:
   Vec k, w;
 
   bool ready() const { return !w.empty(); }
+  // Accumulate adaptation windows for `Approximation::fit()`.
   void add(const Conditional& target, const Vec& eta) {
     const std::size_t n = target.rows();
     if (target.averaged()) target.center(eta);
@@ -185,9 +255,51 @@ public:
     fit();
     next_ = ++fits_ < 5 ? 1 : fits_ < 15 ? 5 : fits_ == 15 ? 25 : 2*next_;
   }
+  // Final window of `Approximation::fit()`.
   void finish() { if (count_ >= 20) fit(); }
 
-  // Log ratio of the likelihood to the function
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Correction of a quadratic proposal
+  //'
+  //' `excess` gives the log weight used by `approximate_update`.
+  //'
+  //' @section Model and estimand of the corrected predictor sweep:
+  //' Write \eqn{a} for the state, \eqn{p(a)} for its prior including
+  //' innovations, and \eqn{x} for its predictor. Preserve
+  //' \eqn{\pi(a)\propto p(a)e^{\ell(x)}} with `Conditional::sum()` giving
+  //' \eqn{\ell}. `Approximation::fit()` supplies a frozen proposal score
+  //' \eqn{F(x)=\sum_i(k_i x_i-w_i x_i^2/2)}.
+  //'
+  //' @section Derivation:
+  //' 1. Ordinarily set \eqn{B=F}. For normalized log scales allow an
+  //'    auxiliary shift \eqn{c}. With `pull` \eqn{R=\sum_i(k_i-w_i x_i)}
+  //'    and `weight` \eqn{W=\sum_i w_i}, complete the square.
+  //' \deqn{F(x+c)=F(x)+cR-Wc^2/2,\quad B(x)=\log\int e^{F(x+c)}dc=F(x)+R^2/(2W)+\tfrac12\log(2\pi/W).}
+  //' 2. `linear` draws \eqn{c\mid x\sim N(R/W,1/W)} and returns
+  //'    \eqn{k_i-w_i c}. Given this shift the sweep mixes forward and
+  //'    reverse orders equally. Integrating out the shift thus gives a
+  //'    proposal \eqn{K} reversible for \eqn{\tilde\pi(a)\propto p(a)e^{B(x)}}.
+  //'    When effects are integrated, a fresh conditional draw after a
+  //'    reversible marginal move restores joint reversibility.
+  //' 3. For proposal \eqn{a'} with predictor \eqn{x'}, detailed balance gives
+  //' \deqn{\frac{\pi(a')K(a',a)}{\pi(a)K(a,a')}=\frac{\pi(a')\tilde\pi(a)}{\pi(a)\tilde\pi(a')}=\exp\{[\ell-B](x')-[\ell-B](x)\}.}
+  //'    Accept with this ratio capped at one. `excess` drops the constant
+  //'    in \eqn{B}. The prior cancels even with a non-Gaussian coefficient.
+  //'
+  //' @section What must not change:
+  //' Use the same fitted rows both ways. Correct against the integrated
+  //' quadratic when `linear` draws a level.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' * `tests/testthat/test-rows.R`
+  //' * `tests/testthat/test-r2-sampler.R`
+  //' * `tests/testthat/test-maths-row-gates.R`
+  //' * `maths/checks/row-proposals.wl`
+  //' @noRd
   double excess(const Conditional& target, const Vec& eta) const {
     double sum = target.sum(eta);
     for (std::size_t i = 0; i < eta.size(); ++i) sum -= (k[i] - .5*w[i]*eta[i])*eta[i];
@@ -197,13 +309,15 @@ public:
     }
     return sum;
   }
+  // Precision of the shift in `Approximation::excess()`.
   double weight() const { return std::accumulate(w.begin(), w.end(), 0.); }
+  // Linear term of that shift in `Approximation::excess()`.
   double pull(const Vec& eta) const {
     double sum = 0.;
     for (std::size_t i = 0; i < eta.size(); ++i) sum += k[i] - w[i]*eta[i];
     return sum;
   }
-  // The linear terms of the function at a new level
+  // Draw the auxiliary shift of `Approximation::excess()`.
   template<class RNG>
   Vec linear(const Conditional& target, const Vec& eta, RNG& rng) const {
     if (!target.averaged()) return k;
@@ -214,6 +328,38 @@ public:
   }
 
 private:
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Adaptation of the proposal rows
+  //'
+  //' `add` averages local information over one window.
+  //'
+  //' @section Model and estimand of the working quadratic:
+  //' For the posterior in `Approximation::excess()` construct a concave
+  //' quadratic in each predictor. Match the mean slope at the mean
+  //' predictor, using the mean negative second derivative where possible.
+  //'
+  //' @section Derivation:
+  //' 1. Divide `x_`, `first_` and `second_` by `count_` to obtain
+  //'    \eqn{\bar x_i,g_i,h_i} from `Conditional::slopes()`.
+  //' 2. `curvature` is \eqn{C=\sum_i\max(h_i,0)} and `square` is
+  //'    \eqn{S=\sum_i g_i^2}. Reduce the squared slopes together by
+  //'    `scale` \eqn{a=C/S} if \eqn{S>C}, otherwise use one.
+  //' 3. Bound the curvature below and solve \eqn{k_i-w_i\bar x_i=g_i}.
+  //' \deqn{w_i=\max(h_i,a g_i^2,10^{-8}),\qquad k_i=g_i+w_i\bar x_i.}
+  //'
+  //' @section What must not change:
+  //' The gain at the quadratic maximum is \eqn{g_i^2/(2w_i)}. It can
+  //' exceed one half when `scale` is below one. This fit shapes proposals
+  //' only. Freeze it after adaptation.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' * `tests/testthat/test-rows.R`
+  //' * `tests/testthat/test-maths-row-gates.R`
+  //' @noRd
   void fit() {
     const double count = static_cast<double>(count_);
     k.resize(x_.size());
@@ -233,8 +379,7 @@ private:
   }
 };
 
-// Cholesky factor of a small matrix by columns, in place. False if it is not
-// positive definite.
+// Lower Cholesky factor for `Effects::update()` and `Effects::approximate()`.
 inline bool factor(Vec& H, std::size_t q) {
   for (std::size_t j = 0; j < q; ++j) {
     for (std::size_t k = 0; k < j; ++k) for (std::size_t i = j; i < q; ++i) H[i + q*j] -= H[i + q*k]*H[j + q*k];
@@ -244,12 +389,14 @@ inline bool factor(Vec& H, std::size_t q) {
   }
   return true;
 }
+// Solve with the lower factor in `Effects::update()` and `Effects::approximate()`.
 inline void forward(const Vec& L, std::size_t q, Vec& x) {
   for (std::size_t i = 0; i < q; ++i) {
     for (std::size_t k = 0; k < i; ++k) x[i] -= L[i + q*k]*x[k];
     x[i] /= L[i + q*i];
   }
 }
+// Solve with its transpose in `Effects::update()` and `Effects::approximate()`.
 inline void backward(const Vec& L, std::size_t q, Vec& x) {
   for (std::size_t i = q; i-- > 0;) {
     for (std::size_t k = i + 1; k < q; ++k) x[i] -= L[k + q*i]*x[k];
@@ -257,12 +404,9 @@ inline void backward(const Vec& L, std::size_t q, Vec& x) {
   }
 }
 
-// The group effects of one parameter. Every term has a covariance factor A by
-// columns, and row i has the effect v'z of its group with v = A'Z_i.
+// Group contributions and posterior transitions for one predictor. See `Effects::update()`.
 class Effects {
-  // Columns of the design that are linear combinations of the design of a
-  // random term within each of its groups, and their coefficients: axes by
-  // columns by groups
+  // Group maps for `Effects::center()`, axes by column by group.
   struct Span { std::vector<std::size_t> columns; Vec map; };
 
   const reduced::Rows& rows_;
@@ -285,14 +429,11 @@ public:
 
   bool spans(std::size_t b) const { return !spans_[b].columns.empty(); }
 
-  // The coefficients beta of the spanned columns and the effects u = A z of
-  // term b enter the predictor by s = u + M beta only. Given s, the prior of
-  // z = t - W beta is a Gaussian likelihood of beta. An axis without a scale
-  // keeps its innovation.
+  // Translated innovation coordinates of `Effects::center()`.
   struct Centered {
     std::vector<std::size_t> columns;
     Vec W, t;
-    // The precision of the coefficient of the first of these columns
+    // Precision of an intercept shift in `Effects::center()`.
     double slope() const {
       double sum = 0.;
       for (std::size_t g = 0; g < W.size(); g += axes*columns.size()) for (std::size_t a = 0; a < axes; ++a) sum += W[g + a]*W[g + a];
@@ -300,6 +441,49 @@ public:
     }
     std::size_t axes = 0;
   };
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Moving coefficients at fixed group predictors
+  //'
+  //' A change of coordinates can separate some coefficients from the rows.
+  //'
+  //' @section Model and estimand of the centered coefficient step:
+  //' Preserve the conditional law in `.rows_code()`. For one term with
+  //' factor \eqn{A}, suppose the selected columns satisfy \eqn{X_{gC}=Z_g M_g}
+  //' in every group. The predictor uses \eqn{\beta_C,z_g} only through
+  //' \eqn{A z_g+M_g\beta_C}, with \eqn{z_g\sim N(0,I)} independently.
+  //'
+  //' @section Derivation:
+  //' 1. `span` matches columns or uses `combine` to solve by pivoted
+  //'    orthogonalization within groups. Solve \eqn{A W_g=M_g} on free
+  //'    axes. Drop columns requiring a zero row and skip a term with a
+  //'    zero pivot and nonzero entries to its left.
+  //' 2. Hold `t` \eqn{t_g=z_g+W_g\beta_C} fixed. This translation has
+  //'    unit Jacobian. `innovations` recovers \eqn{t_g-W_g\beta'_C}.
+  //'    The normal log prior contributes \eqn{-\sum_g\|t_g-W_g\beta_C\|^2/2}
+  //'    up to a constant.
+  //' 3. For the proposal quadratic \eqn{\beta^\top h-\beta^\top P\beta/2}
+  //'    at the old innovations, `condition` fixes the old \eqn{\beta_C}
+  //'    in the row part. For remaining columns \eqn{D} subtract
+  //'    \eqn{P_{DC}\beta_C} from \eqn{h_D}. Replace the other blocks by
+  //' \deqn{P_{DC}=0,\quad P_{CC}=\sum_g W_g^\top W_g,\quad h_C=\sum_g W_g^\top t_g.}
+  //'    Keep the coefficient prior and apply `Approximation::excess()`.
+  //' 4. For ordinal location, adding \eqn{c} to all thresholds and
+  //'    \eqn{cW_{g,1}} to innovations preserves the threshold differences
+  //'    from the predictor when column one is an intercept. `threshold_steps`
+  //'    slices the prior product along this translation. `slope` gives
+  //'    \eqn{\sum_g\|W_{g,1}\|^2} for its width.
+  //'
+  //' @section What must not change:
+  //' Require the span in every group. Keep innovations on inactive axes.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' * `tests/testthat/test-rows.R`
+  //' * `tests/testthat/test-r2-sampler.R`
+  //' @noRd
   Centered center(std::size_t b, const Vec& A, const Vec& beta, const Vec& z) const {
     const reduced::RowTerm& term = rows_.terms[b];
     const std::size_t q = term.axes, all = spans_[b].columns.size();
@@ -336,8 +520,7 @@ public:
     }
     return out;
   }
-  // This likelihood, exp(b'h - b'P b/2), replaces that of the rows, which is a
-  // function of the other coefficients alone.
+  // Substitute the fixed group predictors of `Effects::center()`.
   void condition(std::size_t b, const Centered& own, const Vec& beta, Vec& P, Vec& h) const {
     const std::size_t p = h.size(), k = own.columns.size(), q = rows_.terms[b].axes, groups = rows_.terms[b].groups;
     for (std::size_t c : own.columns) for (std::size_t j = 0; j < p; ++j) {
@@ -351,7 +534,7 @@ public:
       for (std::size_t j = 0; j < k; ++j) P[own.columns[c] + p*own.columns[j]] += W[a + q*c]*W[a + q*j];
     }
   }
-  // The innovations at new coefficients
+  // Inverse translation in `Effects::center()`.
   void innovations(std::size_t b, const Centered& own, const Vec& beta, Vec& z) const {
     const reduced::RowTerm& term = rows_.terms[b];
     const std::size_t k = own.columns.size(), q = term.axes;
@@ -363,7 +546,7 @@ public:
   }
   std::size_t terms() const { return rows_.terms.size(); }
 
-  // Factors of all terms from the stacked lower triangles
+  // Expand repeated factors for `Effects::update()` as in `bt::reduced::reduce()`.
   std::vector<Vec> factors(const Vec& loadings) const {
     std::vector<Vec> out;
     const double* x = loadings.data();
@@ -382,7 +565,7 @@ public:
     return out;
   }
 
-  // The effect of term b on every row
+  // Contribution of one term to the predictor in `Effects::update()`.
   Vec part(std::size_t b, const Vec& A, const Vec& z) const {
     const reduced::RowTerm& t = rows_.terms[b];
     Vec out(rows_.n, 0.), v(t.axes);
@@ -394,9 +577,49 @@ public:
     return out;
   }
 
-  // Independence proposals of z for one group after the other from the
-  // quadratic rows k x - w x^2/2 of 'own' given all other effects, and a step
-  // along the exact density, whose tails the proposals can miss
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' One group given all other effects
+  //'
+  //' Each group gets a Gaussian proposal followed by `Effects::elliptical()`.
+  //'
+  //' @section Model and estimand of a group innovation update:
+  //' For one group let \eqn{x=b+Vz} in its rows, with all other terms in
+  //' \eqn{b}. Preserve \eqn{\pi(z)\propto\varphi(z)e^{\ell(x)}} where
+  //' \eqn{\varphi} is standard normal and `Conditional::sum()` gives
+  //' the full score, including rows outside this group.
+  //'
+  //' @section Derivation:
+  //' 1. `loading` forms each row \eqn{v_i^\top=Z_i A} of `V`. Use the
+  //'    auxiliary `level` \eqn{c} from `Approximation::excess()`, zero
+  //'    for ordinary links. With \eqn{W=\mathrm{diag}(w_i)} the proposal
+  //'    log kernel is \eqn{-z^\top z/2+F(b+Vz+c)} for the working rows.
+  //'    Its precision and linear term are
+  //' \deqn{H=I+V^\top WV,\qquad h=V^\top[k-W(b+c)].}
+  //' 2. `factor` overwrites `H` by \eqn{L} with \eqn{LL^\top=H}.
+  //'    `forward` and `backward` put the draw
+  //'    \eqn{L^{-\top}(L^{-1}h+\epsilon)} in `mean` for standard normal
+  //'    \eqn{\epsilon}. This is the exact conditional for the working rows.
+  //' 3. Given \eqn{c} the draw is independent of the old group. Averaging
+  //'    over its conditional shift makes the proposal reversible for
+  //'    \eqn{\varphi(z)e^{B(x)}} as in `Approximation::excess()`.
+  //'    With `by` the increments from changed rows, `change` computes
+  //'    \eqn{\Delta\ell-\Delta B}. For normalized scales use `rest`
+  //'    \eqn{=R}, `pull` \eqn{=\Delta R} and `weight` \eqn{=T} over all rows.
+  //' \deqn{\Delta B=\sum_i[k_i-w_i(x_i'+x_i)/2](x_i'-x_i)+\Delta R(2R+\Delta R)/(2T).}
+  //'
+  //' @section What must not change:
+  //' Omit the last term only without the shift. Keep `eta`, `all` and
+  //' `rest` current through both moves before visiting the next group.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' * `tests/testthat/test-rows.R`
+  //' * `tests/testthat/test-maths-row-gates.R`
+  //' * `maths/checks/row-proposals.wl`
+  //' @noRd
   template<class RNG>
   void update(const std::vector<Vec>& A, const Approximation& own, const Conditional& target, Vec& z, Vec& eta, RNG& rng) const {
     const Vec &k = own.k, &w = own.w;
@@ -469,9 +692,42 @@ public:
     }
   }
 
-  // An elliptical slice step (Murray, Adams and MacKay, 2010) of the
-  // innovations of one group, whose rows have the loadings V. 'all' has the
-  // totals of the likelihood.
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Elliptical slice update of a group
+  //'
+  //' The slice step of Murray, Adams and MacKay (2010) uses the exact rows.
+  //'
+  //' @section Model and estimand of the angular update:
+  //' Preserve \eqn{\varphi(z)e^{\ell(b+Vz)}} up to normalization, conditional
+  //' on all other groups as in `Effects::update()`. Here \eqn{\varphi} is
+  //' standard normal and \eqn{\ell} is the joint log likelihood.
+  //'
+  //' @section Derivation:
+  //' 1. Draw an independent standard normal vector `other` \eqn{u}. Rotating
+  //'    \eqn{(z,u)} preserves the joint normal density and has unit Jacobian.
+  //'    The first vector becomes \eqn{z\cos\theta+u\sin\theta}.
+  //' 2. Draw a uniform height below the current likelihood. Its log relative
+  //'    to that likelihood is `level` \eqn{\sim-\mathrm{Exp}(1)}. Conditional
+  //'    on the height the angle is uniform on the allowed part of the circle.
+  //' 3. Use `base`, `own` and `turn` to test that slice.
+  //' \deqn{\ell(b+Vz\cos\theta+Vu\sin\theta)-\ell(b+Vz)>\mathrm{level}.}
+  //'    A random full turn brackets zero. On rejection shrink the side
+  //'    containing the rejected angle. The same rejected angles would keep
+  //'    both endpoints of the move in the bracket in reverse, giving equal
+  //'    path probabilities. Exhausting the attempts leaves the state fixed.
+  //'
+  //' @section What must not change:
+  //' Use `Conditional::change` with full totals for normalized scales.
+  //' The Gaussian prior is already in the rotation.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' * `tests/testthat/test-rows.R`
+  //' * `tests/testthat/test-maths-row-gates.R`
+  //' @noRd
   template<class RNG>
   void elliptical(std::size_t b, std::size_t g, const Vec& V, const Conditional& target, Totals& all, Vec& z, Vec& eta, RNG& rng) const {
     const reduced::RowTerm& t = rows_.terms[b];
@@ -512,27 +768,60 @@ public:
     }
   }
 
-  // Innovations that keep all effects when the loadings change
+  // Apply the transformation in `Effects::log_prior()` to every term.
   void keep(const std::vector<Vec>& from, const std::vector<Vec>& to, const Vec& z, Vec& next) const {
     next = z;
     for (std::size_t b = 0; b < terms(); ++b) keep(b, from[b], to[b], z, next);
   }
+  // Sum the term densities in `Effects::log_prior()`.
   double log_prior(const std::vector<Vec>& A, const Vec& z) const {
     double sum = 0.;
     for (std::size_t b = 0; b < terms(); ++b) sum += log_prior(b, A[b], z);
     return sum;
   }
 
-  // Draws the innovations of term b from a normal approximation of their
-  // conditional density at its mode, or keeps them. 'base' has the predictor
-  // without this term. Returns the log ratio of the prior density of z to the
-  // density of this proposal.
-  //
-  // The likelihood of an SD with an average does not change along 'level', the
-  // direction of z that moves the predictor of all rows alike. The coordinate
-  // of z along it follows its prior. The proposal of the others is the normal
-  // approximation for the rows given the sum of their variances, which has
-  // its maximum for the modes, with this direction integrated out.
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Joint gate and innovation proposal
+  //'
+  //' `gate_proposals` flips one gate and proposes the affected terms together.
+  //'
+  //' @section Model and estimand of a row gate outside the exact Gaussian block:
+  //' For gate state \eqn{s} and innovations \eqn{z} of terms whose factors
+  //' change, preserve the `.rows_code()` posterior conditional on the rest.
+  //' Let \eqn{p_s} include all graph prior factors except innovations and
+  //' \eqn{\ell_s} be `Conditional::sum()` at the resulting predictor.
+  //' \deqn{\pi(s,z)\propto p_s e^{\ell_s(z)}\prod_b\varphi(z_b).}
+  //'
+  //' @section Derivation:
+  //' 1. For each state form `base` with all changing terms removed. Use
+  //'    `Effects::approximate()` independently for each such term against
+  //'    that base, giving \eqn{q_s(z)=\prod_b q_{sb}(z_b)}. With no
+  //'    loadings the corresponding proposal is the innovation prior.
+  //' 2. For normalized scales `maximize` first uses `base`. Alternate
+  //'    five conditional mode calculations and gain updates before
+  //'    constructing the proposal. Each search starts at zero so neither
+  //'    direction depends on the innovations being replaced.
+  //' 3. Evaluate the old innovations under their reverse proposal and
+  //'    draw new ones under the forward proposal. The flip is symmetric.
+  //'    Accept a move from \eqn{(s,z)} to \eqn{(t,z')} with probability
+  //' \deqn{\min\left(1,\frac{p_t e^{\ell_t(z')}\prod_b\varphi(z'_b)\,q_s(z)}{p_s e^{\ell_s(z)}\prod_b\varphi(z_b)\,q_t(z')}\right).}
+  //'    `propose` returns each log prior minus log proposal. Their sum
+  //'    plus the graph log prior and exact log likelihood gives `value`.
+  //'
+  //' @section What must not change:
+  //' Evaluate the exact score with all changed terms restored. This is
+  //' a joint Metropolis move. Only `Conditional::gaussian_rows()` permits
+  //' the integrated Gaussian gate calculation here.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' * `tests/testthat/test-rows.R`
+  //' * `tests/testthat/test-maths-row-gates.R`
+  //' * `maths/checks/row-proposals.wl`
+  //' @noRd
   template<class RNG>
   double propose(std::size_t b, const Vec& A, const Vec& base, const Conditional& target, bool draw, Vec& z, RNG& rng) const {
     if (target.averaged()) {
@@ -549,9 +838,7 @@ public:
     return approximate(b, A, base, target, draw ? 1 : 2, z, rng, target.averaged() ? level(b, A) : Vec());
   }
 
-  // The direction of the innovations of term b, by axis and group and of
-  // length one, that adds a constant to all rows. Empty without one, or when
-  // the first column of the design is not an intercept.
+  // Unit intercept direction for `Effects::approximate()`, empty without a usable first column.
   Vec level(std::size_t b, const Vec& A) const {
     for (std::size_t i = 0; i < rows_.n; ++i) if (!rows_.p || rows_.X[i*rows_.p] != 1.) return Vec();
     const reduced::RowTerm& t = rows_.terms[b];
@@ -570,8 +857,7 @@ public:
     for (double& w : out) w /= std::sqrt(sum);
     return out;
   }
-  // Draws the coordinate of the innovations of term b along 'level' from its
-  // prior.
+  // Restore the prior coordinate along the shift in `Effects::approximate()`.
   template<class RNG>
   void refresh(std::size_t b, const Vec& level, Vec& z, RNG& rng) const {
     if (level.empty()) return;
@@ -582,7 +868,49 @@ public:
   }
 
 private:
-  // The modes of term b (task 0), a draw (1), or the density at z (2)
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Density correction for the gate proposal
+  //'
+  //' Tasks zero, one and two find modes, draw innovations and score them.
+  //'
+  //' @section Model and estimand of the innovation proposal ratio:
+  //' For a term in `Effects::propose()` return \eqn{\log[\varphi(z)/q(z)]}
+  //' with standard normal prior and the actual proposal density, including
+  //' any independent replacement of the common level.
+  //'
+  //' @section Derivation:
+  //' 1. Per group start `at` at zero. With `V` as in `Effects::update()`
+  //'    and row slopes and negative curvatures \eqn{g,h}, use score
+  //'    \eqn{V^\top g-z} and precision \eqn{H=I+V^\top\mathrm{diag}(\max(h,0))V}.
+  //'    Halve the Newton step until the working log posterior does not
+  //'    decrease. Stack the final centers \eqn{m} and factors \eqn{LL^\top=H}.
+  //' 2. Draw \eqn{z=m+L^{-\top}e} with standard normal `e`, or recover
+  //'    \eqn{e=L^\top(z-m)}. The Jacobian \eqn{|L|} gives `log_det`.
+  //'    The equal normalizing powers of \eqn{2\pi} cancel in `answer`.
+  //' \deqn{\log(\varphi/q_0)=(e^\top e-z^\top z)/2-\log|L|.}
+  //' 3. If `level` supplies a unit direction \eqn{v} shifting all log
+  //'    scales equally, `refresh` replaces `own` \eqn{u=v^\top z} by an
+  //'    independent standard normal. The exact likelihood ignores it.
+  //'    Integrate the original proposal along that line. Set `curvature`
+  //'    \eqn{C=\|L^\top v\|^2} and `slope` \eqn{S=e^\top L^\top v}.
+  //' \deqn{\int q_0(z+tv)dt=q_0(z)\sqrt{2\pi/C}\exp(S^2/(2C)).}
+  //' 4. Multiply by \eqn{\varphi_1(u)} for the new coordinate. Thus add
+  //'    \eqn{(u^2+\log C-S^2/C)/2} to `answer`. The result is independent
+  //'    of the coordinate replaced, so it can be computed before refresh.
+  //'
+  //' @section What must not change:
+  //' Use the same factors for drawing and scoring. Integrate one common
+  //' direction across the entire term, only when `level` finds it.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' * `tests/testthat/test-rows.R`
+  //' * `tests/testthat/test-maths-row-gates.R`
+  //' * `maths/checks/row-proposals.wl`
+  //' @noRd
   template<class RNG>
   double approximate(std::size_t b, const Vec& A, const Vec& base, const Conditional& target, int task, Vec& z, RNG& rng, const Vec& level) const {
     const reduced::RowTerm& t = rows_.terms[b];
@@ -686,8 +1014,7 @@ private:
 
 public:
 
-  // Innovations that keep the effects u = B z of term b under the factor A.
-  // An axis without an own scale keeps its innovation.
+  // Triangular back transformation in `Effects::log_prior()`.
   void keep(std::size_t b, const Vec& B, const Vec& A, const Vec& from, Vec& to) const {
     const reduced::RowTerm& t = rows_.terms[b];
     const std::size_t q = t.axes;
@@ -699,7 +1026,49 @@ public:
       to[t.first + g + t.groups*i] = u/A[i*(q + 1)];
     }
   }
-  // Log density of the effects of term b, up to a constant
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Scale and correlation updates in two coordinate systems
+  //'
+  //' `loading_steps` uses both representations of the same group effects.
+  //'
+  //' @section Model and estimand of the conditional loading density:
+  //' Under `.rows_code()` let \eqn{u_g=A z_g}, \eqn{z_g\sim N_q(0,I)}
+  //' independently for \eqn{G} groups. Given coefficients and other
+  //' parameters preserve \eqn{p(a)\prod_g\varphi(z_g)e^{\ell(u)}} for
+  //' loading parameters \eqn{a} with factor \eqn{A=A(a)}.
+  //'
+  //' @section Derivation:
+  //' 1. In innovation coordinates hold \eqn{z} fixed. Slice the prior
+  //'    times the likelihood from `Conditional::sum()` at the new effects.
+  //'    The innovation prior is constant and no determinant enters.
+  //' 2. In centered coordinates hold \eqn{u} fixed. `keep` takes the old
+  //'    factor \eqn{B} and solves \eqn{A z'_g=B z_g} in triangular order.
+  //'    At a structurally zero row retain its innovation. For free pivots
+  //'    \eqn{J} the inverse Jacobian per group is
+  //'    \eqn{\prod_{j\in J}|A_{jj}|^{-1}}. The likelihood cancels.
+  //'    `log_prior` returns the following up to \eqn{-Gq\log(2\pi)/2}.
+  //' \deqn{-\tfrac12\sum_g\|z'_g\|^2-G\sum_{j\in J}\log|A_{jj}|.}
+  //' 3. Add the parameter log prior in either slice coordinate. For a
+  //'    positive primitive \eqn{r} and `own_log` \eqn{y=p\log r},
+  //'    \eqn{\log|dr/dy|=y/p-\log|p|}. `random_steps` drops the constant.
+  //'    A budget variance \eqn{f=e^{2y}} instead has Jacobian \eqn{2f}
+  //'    already in `Radial`. Each conditional slice preserves the same
+  //'    posterior after transforming back.
+  //'
+  //' @section What must not change:
+  //' The centered derivation requires unchanged effects and a fixed set
+  //' of free pivots. A zero diagonal with a nonzero row can violate this
+  //' condition. `keep` skips such a row without enforcing its equation.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' * `tests/testthat/test-rows.R`
+  //' * `tests/testthat/test-maths-row-gates.R`
+  //' * `tests/testthat/test-r2-sampler.R`
+  //' @noRd
   double log_prior(std::size_t b, const Vec& A, const Vec& z) const {
     const reduced::RowTerm& t = rows_.terms[b];
     double answer = 0.;
@@ -709,8 +1078,7 @@ public:
   }
 
 private:
-  // A column of the design in terms of the axes of term b, for one group. The
-  // rank of the axes can be deficient. False if it is not a combination.
+  // Solve the group span equation of `Effects::center()` even with dependent axes.
   bool combine(std::size_t b, std::size_t g, std::size_t column, double* m) const {
     const reduced::RowTerm& t = rows_.terms[b];
     const std::size_t q = t.axes, first = start_[b][g], count = start_[b][g + 1] - first;
@@ -762,6 +1130,7 @@ private:
     }
     return true;
   }
+  // Retain columns represented in all groups for `Effects::center()`.
   Span span(std::size_t b) const {
     const reduced::RowTerm& t = rows_.terms[b];
     const std::size_t q = t.axes, p = rows_.p;
@@ -791,6 +1160,7 @@ private:
     return out;
   }
 
+  // Form one row of V for `Effects::update()` and `Effects::approximate()`.
   static void loading(const reduced::RowTerm& t, const Vec& A, std::size_t i, Vec& v) {
     const double* Z = t.Z + i*t.axes;
     for (std::size_t a = 0; a < t.axes; ++a) {
