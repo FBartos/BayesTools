@@ -60,7 +60,7 @@ and cumulative-levels coding allow a single level.
 
 ## Decisions
 
-None recorded
+`2026-10-31-centered-contrasts-have-a-fixed-basis`
 
 ## Checks
 

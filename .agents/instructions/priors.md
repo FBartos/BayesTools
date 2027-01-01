@@ -4,7 +4,7 @@ Use this guide when changing prior constructors, distribution methods, density
 provenance, transformations, mixtures, or prior-density and Savage-Dickey
 ordinates.
 
-The [maintainer decision record](decision-rationale.md) explains why pure
+The maintainer's private record `2026-10-26-rescaled-sd-keeps-its-exact-prior` explains why pure
 random-SD rescaling preserves its prior law and why map 17 requires refitting.
 
 ## Prior Contract
