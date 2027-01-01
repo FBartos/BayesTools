@@ -176,6 +176,20 @@
   }, character(1L))
 }
 
+# At least two digits, and more where different values of a grid would otherwise have one label
+.bt_cell_digits <- function(x) {
+  x <- unique(x[is.finite(x)])
+  digits <- 2L
+  while (digits < 15L) {
+    labels <- .bt_fmt_cell_num(x, digits)
+    if (!anyDuplicated(labels) && !any(x != 0 & labels %in% c("0", "-0"))) break
+    digits <- digits + 1L
+  }
+  digits
+}
+
+#' @rdname bt_cells
+#' @order 3
 bt_format_cell <- function(cells, style = c("canonical", "table")) {
   style <- match.arg(style)
   if (!is.data.frame(cells)) {
@@ -204,6 +218,73 @@ bt_format_cell <- function(cells, style = c("canonical", "table")) {
   }, character(1L))
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Contrasts of the cells of one term
+#'
+#' Map fitted coordinates to effects and slopes on the declared axes.
+#'
+#' @section Model and estimand of term cells:
+#' For coefficients \eqn{\beta} of `term` in `bt_design()`, return `block`
+#' \eqn{B} such that \eqn{B\beta} gives the unshifted contribution at each
+#' factor combination per unit of the selected numeric basis product.
+#' A reference row is zero for every \eqn{\beta}.
+#'
+#' @section Derivation:
+#' 1. Use the product in `.design_matrix()` before the column shift.
+#'    Enumerate factor levels and columns of wide numeric axes in `grid`.
+#'    For coordinate \eqn{j}, read positions \eqn{k_{jv}} from `design$columns`.
+#' 2. At row \eqn{r}, multiply the factor entries of `.design_codes()`
+#'    and select the requested numeric columns.
+#' \deqn{B_{rj}=\prod_{v\in F}C_v[\ell_{rv},k_{jv}]
+#' \prod_{v\in W}\mathbf{1}(k_{jv}=k_{rv}).}
+#'    Here \eqn{F} contains the factors and \eqn{W} the wide axes.
+#'    Empty products give one for the intercept and scalar slopes.
+#' 3. `is_ref` tests \eqn{\sum_j |B_{rj}|=0}. Omit such rows unless
+#'    `keep_reference` is true.
+#'
+#' @section What must not change:
+#' Use the stored positions even if the same factor has several codings.
+#' These rows describe one term. Other terms can contribute at a reference level.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-cells.R` and `tests/testthat/test-maths-gaussian-joint.R`.
+#' @name bt_term_cells
+#' @noRd
+NULL
+#' Predictor-attached cell labels and structured cell resolution
+#'
+#' Construct structured predictor-axis metadata for regression terms and
+#' marginal-means grids, format canonical predictor-attached labels (such as
+#' `alloc[random]:ablat` or `alloc[dif: random]:ablat`), and parse or
+#' resolve canonical and backward-compatible legacy cell selectors.
+#'
+#' @param design A design object created by \code{\link{bt_design}}.
+#' @param term Single character string naming a declared term in `design`.
+#' @param keep_reference Logical; if `TRUE`, retain reference levels with `reference = TRUE`.
+#' @param data Optional grid data frame (defaults to \code{\link{bt_grid}(design, term)}).
+#' @param cells Structured cell metadata data frame with columns `row`, `axis`, `predictor`, `role`, `level`, `value` and `reference`.
+#' @param style Output label format: `"canonical"` (colon-separated) or `"table"` (comma-separated).
+#' @param text,selector Single character cell selector string.
+#' @param aliases Logical; if `TRUE`, accept backward-compatible legacy trailing-bracket selectors in addition to canonical predictor-attached selectors.
+#'
+#' @returns `bt_term_cells()` and `bt_grid_cells()` return a list containing
+#' canonical `labels`, structured `cells` metadata, `rows`
+#' summaries and the `term`. Term cells include the contrast `block` and a
+#' `reference` flag for each row whose contrast is identically zero.
+#' Such rows are omitted by default. Grid cells include the grid `data`
+#' and `table_labels`.
+#' `bt_format_cell()` returns a character vector of formatted cell labels.
+#' `bt_parse_cell()` returns the input `raw`, predictor-attached `axes` and
+#' a `legacy` interpretation when available. `bt_resolve_cell()` returns the matched integer row index
+#' or signals a classed `BayesTools_cell_error`.
+#' @name bt_cells
+#' @aliases bt_term_cells
+#' @rdname bt_cells
+#' @order 1
 bt_term_cells <- function(design, term, keep_reference = FALSE) {
   .design_check(design)
   if (!is.character(term) || length(term) != 1L || is.na(term) || !term %in% design$terms) {
@@ -325,6 +406,9 @@ bt_term_cells <- function(design, term, keep_reference = FALSE) {
   )
 }
 
+# See bt_grid() for the settings from which the labels are made.
+#' @rdname bt_cells
+#' @order 2
 bt_grid_cells <- function(design, term, data = NULL) {
   .design_check(design)
   if (!is.character(term) || length(term) != 1L || is.na(term) || !term %in% design$terms) {
@@ -356,6 +440,7 @@ bt_grid_cells <- function(design, term, data = NULL) {
   # The settings of log(x) are those of x.
   if (!all(axes %in% names(data))) axes <- design$sources[[term]]
   n_rows <- nrow(data)
+  digits <- vapply(axes, function(v) if (is.numeric(data[[v]])) .bt_cell_digits(data[[v]]) else 2L, 0L)
   meta_rows <- vector("list", n_rows * length(axes))
   pos <- 0L
   for (r in seq_len(n_rows)) {
@@ -378,9 +463,9 @@ bt_grid_cells <- function(design, term, data = NULL) {
           z <- (num_v - ref) / sdv
           sd_labels <- c("-1SD", "0SD", "1SD")
           hit <- match(round(z), c(-1, 0, 1))
-          if (!is.na(hit) && abs(z - c(-1, 0, 1)[hit]) < 1e-8) sd_labels[hit] else .bt_fmt_cell_num(num_v, 2L)
+          if (!is.na(hit) && abs(z - c(-1, 0, 1)[hit]) < 1e-8) sd_labels[hit] else .bt_fmt_cell_num(num_v, digits[[a_idx]])
         } else {
-          .bt_fmt_cell_num(num_v, 2L)
+          .bt_fmt_cell_num(num_v, digits[[a_idx]])
         }
         meta_rows[[pos]] <- data.frame(
           row = r, axis = a_idx, term = term, predictor = v,
@@ -406,6 +491,8 @@ bt_grid_cells <- function(design, term, data = NULL) {
   )
 }
 
+#' @rdname bt_cells
+#' @order 4
 bt_parse_cell <- function(text) {
   if (!is.character(text) || length(text) != 1L || is.na(text) || !nzchar(trimws(text))) {
     .bt_cell_stop("Supply a nonempty character cell selector.")
@@ -540,6 +627,8 @@ bt_parse_cell <- function(text) {
   "none"
 }
 
+#' @rdname bt_cells
+#' @order 5
 bt_resolve_cell <- function(selector, cells, aliases = TRUE) {
   if (!is.character(selector) || length(selector) != 1L || is.na(selector) || !nzchar(trimws(selector))) {
     .bt_cell_stop("Supply a nonempty character cell selector.")

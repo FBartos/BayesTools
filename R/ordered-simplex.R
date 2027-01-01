@@ -1,6 +1,34 @@
-# Exact density & tails of L = offset + M + sum_k T_k * s_k(S) where M and all
-# T_k are independent untruncated Normals, evaluated over discrete/quadrature
-# nodes (mu_k, sd_k, w_k).
+# Average conditional normal densities and tails over allocation nodes.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Conditional normal integrals for ordered contrasts
+#'
+#' `.ordered_eval_component()` averages over one common allocation.
+#'
+#' @section Model and estimand of a normal mixture:
+#' Given shares \eqn{W}, independent untruncated normal totals \eqn{T_j} and
+#' a normal scalar sum give a normal contrast with mean \eqn{m(W)} and
+#' variance \eqn{v(W)>0}. Its density at \eqn{x} is
+#' \deqn{E_W[\phi((x-m(W))/\sqrt{v(W)})/\sqrt{v(W)}].}
+#'
+#' @section Derivation:
+#' Replace the expectation by the sum of conditional densities at the
+#' nodes with weights `w_k`. Average each normal tail with the same weights.
+#'
+#' @section What must not change:
+#' Use the conditional SD and the original integration weights.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-ordinates.R`.
+#'
+#' @param mu_k,sd_k,w_k Node means, standard deviations and masses.
+#' @param at Evaluation points.
+#' @param need Select density, probability or all fields.
+#' @return Density, strict tails and zero atom.
+#' @noRd
 .ordered_normal_mixture_prob <- function(mu_k, sd_k, w_k, at, need = "all") {
   n <- length(at)
   dens <- left <- right <- numeric(n)
@@ -25,6 +53,57 @@
 
 # Build quadrature nodes (s_vec, w_vec) for a 1D or 2D simplex linear combination
 # S = sum_j c_j w_j, w ~ Dirichlet(alpha). Returns NULL if unsupported.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Distribution of a linear combination of simplex shares
+#'
+#' Builds integration rules for `.ordered_eval_component()`.
+#'
+#' @section Model and estimand of a projected allocation:
+#' For an ordered prior with random fractions \eqn{W} and positive
+#' concentrations \eqn{\alpha}, the density in the first \eqn{K-1} fractions is
+#' \deqn{p(w)=\frac{\Gamma(\sum_j\alpha_j)}{\prod_j\Gamma(\alpha_j)}\prod_{j=1}^K w_j^{\alpha_j-1},\qquad w_K=1-\sum_{j<K}w_j,\quad w_j>0.}
+#' The default has every \eqn{\alpha_j=1}. For increment weights \eqn{c},
+#' integrate \eqn{E[g(S)]} with \eqn{S=c^\top W}, for example a conditional
+#' density or a tail probability given the shares.
+#'
+#' @section Derivation:
+#' 1. Independent unit-rate gamma variables of shapes \eqn{\alpha_j} divided
+#'    by their sum give this density. The transformation from sum \eqn{r}
+#'    and shares to gamma variables has Jacobian \eqn{r^{K-1}} and integrates
+#'    out \eqn{r} with factor \eqn{\Gamma(\sum_j\alpha_j)}. Add gammas with
+#'    equal weights. For distinct sorted `vals` \eqn{v_i} their shapes are
+#'    \deqn{A_i=\sum_{j:c_j=v_i}\alpha_j,\qquad S=\sum_{i=1}^m v_i V_i,\qquad V\sim\mathrm{Dirichlet}(A).}
+#' 2. One value gives a constant. With two, the upper share is
+#'    \eqn{U\sim\mathrm{Beta}(A_2,A_1)}. Map `.beta_quad_nodes()` to
+#'    \eqn{v_1+(v_2-v_1)U}, retaining the probability weights.
+#' 3. For unit shapes and distinct equally spaced values with step \eqn{h},
+#'    the decreasing tail sums \eqn{D_k=\sum_{j>k}W_j} have triangular
+#'    Jacobian of absolute value one. Their density is \eqn{(m-1)!} on the
+#'    ordered unit cube, that of sorted independent uniforms. Sorting
+#'    preserves the sum, so `.irwin_hall_density()` supplies the rule for
+#'    \deqn{S=v_1+h\sum_{k=1}^{m-1}D_k.}
+#' 4. Otherwise for three values set \eqn{V_1=u,V_2=(1-u)z,V_3=(1-u)(1-z)}.
+#'    The Jacobian \eqn{1-u} gives the product density
+#'    \deqn{\frac{u^{A_1-1}(1-u)^{A_2+A_3-1}}{B(A_1,A_2+A_3)}\frac{z^{A_2-1}(1-z)^{A_3-1}}{B(A_2,A_3)}.}
+#'    Cross `n1` and `n2`, multiply their weights and evaluate the dot product.
+#'
+#' @section What must not change:
+#' Repeated values add concentrations. Only uniform spacings of a flat
+#' simplex give the stated sum of independent uniforms.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `maths/checks/ordered-contrast.wl` checks the stick Jacobian and projected
+#' moment. `tests/testthat/test-maths-contrasts.R` checks the projection laws
+#' through specialized product integrals that bypass this helper.
+#'
+#' @param c_vec,alpha Increment weights and matching concentrations.
+#' @param n_gl Rule order for two values.
+#' @return The rule kind, nodes `s` and masses `w`, or `NULL` if unsupported.
+#' @noRd
 .ordered_simplex_nodes <- function(c_vec, alpha, n_gl = 32L) {
   vals <- sort(unique(c_vec))
   A <- vapply(vals, function(v) sum(alpha[c_vec == v]), numeric(1))
@@ -61,6 +140,51 @@
 
 # Build structured projection plan when a linear contrast touches at least one
 # random-share ordered unit. Returns NULL if no random-share ordered units participate.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Ordered contributions to a prior contrast
+#'
+#' Used by `bt_linear_density()` and the probability and partition functions.
+#'
+#' @section Model and estimand of an ordered contrast:
+#' Under `prior_ordered()` each slice has a signed total \eqn{T_j}.
+#' Its increments are \eqn{T_j W_{ji}} with fixed or Dirichlet fractions
+#' summing to one. A level adds the increments through that level, starting
+#' at zero for cumulative coding or including the first increment for
+#' cumulative-levels coding. Across ordered factors an increment uses the
+#' product of the corresponding fractions. The target is the prior law
+#' of the weighted sum of fitted coordinates, conditional on the requested
+#' inclusion event. A closed gate sets its ordered effect to zero.
+#'
+#' @section Derivation:
+#' 1. Fold aliases and drop zero weights. For level weights \eqn{b_l},
+#'    exchanging the sums gives increment weights \eqn{c_i=\sum_{l\ge i}b_l}
+#'    when increment \eqn{i} reaches level \eqn{i}. The plan receives
+#'    weights already expressed on fitted coordinates.
+#' 2. `bt_ordered_contrast()` sums each fixed axis against its fractions.
+#'    A constant coefficient along an axis factors out since the shares sum
+#'    to one. With at most one random axis left per slice the result is
+#'    \deqn{L=M+\sum_j T_j c_j^\top W_{g(j)},}
+#'    where `scalar` represents \eqn{M}, including totals with no remaining
+#'    axis. `rand_units` stores each remaining `c_vec` and total.
+#' 3. Group by allocation owner `split` in `ordered_groups`. Independent
+#'    allocations have distinct owners. Gates and mixture laws are indexed
+#'    by scalar and total IDs for `.ordered_linear_probability()`.
+#'
+#' @section What must not change:
+#' All slices of one owner use the same draw. A second unresolved axis
+#' within a slice causes a refusal.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-ordinates.R` and `tests/testthat/test-maths-contrasts.R`.
+#'
+#' @param model Declared model.
+#' @param weights Named coefficients of the contrast.
+#' @return Scalar chart, groups, laws and IDs, or `NULL` for a scalar reduction.
+#' @noRd
 .linear_projection_plan <- function(model, weights) {
   if (!inherits(model, "bt_model") || !is.numeric(weights) || !.valid_ids(names(weights)) ||
       !all(names(weights) %in% names(model$priors)) || any(!is.finite(weights))) {
@@ -73,19 +197,21 @@
   if (!length(units)) return(NULL)
 
   rand_units <- list()
-  split_counts <- table(vapply(units, function(u) {
-    if (u$law$distribution == "ordered") u$split else ""
-  }, ""))
+  split_counts <- table(unlist(lapply(units, function(u) vapply(u$factors, `[[`, "", "split"))))
   for (u in units) {
     if (u$law$distribution != "ordered") next
     use <- intersect(u$ids, names(w))
     if (!length(use)) next
-    mult <- .ordered_weights(u, w)
-    if (length(mult) > 1L) {
+    reduced <- bt_ordered_contrast(u, w)
+    if (length(reduced$unit$factors) > 1L) {
+      .model_stop("The prior of this contrast depends on the random allocations of several ordered factors. Test the total or specify fixed shares.",
+                  "BayesTools_linear_target_unavailable")
+    }
+    if (length(reduced$unit$factors)) {
       rand_units[[length(rand_units) + 1L]] <- list(
-        unit = u,
-        c_vec = mult,
-        shared_in_model = as.integer(split_counts[[u$split]]) > 1L
+        unit = reduced$unit,
+        c_vec = reduced$weights,
+        shared_in_model = as.integer(split_counts[[reduced$unit$split]]) > 1L
       )
     }
   }
@@ -141,6 +267,55 @@
 # |y_raw| < 0.9 * t_near * min(|vals|). Because f_T(t) dt = du, endpoint
 # singularities (e.g. Beta(2, 0.5)) and concentrated peaks (e.g. Normal(2, 0.05))
 # are resolved directly without mapping into a narrow s-interval.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Product integral near zero for a total separated from zero
+#'
+#' `.ordered_eval_component()` uses this rule between knots of the share law.
+#'
+#' @section Model and estimand of the interior product:
+#' Let \eqn{L=b+TS} for a fixed offset, a continuous total independent of
+#' the Dirichlet projection \eqn{S=c^\top W}, and \eqn{|T|\ge d>0}.
+#' The weights straddle zero with no zero knot. For \eqn{y=x-b} with
+#' \eqn{|y|<0.9d\min_j|c_j|}, find the density and strict tails at \eqn{x}.
+#'
+#' @section Derivation:
+#' 1. Condition on \eqn{T=t}. Set \eqn{u=F_T(t)} so \eqn{du=f_T(t)dt}.
+#'    With \eqn{t(u)=F_T^{-1}(u)} the density is
+#'    \deqn{f_L(x)=\int_0^1 f_S(y/t(u))\,\frac{du}{|t(u)|}.}
+#'    The lower tail integrates \eqn{F_S(y/t(u))} for positive totals
+#'    and its complement for negative totals. Reverse for the upper tail.
+#' 2. `eval_w` uses the affine Beta or uniform-sum law of
+#'    `.ordered_simplex_nodes()`, dividing densities by the span or step.
+#'    For three general values let \eqn{P} be the mass on positive weights.
+#'    By gamma aggregation, \eqn{P\sim\mathrm{Beta}(A_+,A_-)} independently
+#'    of the within-sign fractions. The side with two weights has upper
+#'    fraction `nz$u` with the corresponding two Beta shapes, upper first.
+#'    Write `s_pos` and `s_neg` for absolute within-sign averages. Then
+#'    \deqn{S=P(s_++s_-)-s_-,\qquad f_S(w)=E\left[\frac{f_P((w+s_-)/(s_++s_-))}{s_++s_-}\right].}
+#'    Average the two Beta tails at the same argument without the divisor.
+#' 3. Integrate with 32-point rules on `u_pts`, splitting also at a Laplace
+#'    location and geometric distances from zero when needed. `inv_abs_t`
+#'    supplies the density Jacobian.
+#'
+#' @section What must not change:
+#' The interior condition keeps every `w_vec` between the knots around zero.
+#' Keep the sign reversal even though the density uses an absolute value.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-ordinates.R`.
+#'
+#' @param law_T Continuous total law.
+#' @param vals,A Sorted weights and aggregated concentrations.
+#' @param c_vec,alpha Original weights and concentrations.
+#' @param at Evaluation points.
+#' @param fixed_w,fixed_x Factors in the offset dot product.
+#' @param need Select density, probability or all fields.
+#' @return Density, strict tails and zero atom, or `NULL` if unavailable.
+#' @noRd
 .ordered_smooth_t_prob <- function(law_T, vals, A, c_vec, alpha, at,
                                    fixed_w = numeric(0), fixed_x = numeric(0),
                                    need = "all") {
@@ -289,6 +464,54 @@
 }
 
 # Exact density & tails of L = offset + S * T where S = v1 + h * X, X ~ Irwin-Hall(n_ih).
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Product integral for equally spaced weights
+#'
+#' Used by `.ordered_eval_component()` with a flat allocation.
+#'
+#' @section Model and estimand of the uniform-sum product:
+#' For an independent continuous total \eqn{T} and \eqn{n+1} flat Dirichlet
+#' shares with weights \eqn{v_1,v_1+h,\ldots,v_1+nh}, \eqn{h>0}, find the
+#' density and strict tails of \eqn{L=b+TS} at \eqn{x}, where \eqn{S} is the
+#' weighted share sum and \eqn{b} is fixed.
+#'
+#' @section Derivation:
+#' 1. By `.ordered_simplex_nodes()`, \eqn{S=v_1+hX} for an Irwin-Hall
+#'    variate of order \eqn{n}. Thus `ih_fs` is \eqn{f_X((s-v_1)/h)/h}.
+#'    For `y_raw` \eqn{y=x-b\ne0} use `.ordered_product_s_density()` on
+#'    the active intervals and the conditional tails on the whole support.
+#'    Split at the integer images `knots`, at \eqn{y/t} for total quantiles,
+#'    kinks and bounds, and at zero for sign changes. Interior panels use
+#'    24-point rules and singular total ends use 32 points.
+#' 2. At zero, a fixed sign of \eqn{S} selects the corresponding tails of
+#'    \eqn{T}. Use `.ordered_zero_density_onesign()`. If a terminal weight
+#'    is zero, the mass on the others is \eqn{U\sim\mathrm{Beta}(n,1)}.
+#'    After reflection if needed, their normalized projection is
+#'    \eqn{h(1+X_{n-1})}, with \eqn{X_0=0}. Integrate its reciprocal.
+#' 3. For a crossing, opposite signs give the lower tail by independence.
+#'    Since \eqn{f_S(0)>0}, conditioning on the total gives
+#'    \deqn{f_L(b)=f_S(0)E[1/|T|].}
+#'    This diverges if either active side of the total has order at most one.
+#'    Otherwise sum the two `.ordered_inv_abs_moment()` integrals.
+#'
+#' @section What must not change:
+#' Integrate tails outside the density intervals too. The scale factor
+#' \eqn{1/h} belongs only to the density of the projection.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-ordinates.R` and `tests/testthat/test-maths-contrasts.R`.
+#'
+#' @param law_T Continuous total law.
+#' @param v1,h,n_ih Lowest weight, spacing and number of spacings.
+#' @param at Evaluation points.
+#' @param fixed_w,fixed_x Factors in the offset dot product.
+#' @param need Select density, probability or all fields.
+#' @return Density, strict tails and zero atom.
+#' @noRd
 .ordered_irwin_hall_product_prob <- function(law_T, v1, h, n_ih, at, fixed_w = numeric(0),
                                              fixed_x = numeric(0), need = "all") {
   ctx <- .law_context(law_T)

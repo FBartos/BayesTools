@@ -1,11 +1,11 @@
 # y ~ x + f + (1 + x | g) + (1 | h) with a budget over all terms
-budget_model <- function(r2, random = TRUE, terms = c(x = .6, f = .5)) {
+budget_model <- function(r2, random = TRUE, terms = c(x = .6, f = .5), contrast = "meandif") {
   set.seed(1)
   data <- data.frame(x = stats::rnorm(60), f = factor(rep_len(c("a", "b", "c"), 60)))
   g <- rep(1:10, 6)
   h <- rep(1:5, each = 12)
   y <- .5 * data$x + stats::rnorm(10, 0, .7)[g] + stats::rnorm(60)
-  design <- bt_design(~ x + f, data)
+  design <- bt_design(~ x + f, data, contrast = contrast)
   p <- bt_program(list(sigma = prior("lognormal", list(0, 1))))
   budget <- bt_r2_budget(p, r2, design, terms,
                          if (random) list(g = c("random_intercept", "x"), h = "random_intercept") else list())

@@ -1,0 +1,156 @@
+# Scores from their definition on a fine grid. 'density' gives the log densities of all rows at their locations.
+deleted_reference <- function(density, center, loading, i) {
+  z <- seq(-12, 12, length.out = 24001L)
+  rows <- vapply(seq_along(center), function(j) density(center[j] + loading[j] * z, j), z)
+  log_mean <- function(x) max(x) + log(mean(exp(x - max(x))))
+  prior <- stats::dnorm(z, log = TRUE)
+  others <- rowSums(rows[, -i, drop = FALSE]) + prior
+  weight <- exp(others - max(others))
+  c(score = log_mean(rowSums(rows) + prior) - log_mean(others), mean = sum(weight * z) / sum(weight))
+}
+
+test_that("scores of deleted observations match their definition for every family", {
+  logistic <- function(tau, disc, x) stats::plogis(disc * (tau - x))
+  counts <- c(0, 2, 7, 1, 40)
+  trials <- c(5, 2, 9, 4, 60)
+  shape <- c(1.5, 20)
+  extra <- c(.3, .05)
+  tau <- cbind(c(-1, -.5), c(.5, 1.5))
+  rising <- function(a, k) lgamma(a + k) - lgamma(a)
+  cases <- list(
+    poisson = list(counts, function(x, j, s) stats::dpois(counts[j], exp(x), log = TRUE)),
+    logit = list(counts, function(x, j, s) stats::dbinom(counts[j], trials[j], stats::plogis(x), log = TRUE), size = trials),
+    probit = list(counts, function(x, j, s) lchoose(trials[j], counts[j]) + counts[j] * stats::pnorm(x, log.p = TRUE) +
+                    (trials[j] - counts[j]) * stats::pnorm(-x, log.p = TRUE), size = trials),
+    negbinomial = list(counts, function(x, j, s) stats::dnbinom(counts[j], size = shape[s], mu = exp(x), log = TRUE), parameters = list(shape = shape)),
+    student = list(c(-.4, .2, .5, .1, 6), function(x, j, s) stats::dt((c(-.4, .2, .5, .1, 6)[j] - x) / c(.5, .05)[s], c(2, 30)[s], log = TRUE) - log(c(.5, .05)[s]),
+                   parameters = list(sigma = c(.5, .05), nu = c(2, 30))),
+    gamma = list(counts + .5, function(x, j, s) stats::dgamma(counts[j] + .5, shape[s], shape[s] / exp(x), log = TRUE), parameters = list(shape = shape)),
+    inverse_gaussian = list(counts + .5, function(x, j, s) {
+      y <- counts[j] + .5
+      .5 * log(shape[s] / (2 * pi * y^3)) - shape[s] * (y - exp(x))^2 / (2 * exp(2 * x) * y)
+    }, parameters = list(shape = shape)),
+    beta = list(c(.1, .4, .8, .5, .97), function(x, j, s) {
+      stats::dbeta(c(.1, .4, .8, .5, .97)[j], shape[s] * stats::plogis(x), shape[s] * stats::plogis(-x), log = TRUE)
+    }, parameters = list(phi = shape)),
+    beta_binomial = list(counts, function(x, j, s) {
+      lchoose(trials[j], counts[j]) + rising(shape[s] * stats::plogis(x), counts[j]) + rising(shape[s] * stats::plogis(-x), trials[j] - counts[j]) -
+        rising(shape[s], trials[j])
+    }, size = trials, parameters = list(phi = shape)),
+    zero_inflated_poisson = list(counts, function(x, j, s) log(extra[s] * (counts[j] == 0) + (1 - extra[s]) * stats::dpois(counts[j], exp(x))),
+                                 parameters = list(zi = extra)),
+    hurdle_negbinomial = list(counts, function(x, j, s) {
+      if (counts[j] == 0) return(rep(log(extra[s]), length(x)))
+      log1p(-extra[s]) + stats::dnbinom(counts[j], size = shape[s], mu = exp(x), log = TRUE) -
+        stats::pnbinom(0, size = shape[s], mu = exp(x), lower.tail = FALSE, log.p = TRUE)
+    }, parameters = list(shape = shape, hu = extra)),
+    cloglog = list(counts, function(x, j, s) {
+      lchoose(trials[j], counts[j]) + (if (counts[j]) counts[j] * log(-expm1(-exp(x))) else 0) - (trials[j] - counts[j]) * exp(x)
+    }, size = trials),
+    zero_inflated_negbinomial = list(counts, function(x, j, s) {
+      log(extra[s] * (counts[j] == 0) + (1 - extra[s]) * stats::dnbinom(counts[j], size = shape[s], mu = exp(x)))
+    }, parameters = list(shape = shape, zi = extra)),
+    hurdle_poisson = list(counts, function(x, j, s) {
+      if (counts[j] == 0) return(rep(log(extra[s]), length(x)))
+      log1p(-extra[s]) + stats::dpois(counts[j], exp(x), log = TRUE) - log(-expm1(-exp(x)))
+    }, parameters = list(hu = extra)),
+    cumulative_logit = list(c(1, 2, 3, 3, 1), function(x, j, s) {
+      bounds <- c(-Inf, tau[s, ], Inf)
+      k <- c(1, 2, 3, 3, 1)[j]
+      log(logistic(bounds[k + 1], c(1, 3)[s], x) - logistic(bounds[k], c(1, 3)[s], x))
+    }, size = 3, parameters = list(disc = c(1, 3), threshold1 = tau[, 1], threshold2 = tau[, 2])),
+    cumulative_probit = list(c(1, 2, 3, 3, 1), function(x, j, s) {
+      bounds <- c(-Inf, tau[s, ], Inf)
+      k <- c(1, 2, 3, 3, 1)[j]
+      # the smaller tails keep their digits
+      side <- ifelse(x > bounds[k], -1, 1)
+      log(abs(stats::pnorm(side * (bounds[k + 1] - x)) - stats::pnorm(side * (bounds[k] - x))))
+    }, size = 3, parameters = list(disc = c(1, 1), threshold1 = tau[, 1], threshold2 = tau[, 2]))
+  )
+  center <- matrix(c(.3, -.2, .5, 0, 1.2), 5, 2)
+  loading <- cbind(c(.5, .5, .8, -.3, 1), c(1.5, .2, .9, 0, .7))
+  for (family in names(cases)) {
+    case <- cases[[family]]
+    out <- bt_deleted_loglik(case[[1L]], family, center, loading, parameters = if (is.null(case$parameters)) list() else case$parameters,
+                             size = case$size, nodes = TRUE)
+    for (s in 1:2) for (i in 1:5) {
+      exact <- deleted_reference(function(x, j) case[[2L]](x, j, s), center[, s], loading[, s], i)
+      expect_lt(abs(out$values[i, s] - exact[["score"]]), if (family == "inverse_gaussian") 5e-4 else 1e-5)
+      expect_lt(abs(sum(out$weights[i, s, ]) - 1), 1e-6)
+      expect_lt(abs(sum(out$weights[i, s, ] * out$z[, s]) - exact[["mean"]]), 1e-4)
+    }
+  }
+})
+
+test_that("parameters by observation, a start and a subset change no score", {
+  y <- c(0, 2, 7, 1)
+  center <- matrix(c(.3, -.2, .5, 0), 4, 2)
+  loading <- matrix(.6, 4, 2)
+  all <- bt_deleted_loglik(y, "negbinomial", center, loading, parameters = list(shape = c(2, 5)))
+  part <- bt_deleted_loglik(y, "negbinomial", center, loading, deleted = 3:2, start = c(1, -2),
+                            parameters = list(shape = matrix(c(2, 5), 4, 2, byrow = TRUE)))
+  expect_equal(part, all[3:2, ], tolerance = 1e-6)
+  # the density of an observation without an effect, or without others
+  expect_equal(bt_deleted_loglik(y, "poisson", center, 0 * loading), matrix(stats::dpois(y, exp(center), log = TRUE), 4), tolerance = 1e-8)
+  group <- bt_group_loglik(bt_latent_gaussian(bt_design(~ 1, data.frame(y = 7)), 7, "poisson"), matrix(.5, 1, 2), 1L,
+                           list(list(Z = matrix(1), loadings = array(.6, c(2, 1, 1)))))
+  expect_equal(bt_deleted_loglik(7, "poisson", center[3, , drop = FALSE], loading[3, , drop = FALSE]), group$values, tolerance = 1e-5)
+})
+
+test_that("invalid deletions are refused", {
+  center <- matrix(0, 2, 3)
+  expect_error(bt_deleted_loglik(1:2, "gaussian", center, center), "'family'", class = "bt_invalid_model")
+  expect_error(bt_deleted_loglik(1:2, "poisson", center, center[, 1:2]), "'center' and 'loading'", class = "bt_invalid_model")
+  expect_error(bt_deleted_loglik(1:2, "negbinomial", center, center), "'shape'", class = "bt_invalid_model")
+  expect_error(bt_deleted_loglik(1:2, "poisson", center, center, deleted = 3), "'deleted'", class = "bt_invalid_model")
+  expect_error(bt_deleted_loglik(1:2, "cumulative_logit", center, center, size = 3, parameters = list(disc = rep(1, 3), threshold1 = rep(1, 3), threshold2 = rep(0, 3))),
+               "increasing", class = "bt_invalid_model")
+  expect_error(bt_deleted_loglik(1:2, "poisson", center + 800, center), "not representable", class = "bt_invalid_model")
+  expect_error(bt_deleted_loglik(1:2, "logit", center, center, size = c(1, 1)), "trials", class = "bt_invalid_model")
+})
+
+test_that("the start does not matter for several modes and steep likelihoods", {
+  # two clusters of responses in one group
+  y <- rep(c(-1, 1), each = 6) + rep(c(-.05, -.03, -.01, .01, .03, .05), 2)
+  density <- function(x, j) stats::dt((y[j] - x) / .06, 4, log = TRUE) - log(.06)
+  out <- bt_deleted_loglik(y, "student", matrix(0, 12, 4), matrix(1, 12, 4), deleted = 1, start = c(-1, 0, 1, 4), parameters = list(sigma = rep(.06, 4), nu = rep(4, 4)))
+  expect_lt(max(abs(out - deleted_reference(density, numeric(12), rep(1, 12), 1)[["score"]])), 1e-3)
+  # the other mode is narrower than the one of the start
+  sd <- rep(c(.5, .05), c(37, 10))
+  y <- c(-1 + seq(-.02, .02, length.out = 37), 1 + seq(-.002, .002, length.out = 10))
+  density <- function(x, j) stats::dt((y[j] - x) / sd[j], 4, log = TRUE) - log(sd[j])
+  z <- seq(-8, 8, by = .0005)
+  terms <- vapply(seq_along(y), density, z, x = z)
+  total <- rowSums(terms) - z^2 / 2
+  exact <- max(total) + log(sum(exp(total - max(total)))) - vapply(c(1, 38), function(j) max(total - terms[, j]) + log(sum(exp(total - terms[, j] - max(total - terms[, j])))), 0)
+  out <- bt_deleted_loglik(y, "student", matrix(0, 47, 3), matrix(1, 47, 3), deleted = c(1, 38), start = c(-1, 0, 1), parameters = list(sigma = matrix(sd, 47, 3), nu = rep(4, 3)))
+  expect_lt(max(abs(out - exact)), 1e-5)
+  # an inverse Gaussian density falls steeply below its peak
+  y <- c(7.7, 8.9, 9.3)
+  density <- function(x, j) .5 * log(39.6 / (2 * pi * y[j]^3)) - 39.6 * (y[j] - exp(x))^2 / (2 * exp(2 * x) * y[j])
+  out <- bt_deleted_loglik(y, "inverse_gaussian", matrix(1.3, 3, 5), matrix(2.5, 3, 5), deleted = 1, start = c(-4, -1, .3, 1, 5), parameters = list(shape = rep(39.6, 5)))
+  expect_lt(max(abs(out - deleted_reference(density, rep(1.3, 3), rep(2.5, 3), 1)[["score"]])), 1e-3)
+})
+
+test_that("many trials with the same outcome have exact scores", {
+  n <- 500
+  cases <- list(cloglog = list(log(log(n)), function(x, j) n * log(-expm1(-exp(x)))), probit = list(2.9, function(x, j) n * stats::pnorm(x, log.p = TRUE)),
+                logit = list(log(n), function(x, j) n * stats::plogis(x, log.p = TRUE)))
+  for (family in names(cases)) for (shift in c(-.5, 0, 1)) {
+    center <- cases[[family]][[1L]] + shift
+    exact <- deleted_reference(cases[[family]][[2L]], center, 2, 1)[["score"]]
+    expect_lt(abs(bt_deleted_loglik(n, family, matrix(center), matrix(2), size = n) - exact), 1e-5)
+  }
+})
+
+test_that("nodes average the square of a mean with a log link", {
+  out <- bt_deleted_loglik(0, "poisson", matrix(-1), matrix(3), nodes = TRUE)
+  mean <- exp(-1 + 3 * out$z[, 1])
+  expect_equal(c(sum(out$weights * mean), sum(out$weights * mean^2)), exp(c(-1 + 4.5, -2 + 18)), tolerance = 1e-6)
+  # and the variance of an inverse Gaussian response, which has the cube of the mean
+  for (loading in c(3, 5)) {
+    out <- bt_deleted_loglik(1, "inverse_gaussian", matrix(-1), matrix(loading), parameters = list(shape = 2), nodes = TRUE)
+    moments <- vapply(1:3, function(j) sum(out$weights * exp(j * (-1 + loading * out$z[, 1]))), 0)
+    expect_equal(log(moments), -(1:3) + (1:3)^2 * loading^2 / 2, tolerance = 1e-6)
+  }
+})

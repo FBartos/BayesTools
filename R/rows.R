@@ -1,15 +1,9 @@
 # Likelihoods with a linear predictor for several of their parameters. The
 # standard normal innovations of all group effects are a part of the chain, and
 # the normalized density of every row comes from src/row_families.h, which has
-# the families in the same order. A parameter with a predictor is on the scale
-# of its link: 'log', 'logm1', the logarithm of its excess over one, or 'logit'
-# for a probability. The first parameter is the mean, with the link of the
-# family. A cumulative family has K - 1 thresholds as well, 'threshold1' and so
-# on, which increase. Their prior is that of independent thresholds of one law
-# given this order. The predictor of a Gaussian SD can also have the link
-# 'log_average': the parameter 'average' is then the SD whose square is the
-# average variance of the observations, and the predictor states the
-# differences between their logarithmic SDs only.
+# the families in the same order. Each predictor uses the link listed below.
+# 'logm1' takes the logarithm of the excess over one. For Gaussian scales
+# 'log_average' replaces 'log' when only log scale differences are modeled.
 .row_families <- list(
   gaussian                  = c(mu = "identity", sigma = "log"),
   student                   = c(mu = "identity", sigma = "log", nu = "logm1"),
@@ -31,8 +25,7 @@
 .row_counts <- c("negbinomial", "zero_inflated_poisson", "zero_inflated_negbinomial", "hurdle_poisson", "hurdle_negbinomial")
 .row_trials <- c("beta_binomial", "cloglog")
 
-# The response, the size and the constant of every row, as row_families.h has
-# them
+# Response encoding and data constants for bt_rows() and bt::rows::log_density().
 .row_response <- function(y, family, size) {
   n <- length(y)
   if (!is.numeric(y) || !n || any(!is.finite(y))) .model_stop("Supply one finite response per observation.")
@@ -65,6 +58,7 @@
 
 # One design with a block of rows for each predictor. The terms and variables
 # of all but the first one carry the name of their parameter.
+# Block diagonal design of bt_rows().
 .join_designs <- function(designs) {
   labels <- function(x, k) if (k == 1L || !length(x)) x else paste0(names(designs)[k], "_", x)
   parts <- lapply(seq_along(designs), function(k) {
@@ -108,6 +102,205 @@
   own[[1L]]
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Predictors and data of a distributional mixed model
+#'
+#' Prepares the row laws for `bt_regression()` and `bt_row_loglik()`.
+#'
+#' @section Model and estimand of the predictors of a row:
+#' Given coefficients, scalar parameters and group innovations, observations
+#' are independent with the laws in `bt::rows::log_density()`. For parameter
+#' \eqn{j} and observation \eqn{i}, the predictor is
+#' \deqn{\eta_{ij}=o_{ij}+X_{ij}\beta_j+u_j\sum_b Z_{ijb}L_{jb}z_{jb,g_b(i)},\qquad z_{jbg}\sim N(0,I).}
+#' Innovations are independent across terms, groups and predictors.
+#' With `members` replace \eqn{z_{jb,g_b(i)}} by
+#' \eqn{\sum_g M_{ibg}z_{jbg}} using the supplied weights unchanged.
+#' The unit \eqn{u_j} is one except for Gaussian `mu` with `average`
+#' \eqn{A}, when it is \eqn{A}. Then \eqn{\sum_i w_i\sigma_i^2=A^2\sum_i w_i}
+#' for `size` weights \eqn{w_i} and sampling variance \eqn{\sigma_i^2/w_i}.
+#'
+#' @section Derivation:
+#' 1. `.join_designs()` stacks the designs on a block diagonal. In each
+#'    block `offset` gives \eqn{o}, `random` gives the rows of \eqn{Z}
+#'    and their group indices. The family used to store each design
+#'    selects a reduction plan. The response law comes from `family`.
+#' 2. `.row_response()` stores log response as `size` for gamma and inverse
+#'    Gaussian, and both log proportions for beta. These are cached terms
+#'    in densities on the original response scale. `constant` contains
+#'    the data terms derived in `bt::rows::log_density()`.
+#' 3. Positive `source` indexes a predictor. A negative value indexes a
+#'    scalar by its absolute value. Thresholds retain their values. All
+#'    other scalars enter the native calculation as logarithms.
+#' 4. Under `average`, `bt::rows::Data::gather()` removes any common
+#'    shift from the log scales. Subtracting column means from `X` and
+#'    the mean from `offset` changes only that shift.
+#'
+#' @section What must not change:
+#' Keep `mu` first. It specifies a location, mean, proportion or base
+#' count mean according to the family. Preserve all group memberships.
+#' Gaussian `size` multiplies precision. It does not replicate observations.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-rows.R`
+#' * `tests/testthat/test-maths-likelihood-kernels.R`
+#'
+#' @param y Responses in observation order.
+#' @param family Name of the row law.
+#' @param predictors Named designs, offsets and random terms.
+#' @param size Precision weights, trial counts or number of categories.
+#' @param max_work Work limit per predictor.
+#' @param average Whether to model the weighted root mean square of the scales.
+#' @return A likelihood record with the joint design and parameter map.
+#' @name bt_rows
+#' @noRd
+NULL
+
+#' Likelihoods with a linear predictor for several parameters
+#'
+#' Prepare the data of a mixed model in which the mean and other parameters of the
+#' likelihood, such as the residual standard deviation, have linear predictors with
+#' fixed and random effects. [bt_regression()] compiles the model.
+#' `bt_row_loglik()` computes the log-likelihood of every observation.
+#'
+#' @param y One finite response per observation. Counts are nonnegative
+#'   integers below one billion. Gamma and inverse Gaussian responses
+#'   must be positive and beta responses strictly between zero and one.
+#'   Ordered categories are numbered from one through `size`.
+#' @param family The likelihood, by its parameters: `"gaussian"` with
+#'   `mu` and `sigma`; `"student"` with `mu`, `sigma` and the
+#'   degrees of freedom `nu`; `"negbinomial"`, `"gamma"` or
+#'   `"inverse_gaussian"` with `mu` and `shape`; `"beta"` or
+#'   `"beta_binomial"` with `mu` and the precision `phi`;
+#'   `"zero_inflated_poisson"` with `mu` and the probability of an
+#'   additional zero `zi`; `"zero_inflated_negbinomial"` with `mu`,
+#'   `shape` and `zi`; `"hurdle_poisson"` with `mu` and the
+#'   probability of a zero `hu`; `"hurdle_negbinomial"` with `mu`,
+#'   `shape` and `hu`; `"cloglog"`, a binomial likelihood with
+#'   `mu`; or `"cumulative_logit"` and `"cumulative_probit"`, a
+#'   likelihood of ordered categories with `mu`, the discrimination `disc`
+#'   and the thresholds `threshold1`, `threshold2` and so on.
+#' @param predictors A list named by the parameters that have a linear predictor,
+#'   `mu` first. Each is a list of its `design`, a [bt_design()]
+#'   result, and optionally an `offset` and a named list `random` with the
+#'   design `Z` and the consecutive `group` numbers, or `members`, of
+#'   each random term as in [bt_gaussian()].
+#'   Give each design its own `prefix`.
+#' @param size The weight of each observation in a Gaussian likelihood, whose
+#'   variance is \eqn{\sigma^2} divided by the weight, or the number of trials of
+#'   each observation for `"beta_binomial"` and `"cloglog"`; one by default.
+#'   Supply a positive weight or a positive integer trial count below
+#'   one billion per observation. For ordered categories supply one
+#'   category count from 2 through 100. Omit for all other families.
+#' @param max_work The largest number of operations for one evaluation of the
+#'   likelihood of one predictor with integrated group effects.
+#' @param average Whether a Gaussian likelihood with a predictor for `sigma` has
+#'   the additional parameter `average`, the unit of the mean. See Details.
+#' @param likelihood A `bt_rows()` record.
+#' @param parameters A list with one matrix per predictor, on the scale of its
+#'   link, with one row per observation and one column per draw, and one vector of
+#'   values for every other parameter: positive, except for a threshold, and below one
+#'   for a probability.
+#'
+#' @details
+#' The linear predictor of `sigma`, `shape` and `phi` is their
+#' logarithm, that of `nu` is \eqn{\log(\nu - 1)}{log(nu - 1)}, and that of
+#' `zi` and `hu` their log odds. The location of Gaussian and Student-t
+#' responses has the identity link. The location of a Student-t response is its mean only for
+#' `nu > 1`, which a predictor of `nu` enforces and a scalar `nu` does not. That of counts and positive responses has the
+#' log link, and that of a beta or beta-binomial proportion the logit link.
+#' `"cloglog"` has the probability \eqn{1 - \exp(-\exp(\mu))}{1 - exp(-exp(mu))}.
+#'
+#' With `average = TRUE` the predictor \eqn{\eta} of `sigma` spreads the
+#' variances around an average that is a parameter of its own:
+#' \deqn{\sigma_i = \mathrm{average} \exp(\eta_i) / \sqrt{\sum_j w_j \exp(2 \eta_j) / \sum_j w_j}}{
+#' sigma[i] = average * exp(eta[i]) / sqrt(sum(w * exp(2 * eta)) / sum(w))}
+#' with the weights \eqn{w} in `size`, so that the weighted mean of the variances
+#' \eqn{\sigma_i^2}{sigma[i]^2} is the square of `average`. A prior of `average`, and
+#' priors of the mean in its units, then do not depend on the terms in the predictor.
+#' The likelihood does not change with the level of \eqn{\eta}: give the intercept the
+#' prior `prior("point", list(0))`. Name the parameter by `average` in `scalars`. The
+#' `loadings` of the random effects on `mu` are in its units, and it is the
+#' `sd` of the [bt_gaussian_sampler()] of `mu`.
+#'
+#' The probability of the ordered categories 1 to \eqn{k} is
+#' \eqn{F(\mathrm{disc} (\tau_k - \mu))}{F(disc * (tau[k] - mu))} with the threshold
+#' \eqn{\tau_k}{tau[k]} and the logistic or normal distribution function \eqn{F}. The
+#' linear predictor of `disc` is its logarithm, and the number 1 in
+#' `scalars` fixes it. The thresholds take the place of the intercept of
+#' `mu`, whose prior has to be `prior("point", list(0))`. Give all of them
+#' the same continuous prior. The likelihood has the thresholds in increasing order,
+#' and with a proper prior the joint prior is that of independent thresholds given this
+#' order, with its normalizing constant. The same constant is used for an improper prior,
+#' where it normalizes nothing. Supply initial values that increase. The `scalars` can
+#' also fix all thresholds at increasing values. For estimated thresholds,
+#' the model enforces ordering through the likelihood. [bt_prior_draws()]
+#' and [bt_linear_probability()] use the individual coordinate priors
+#' without this ordering constraint.
+#'
+#' For mean `m` the variance is `m^2 / shape` for a gamma response,
+#' `m^3 / shape` for an inverse Gaussian response and `m * (1-m) / (1+phi)`
+#' for a beta response. The probability of a beta-binomial response
+#' has this beta law. In a zero-inflated or hurdle model, `mu` belongs to the
+#' law of the counts without the additional zeros or the hurdle. The positive counts
+#' of a hurdle model have this law truncated at zero.
+#'
+#' The record contains the common `design` of all predictors for
+#' [bt_regression()]. Its coefficients keep the names in the single
+#' designs, and the terms of all predictors but the first start with the name of the
+#' parameter, as in `sigma_x`. Pass a list to the `gaussian` argument of
+#' `bt_regression()`: `likelihood`, the record; `coefficients`,
+#' optional JAGS expressions that replace the regression coordinates;
+#' `loadings`, one square character matrix per random term of any predictor with
+#' the lower-triangular factor of its covariance matrix; `scalars`, the names or
+#' values of all parameters without a linear predictor; and `effects`, the names
+#' of the `auxiliary` laws of the standard normal group effects, by predictor and
+#' term with the group varying fastest.
+#'
+#' Every predictor with random effects needs its own
+#' [bt_gaussian_sampler()], with the name of the parameter as
+#' `predictor`. Supply all of them as
+#' `samplers = list(gaussian = list(first, second))`. If the likelihood is
+#' Gaussian in the predictor, as for the location of a Gaussian response, and of a
+#' Student-t response given the precision that the sampler draws for each row,
+#' the sampler integrates the group effects. For any other parameter, it
+#' fits a Gaussian approximation of the likelihood during adaptation. The
+#' approximation proposes new values, which the exact likelihood accepts or rejects.
+#'
+#' @returns `bt_rows()` returns a `bt_rows` record. `bt_row_loglik()` returns a matrix with one
+#' row per observation and one column per draw. It evaluates the supplied
+#' predictors including any offsets and group effects you have added to
+#' them. It does not integrate out group effects.
+#'
+#' @seealso \code{\link{bt_gaussian}} and \code{\link{bt_latent_gaussian}} for models of
+#' the mean alone.
+#'
+#' @examples
+#' data <- data.frame(x = rnorm(40), g = rep(1:8, each = 5))
+#' y <- data$x + exp(0.3 * data$x) * rnorm(40)
+#' random <- list(Z = matrix(1, 40, 1), group = data$g)
+#' rows <- bt_rows(y, "gaussian", list(
+#'   mu = list(design = bt_design(~ x, data), random = list(g = random)),
+#'   sigma = list(design = bt_design(~ x, data, prefix = "sigma"))))
+#' normal <- prior("normal", list(0, 1))
+#' effects <- paste0("z", 1:8)
+#' model <- bt_regression(
+#'   rows$design, character(), list(),
+#'   list(intercept = normal, x = normal, sigma_intercept = normal, sigma_x = normal,
+#'        tau = prior("normal", list(0, 1), list(0, Inf))),
+#'   auxiliary = setNames(rep(list(normal), 8), effects),
+#'   gaussian = list(likelihood = rows, loadings = list(g = matrix("tau")), effects = effects))
+#' samplers <- list(
+#'   bt_gaussian_sampler(model, loadings = list(tau = list(rows = list(g = 1))), predictor = "mu"),
+#'   bt_gaussian_sampler(model, predictor = "sigma"))
+#' \dontrun{
+#' fit <- bt_fit(model, chains = 1, sample = 200, burnin = 100, adapt = 100, seed = 1,
+#'               samplers = list(gaussian = samplers))
+#' }
+#' @rdname bt_rows
 bt_rows <- function(y, family, predictors, size = NULL, max_work = Inf, average = FALSE) {
   if (!is.character(family) || length(family) != 1L || !family %in% names(.row_families)) {
     .model_stop(paste0("Use one 'family' out of ", paste0("'", names(.row_families), "'", collapse = ", "), "."))
@@ -160,7 +353,7 @@ bt_rows <- function(y, family, predictors, size = NULL, max_work = Inf, average 
   links <- c(links, stats::setNames(rep("identity", length(thresholds)), thresholds))
   scalars <- c(if (average) "average", setdiff(names(links), names(predictors)))
   source <- ifelse(names(links) %in% names(predictors), match(names(links), names(predictors)), -match(names(links), scalars))
-  # A parameter without a predictor enters as its logarithm.
+  # Scalars other than thresholds enter as logarithms.
   own <- ifelse(names(links) %in% c(names(predictors), thresholds), links, "log")
   bt_record("bt_rows", list(data = c(response$code, n, length(links), .row_links[own], source, response$y, response$size, response$constant),
     family = family, n = n, predictors = predictors, scalars = scalars, probabilities = intersect(scalars, names(links)[links == "logit"]),
@@ -175,6 +368,51 @@ bt_rows <- function(y, family, predictors, size = NULL, max_work = Inf, average 
 # The likelihood statements of several predictors, their data, and the same
 # statements given all effects. 'scalars' names the parameters without a
 # predictor. 'priors' are those of the ungated parameters.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Joint density and replay of a row model
+#'
+#' `bt_regression()` uses these statements for fitting and likelihood replay.
+#'
+#' @section Model and estimand of the row model given the effects:
+#' For the predictors in `bt_rows()`, write \eqn{z} for all independent
+#' standard normal innovations and \eqn{\theta} for all other parameters.
+#' The joint factor given \eqn{\theta} is
+#' \deqn{\varphi(z)\,C(\theta)\prod_i f_i(y_i\mid\eta_i(z),\theta).}
+#' Here \eqn{C} is the threshold factor from `.threshold_orders()`.
+#' The row laws enforce the order. Replay conditions on \eqn{z}
+#' and omits its density.
+#'
+#' @section Derivation:
+#' 1. `dbtnormals` generates `btEffect` in group-fastest order with log
+#'    density \eqn{-(z^\top z+\dim(z)\log(2\pi))/2}. Replay assigns the
+#'    corresponding `auxiliary` values. Both call `btpredict` to compute
+#'    `btEta` by `bt::reduced::linear_predictor()`.
+#' 2. `last` stores log scalars except thresholds. This evaluates a
+#'    likelihood at given parameter values, so no change of prior measure
+#'    or Jacobian arises. `dbtrows` uses `btZero` as a placeholder and
+#'    sums the log densities plus the constants in `btData`.
+#' 3. `first` locates the first row constant in a local copy. Adding
+#'    \eqn{\log C} there includes it once in the whole model. The data
+#'    passed to `bt_row_loglik()` keep the original row constants.
+#'
+#' @section What must not change:
+#' Count the innovation density once. Keep the threshold factor in
+#' both graphs and out of pointwise scores.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-rows.R`
+#'
+#' @param binding Likelihood, loadings, effects, scalars and optional coefficients.
+#' @param contributions Default coefficient expressions.
+#' @param auxiliary Declared laws of the innovations.
+#' @param design Joint predictor design.
+#' @param priors Ungated parameter laws.
+#' @return Fitting and replay statements, data and sampler declarations.
+#' @noRd
 .rows_code <- function(binding, contributions, auxiliary, design, priors) {
   likelihood <- binding$likelihood
   fields <- c("likelihood", "coefficients", "loadings", "scalars", "effects")
@@ -234,9 +472,36 @@ bt_rows <- function(y, family, predictors, size = NULL, max_work = Inf, average 
        terms = list(predictors = terms, family = likelihood$family, size = likelihood$size, replaced = !is.null(binding$coefficients)))
 }
 
-# The likelihood of K categories is zero unless the K - 1 thresholds increase.
-# Independent draws of one continuous law have this order with the probability
-# 1/(K - 1)!, so that the prior of ordered thresholds has the inverse factor.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Normalization of ordered thresholds
+#'
+#' `.rows_code()` adds this log factor to the joint score.
+#'
+#' @section Model and estimand of the threshold prior:
+#' For \eqn{m=K-1} independent draws from a common proper continuous density
+#' \eqn{p}, condition on \eqn{\tau_1<\cdots<\tau_m}. The target is the
+#' log multiplier of \eqn{\prod_j p(\tau_j)} inside that region.
+#'
+#' @section Derivation:
+#' 1. Exchangeability and zero tie probability give each permutation
+#'    probability \eqn{1/m!}. Its inverse contributes \eqn{\log\Gamma(m+1)}.
+#' 2. Fixed ordered values and models without thresholds have multiplier one.
+#'
+#' @section What must not change:
+#' Count distinct thresholds. The code also adds \eqn{\log(m!)} for
+#' identical improper priors, which this factor cannot normalize.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-rows.R`
+#'
+#' @param thresholds Ordered values or parameter names.
+#' @param priors Declared laws by name.
+#' @return The log multiplier added on the ordered region.
+#' @noRd
 .threshold_orders <- function(thresholds, priors) {
   if (!length(thresholds)) return(0)
   if (all(vapply(thresholds, is.numeric, NA))) {
@@ -280,6 +545,45 @@ bt_rows <- function(y, family, predictors, size = NULL, max_work = Inf, average 
 # Log density of every observation (rows) at draws of the parameters (columns).
 # 'parameters' has a matrix of this shape for each predictor, on the scale of
 # its link, and one value per draw for each other parameter.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Conditional log likelihood by observation and draw
+#'
+#' Scores a `bt_rows()` model at supplied predictors and scalars.
+#'
+#' @section Model and estimand of pointwise row scores:
+#' For draw \eqn{s}, condition on all predictors including offsets and
+#' realized effects, and on all scalar parameters \eqn{\theta_s}. Return
+#' \deqn{\ell_{is}=\log f(y_i\mid\eta_{is},\theta_s)}
+#' with respect to counting measure for discrete outcomes and Lebesgue
+#' measure on the response for continuous ones.
+#'
+#' @section Derivation:
+#' 1. `linear` stacks the predictors in declaration order. `scalar`
+#'    stacks log parameters except for the unchanged thresholds.
+#' 2. `bt_row_values` gathers the parameters of each row within a draw,
+#'    then adds `constant` to `bt::rows::log_density()`. With `average`,
+#'    the scale of a row depends on all scale predictors in that column.
+#'
+#' @section What must not change:
+#' Keep all likelihood constants and exclude priors, including the
+#' normalization for ordering. Never integrate over effects here.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-rows.R`
+#' * `tests/testthat/test-maths-likelihood-kernels.R`
+#'
+#' @param likelihood Record from `bt_rows()`.
+#' @param parameters Predictor matrices and natural scalar values by draw.
+#' @return Matrix of log densities or log masses, observations by draws.
+#' @name bt_row_loglik
+#' @noRd
+NULL
+
+#' @rdname bt_rows
 bt_row_loglik <- function(likelihood, parameters) {
   if (!.rows_check(likelihood)) .model_stop("Supply a bt_rows() record.")
   own <- names(likelihood$predictors)

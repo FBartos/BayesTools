@@ -116,6 +116,7 @@ struct MatMut {
   }
 };
 
+// See `log_sum_exp()` for the two-term identity.
 inline double logaddexp(double a, double b) noexcept {
   if (a == -kInf) return b;
   if (b == -kInf) return a;
@@ -123,6 +124,38 @@ inline double logaddexp(double a, double b) noexcept {
   return b + std::log1p(std::exp(a - b));
 }
 
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
+//' Sum of masses on the log scale
+//'
+//' Combines log contributions. The allocation convolution uses the
+//' two-term form `logaddexp()`.
+//'
+//' @section Model and estimand of a log sum:
+//' For finite log masses \eqn{x_i} or \eqn{-\infty} for zero, compute
+//' \eqn{\log\sum_i e^{x_i}}. This uses the ordinary sum and natural
+//' logarithm (base R `sum` and `log`), with no probability normalization.
+//'
+//' @section Derivation:
+//' 1. Set `hi` to \eqn{h=\max_i x_i}. Factor out \eqn{e^h} to give
+//'    \deqn{h+\log\sum_i e^{x_i-h}.}
+//' 2. For two masses `a` and `b`, one scaled term is one, so add
+//'    \eqn{\log(1+\exp(-|a-b|))} to the larger log mass using `log1p`.
+//'
+//' @section What must not change:
+//' * The empty or all-zero sum has log mass \eqn{-\infty}.
+//'   Remove zero terms before subtracting infinities.
+//'
+//' @section Decisions:
+//' None recorded
+//'
+//' @section Checks:
+//' * Exact: `maths/checks/gaussian-scores.wl`
+//' * Numerical: `maths/checks/gaussian-helpers.cpp`
+//'
+//' @param x Log masses.
+//' @return Natural log of the sum of the masses.
+//' @noRd
 inline double log_sum_exp(std::span<const double> x) noexcept {
   double hi = -kInf;
   for (double v : x) {
@@ -136,6 +169,36 @@ inline double log_sum_exp(std::span<const double> x) noexcept {
   return hi + std::log(sum);
 }
 
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
+//' Logistic probability and its logarithm
+//'
+//' The bridge solver uses both forms for relative weights.
+//'
+//' @section Model and estimand of a logistic weight:
+//' For a Bernoulli event with log odds \eqn{x}, return its probability
+//' \eqn{p} or \eqn{\log p} as in the unit logistic CDF (stats `Logistic`).
+//'
+//' @section Derivation:
+//' 1. Solve \eqn{x=\log[p/(1-p)]} to obtain
+//'    \deqn{p=(1+e^{-x})^{-1}=e^x/(1+e^x).}
+//' 2. Use the first form for nonnegative `x` and the second otherwise.
+//'    `log_logistic()` returns \eqn{-\log(1+e^{-x})} or
+//'    \eqn{x-\log(1+e^x)} respectively, using `log1p`.
+//'
+//' @section What must not change:
+//' * Compute the log probability before the probability can round to zero.
+//'
+//' @section Decisions:
+//' None recorded
+//'
+//' @section Checks:
+//' * Exact: `maths/checks/gaussian-scores.wl`
+//' * Numerical: `maths/checks/gaussian-helpers.cpp`
+//'
+//' @param x Log odds.
+//' @return Probability of the event.
+//' @noRd
 inline double logistic(double x) noexcept {
   if (x >= 0.0) {
     const double e = std::exp(-x);
@@ -145,21 +208,93 @@ inline double logistic(double x) noexcept {
   return e / (1.0 + e);
 }
 
+// See `logistic()` for the log probability.
 inline double log_logistic(double x) noexcept {
   if (x >= 0.0) return -std::log1p(std::exp(-x));
   return x - std::log1p(std::exp(x));
 }
 
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
+//' Standard normal probability and density
+//'
+//' Shared scalar helpers for normal probabilities and log densities.
+//'
+//' @section Model and estimand of the normal functions:
+//' For \eqn{Z\sim N(0,1)}, compute \eqn{\Pr(Z\le x)} and
+//' \eqn{\log\varphi(x)} for standard normal density \eqn{\varphi}
+//' (stats `Normal`).
+//'
+//' @section Derivation:
+//' 1. In the lower tail integral set \eqn{t=-z/\sqrt{2}}. Reversing
+//'    the limits and including the Jacobian gives
+//'    \deqn{\Phi(x)=\frac{1}{\sqrt{\pi}}\int_{-x/\sqrt{2}}^\infty e^{-t^2}\,dt=\tfrac12\mathrm{erfc}(-x/\sqrt{2}).}
+//'    `kInvSqrt2` is the scale of the argument.
+//' 2. Taking logs of the integrand in the original coordinates gives
+//'    `normal_log_pdf()` as \eqn{-(\log(2\pi)+x^2)/2}, using `kLog2Pi`.
+//'
+//' @section What must not change:
+//' * Keep the lower tail and the density normalizer.
+//'
+//' @section Decisions:
+//' None recorded
+//'
+//' @section Checks:
+//' * Exact: `maths/checks/gaussian-scores.wl`
+//' * Numerical: `maths/checks/gaussian-helpers.cpp`
+//'
+//' @param x Standardized argument.
+//' @return Lower tail probability.
+//' @noRd
 inline double normal_cdf(double x) noexcept {
   return 0.5 * std::erfc(-x * kInvSqrt2);
 }
 
+// See `normal_cdf()` for the standard normal log density.
 inline double normal_log_pdf(double x) noexcept {
   return -0.5 * (kLog2Pi + x * x);
 }
 
 // Scale-invariant column-major lower Cholesky with optional PSD tolerance
 // for zero-variance directions.
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
+//' Lower covariance factor
+//'
+//' Used by `api_cholesky_lower()` and `api_project_gaussian_batch()`.
+//'
+//' @section Model and estimand of the covariance factor:
+//' For a covariance matrix \eqn{V}, find lower triangular \eqn{L} with
+//' nonnegative diagonal such that \eqn{LL^\top=V}, the transpose convention
+//' of base R `chol`. Then \eqn{Lz} for \eqn{z\sim N(0,I)} has covariance
+//' \eqn{V}, including degenerate directions when allowed.
+//'
+//' @section Derivation:
+//' 1. Equating entries for \eqn{i\ge j}, subtract previously formed columns
+//'    from `sym` to leave `z` equal to
+//'    \deqn{V_{ij}-\sum_{k<j} L_{ik}L_{jk}=L_{ij}L_{jj}.}
+//' 2. Take the positive square root on the diagonal, otherwise divide by
+//'    `lower(j,j)`. With `allow_singular`, pivots within `global_tol`
+//'    \eqn{=64n\epsilon\max_i|V_{ii}|} of zero are set to zero.
+//'    Positive semidefiniteness then requires the remaining entries of
+//'    that residual column to vanish, checked to the same scale.
+//'
+//' @section What must not change:
+//' * Preserve the factor orientation. A zero pivot permits no residual
+//'   covariance. The tolerance scales with the covariance units.
+//'
+//' @section Decisions:
+//' None recorded
+//'
+//' @section Checks:
+//' * Exact: `maths/checks/gaussian.wl`
+//' * Numerical: `maths/checks/gaussian-helpers.cpp`
+//'
+//' @param sym Symmetric input, lower triangle read.
+//' @param allow_singular Whether zero conditional variances are allowed.
+//' @param lower Destination for the lower triangle with zeros above it.
+//' @return Writes the factor or reports an invalid matrix.
+//' @noRd
 inline void cholesky_lower(const MatConst& sym, bool allow_singular, MatMut& lower) {
   if (sym.nrow != sym.ncol || lower.nrow != sym.nrow || lower.ncol != sym.ncol) {
     throw Error(BT_ERR_DIMENSION_MISMATCH, "Cholesky requires matching square matrices.");

@@ -35,10 +35,60 @@ double dot(const V& x, const V& y) {
   return std::inner_product(x.begin(), x.end(), y.begin(), 0.);
 }
 // Log integral of the standardized positive slope, including its half-normal constant.
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
+//' Normal integral over a positive slope
+//'
+//' Supplies the slope factor in `GaussianAverage::choose()`.
+//'
+//' @section Model and estimand of the half-line factor:
+//' With unit quadratic coefficient and linear term `t` the required
+//' log integral is \eqn{\log\int_0^\infty \sqrt{2/\pi}\exp(tz-z^2/2)\,dz}.
+//'
+//' @section Derivation:
+//' 1. Take moment zero of `budget::log_half_moment()`.
+//' 2. Add \eqn{\log\sqrt{2/\pi}} from the normalized half-normal prior.
+//'
+//' @section What must not change:
+//' At zero tilt the log factor is zero. Keep the factor of two.
+//'
+//' @section Decisions:
+//' None recorded
+//'
+//' @section Checks:
+//' `tests/testthat/test-gaussian-average.R` and `maths/checks/gaussian-average.py`.
+//' @noRd
 double tail(double t) {
   return budget::log_half_moment(0, t) + std::log(std::sqrt(2. / 3.14159265358979323846));
 }
 
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
+//' Positive conditional normal draw
+//'
+//' Draws the standardized slope for `GaussianAverage::coefficients()`.
+//'
+//' @section Model and estimand of the positive slope:
+//' Conditional on its branch, gates, scales and mixing precision, the
+//' standardized slope has distribution \eqn{N(t,1)} restricted to positive values.
+//'
+//' @section Derivation:
+//' 1. For nonnegative `t` reject nonpositive normal draws directly.
+//' 2. Otherwise draw `z` from an exponential of rate
+//'    \eqn{a=(\sqrt{t^2+4}-t)/2}. Dividing the target by that proposal gives
+//'    a constant times \eqn{\exp(-(z-t-a)^2/2)}.
+//' 3. Its maximum occurs at \eqn{z=t+a>0}. Accept when twice an independent
+//'    unit exponential exceeds the squared distance to this maximum.
+//'
+//' @section What must not change:
+//' Use the positive tail even when the fitted direction is negative.
+//'
+//' @section Decisions:
+//' None recorded
+//'
+//' @section Checks:
+//' `tests/testthat/test-gaussian-average.R` and `maths/checks/gaussian-average.py`.
+//' @noRd
 double positive(double t, RNG& r) {
   if (t >= 0.) {
     double z;
@@ -59,6 +109,29 @@ struct Cell {
   double score, sd[2], t[2];
 
   // Solve L' x = rhs with this pattern's lower Cholesky factor.
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Triangular solve for a gate pattern
+  //'
+  //' Recovers a regression vector in `GaussianAverage::cells()`.
+  //'
+  //' @section Model and estimand of the triangular solution:
+  //' For active columns with posterior precision \eqn{LL^\top}, return
+  //' \eqn{x=L^{-\top}b} for `rhs` \eqn{b}.
+  //'
+  //' @section Derivation:
+  //' 1. Solve rows of \eqn{L^\top x=b} from last to first, subtracting
+  //'    known terms before dividing by the diagonal.
+  //'
+  //' @section What must not change:
+  //' Index the active columns only.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-gaussian-average.R` and `maths/checks/gaussian-average.py`.
+  //' @noRd
   V backsolve(V rhs) const {
     int k = active.size();
     for (int a = k - 1; a >= 0; a--) {
@@ -99,6 +172,31 @@ class GaussianAverage : public jags::Sampler {
       throw std::domain_error("Nonfinite Gaussian average conditional. Check outcome, predictor and prior units.");
     return x;
   }
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Row variances for diagonal random effects
+  //'
+  //' Builds `mult` at fixed stick fractions.
+  //'
+  //' @section Model and estimand of the diagonal multiplier:
+  //' Conditional on `sticks` and a selected residual variance, row \eqn{i}
+  //' receives \eqn{k\sum_j p_j D_{ij}} times that variance, where `diagonal`
+  //' contains the component diagonals \eqn{D} and the shares sum to one.
+  //'
+  //' @section Derivation:
+  //' 1. Start `rest` at one. Component \eqn{j} takes fraction `a` of `rest`.
+  //' 2. Add its contribution to `mult` and reduce `rest` by that share.
+  //'    The final fraction is one.
+  //'
+  //' @section What must not change:
+  //' The factor `k` makes equal shares reproduce the sum of the diagonals.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-gaussian-average.R` and `maths/checks/gaussian-average.py`.
+  //' @noRd
   void refresh(unsigned chain) {
     if (type != AveragePlan::Diagonal) return;
     std::fill(mult.begin(), mult.end(), 0.);
@@ -110,9 +208,62 @@ class GaussianAverage : public jags::Sampler {
       rest *= 1. - a;
     }
   }
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Which component receives the share
+  //'
+  //' Maps the graph coordinate to the sampled intercept.
+  //'
+  //' @section Model and estimand of the sampled share:
+  //' Given a raw uniform variance fraction `value`, return the fraction
+  //' assigned to the sampled component before applying the inclusion switches.
+  //'
+  //' @section Derivation:
+  //' 1. In `SplitCluster` the graph assigns `value` to the integrated
+  //'    component. Take its complement there and use `value` elsewhere.
+  //'
+  //' @section What must not change:
+  //' Use the same orientation for the likelihood and the component proposal.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-gaussian-average.R` and `maths/checks/gaussian-average.py`.
+  //' @noRd
   double share(double value) const { return type == AveragePlan::SplitCluster ? 1. - value : value; }
   // Likelihood at x with innovations 0..last-1 integrated. Whitening within the
   // groups of one innovation keeps the loadings of the next in their own groups.
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Marginal rows after eliminating group effects
+  //'
+  //' Supplies the regression or the scale likelihood.
+  //'
+  //' @section Model and estimand of the partially integrated data:
+  //' Given `x` and variance mask `on`, observations have mean
+  //' \eqn{X\beta+\sum_s U_s z_s}, independent unit normal group innovations
+  //' and diagonal residual precision `P`. Integrate the first `last` innovation
+  //' columns. An omitted `beta` leaves the regression columns free.
+  //'
+  //' @section Derivation:
+  //' 1. Form `U` as the declared random design times `loading()` or the
+  //'    sampled intercept SD. Add the enabled residual variance `b` times
+  //'    `mult` to the sampling variance. Already whitened rows have unit precision.
+  //' 2. Subtract the fixed predictor and `extra` through `offset`.
+  //' 3. At each stage `GaussianClusters::integrate()` removes one innovation
+  //'    by a unit triangular transformation. Apply that same map to every
+  //'    later column of `U`. The transformed precisions include the determinant.
+  //'
+  //' @section What must not change:
+  //' Eliminate inner groups first. Each transformed row must retain one owner in every remaining term.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-gaussian-average.R` and `maths/checks/gaussian-average.py`.
+  //' @noRd
   GaussianJointData integrate(const V& x, int on, const V* beta, int last, const V* extra = nullptr) {
     double b = 0.;
     V L;
@@ -148,7 +299,30 @@ class GaussianAverage : public jags::Sampler {
     return d;
   }
   // Packed X' W X, negative X' W y, y' W y and log determinant.
-  V quadratic(const GaussianJointData& d) const {
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Sufficient statistics of the transformed rows
+  //'
+  //' Packs the quadratic used by `GaussianAverage::cells()`.
+  //'
+  //' @section Model and estimand of the Gaussian quadratic:
+  //' For the transformed `d` with precision \eqn{W}, the negative twice
+  //' log likelihood up to a constant is \eqn{(y-Xb)^\top W(y-Xb)-\log|W|}.
+  //'
+  //' @section Derivation:
+  //' 1. Expand by rows. Pack the lower triangle of \eqn{X^\top W X},
+  //'    then \eqn{-X^\top W y}, \eqn{y^\top W y} and \eqn{-\sum_i\log w_i} in `state`.
+  //'
+  //' @section What must not change:
+  //' The linear entries have a minus sign. The last two entries depend on the variance gates.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-gaussian-average.R` and `maths/checks/gaussian-average.py`.
+  //' @noRd
+  V row_quadratic(const GaussianJointData& d) const {
     int off = D * (D + 1) / 2;
     V state(off + D + 2);
     for (int i = 0; i < n; i++) {
@@ -161,10 +335,38 @@ class GaussianAverage : public jags::Sampler {
         for (int k = 0; k <= j; k++) state[j * (j + 1) / 2 + k] += v * d.X[k * n + i];
       }
     }
-    for (double a : state) finite(a);
     return state;
   }
   int flags(const V& x) const { return int(x[scale_gate]) + (split ? 2 * int(x[shape + 1]) : 0); }
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Random coefficient loadings
+  //'
+  //' Builds the factor consumed by `GaussianAverage::integrate()`.
+  //'
+  //' @section Model and estimand of the Gaussian mixture loadings:
+  //' Given the switches and total SD `t`, factor the enabled covariance as
+  //' \eqn{LL^\top}. Equal SDs use correlation one half. A free pair has
+  //' variances \eqn{2t^2s,2t^2(1-s)} and correlation `rho`.
+  //'
+  //' @section Derivation:
+  //' 1. For a pair of SDs \eqn{a,b}, the rows of the lower factor are
+  //'    \eqn{(a,0)} and \eqn{(b\rho,b\sqrt{1-\rho^2})}.
+  //' 2. For three equal SDs the last row, divided by `t`, is
+  //'    \eqn{(1/2,1/\sqrt{12},\sqrt{2/3})} by taking its two inner products
+  //'    with the preceding rows and setting its length to one.
+  //' 3. For nested pairs use one such two-row factor per level with SDs
+  //'    scaled by the square roots of complementary shares.
+  //'
+  //' @section What must not change:
+  //' Store the lower triangles by column. A closed gate removes its variance without redistributing it.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-gaussian-average.R` and `maths/checks/gaussian-average.py`.
+  //' @noRd
   V loading(const V& x, int on) const {
     if (type == AveragePlan::Nested) {
       double a = (on & 1) ? x[scale_node] * std::sqrt(x[shape]) : 0.;
@@ -181,9 +383,45 @@ class GaussianAverage : public jags::Sampler {
     throw std::runtime_error("unsupported loadings");
   }
   // Gram matrix after integrating z. Cholesky once per gate pattern, two Schur complements.
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Integrated regression scores for the Gaussian branches
+  //'
+  //' Enumerates the masks of the free location gates at one variance mask.
+  //'
+  //' @section Model and estimand of the gate scores:
+  //' Given `on`, scales and slope precisions `lambda`, use the marginal
+  //' rows of `GaussianAverage::integrate()` with precision \eqn{W}. Let \eqn{X}
+  //' contain the active columns with normal prior precision \eqn{D}. For a
+  //' slope column \eqn{z}, integrate the active coefficients at each slope.
+  //'
+  //' @section Derivation:
+  //' 1. Take `state` from `GaussianAverage::row_quadratic()`. Factor
+  //'    \eqn{LL^\top=D+X^\top W X} and set `h` to \eqn{L^{-1}X^\top W y}.
+  //'    Completing the square gives the log mass at slope zero,
+  //'    \deqn{\tfrac12(\log|W|-y^\top W y+\log|D|+\|h\|^2)-\sum_j\log L_{jj}.}
+  //' 2. For `v` equal to \eqn{L^{-1}X^\top W z}, substitute \eqn{y-zs}.
+  //'    The linear score and total precision of slope \eqn{s} are
+  //'    \deqn{S=z^\top W y-v^\top h,\qquad I=\lambda+z^\top Wz-v^\top v.}
+  //' 3. When subtraction nearly cancels, solve \eqn{b=L^{-\top}v},
+  //'    \eqn{g=L^{-\top}h}. Expanding the residual products and using the
+  //'    two normal equations gives the same quantities,
+  //'    \deqn{S=(z-Xb)^\top W(y-Xg)+b^\top Dg,\quad I=\lambda+(z-Xb)^\top W(z-Xb)+b^\top Db.}
+  //' 4. Store `sd` equal to \eqn{1/\sqrt I} and `t` equal to \eqn{S/\sqrt I}
+  //'    for each slope separately.
+  //'
+  //' @section What must not change:
+  //' Keep the prior products in both residual formulas. Vary shared indicators as units and retain `fixed`.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-gaussian-average.R` and `maths/checks/gaussian-average.py`.
+  //' @noRd
   void cells(std::vector<Cell>& all, const V& x, int on, int vary, int fixed, const double* lambda) {
     auto d = integrate(x, on, nullptr, Q);
-    V state = quadratic(d);
+    V state = row_quadratic(d);
     int off = D * (D + 1) / 2;
     auto Q = [&](int a, int b) {
       if (a < b) std::swap(a, b);
@@ -256,6 +494,33 @@ class GaussianAverage : public jags::Sampler {
   }
   // Integrate each slope over its positive half-line. The prior masses
   // of the gate patterns cancel because every gate has probability 1/2.
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Masses of labels and gate patterns
+  //'
+  //' Normalizes the finite conditional law for `GaussianAverage::draw()`.
+  //'
+  //' @section Model and estimand of the conditional label probabilities:
+  //' Among labels 1, 8 and 9, condition on the two mixing precisions and
+  //' scale coordinates. Each mask has the same prior probability. Label prior
+  //' weights are `mass` and the slope-free log integral is `c.score`.
+  //'
+  //' @section Derivation:
+  //' 1. Multiply the slope-free mass by its label weight.
+  //' 2. For a positive slope put \eqn{s=z\,\mathrm{sd}}. Its half-normal density
+  //'    contributes \eqn{\sqrt{\lambda}\,\mathrm{sd}} times the integral in `tail()`
+  //'    with tilt `c.t`. An absent slope integrates to one.
+  //' 3. Store the log masses and sum their exponentials after subtracting `mx`.
+  //'
+  //' @section What must not change:
+  //' Keep the half-normal constant and the change of scale. Invalid masses cannot be dropped from the sum.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-gaussian-average.R` and `maths/checks/gaussian-average.py`.
+  //' @noRd
   double choose(const std::vector<Cell>& all, const double* lambda, std::vector<Pick>& out) const {
     double mx = neg;
     for (int j = 0; j < (int)all.size(); j++) {
@@ -275,12 +540,64 @@ class GaussianAverage : public jags::Sampler {
     for (auto& a : out) sum += std::exp(a.logmass - mx);
     return mx + std::log(sum);
   }
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Sampling a Gaussian branch and mask
+  //'
+  //' Uses the conditional probabilities from `GaussianAverage::choose()`.
+  //'
+  //' @section Model and estimand of the discrete draw:
+  //' Given log masses `out` and their log normalizer `logsum`, choose
+  //' one joint index with probability proportional to its mass.
+  //'
+  //' @section Derivation:
+  //' 1. Subtract normalized probabilities from a uniform variate until
+  //'    it crosses zero. The last cell receives the remaining interval.
+  //'
+  //' @section What must not change:
+  //' Draw the branch and both sets of gates from the same cell.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-gaussian-average.R` and `maths/checks/gaussian-average.py`.
+  //' @noRd
   Pick draw(const std::vector<Pick>& out, double logsum, RNG& r) const {
     double u = r.uniform();
     for (auto a : out)
       if ((u -= std::exp(a.logmass - logsum)) <= 0.) return a;
     return out.back();
   }
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Conditional coefficients of a Gaussian mixture cell
+  //'
+  //' Restores active and dormant coefficients after choosing the cell.
+  //'
+  //' @section Model and estimand of the conditional regression:
+  //' Given the cell, integrate the active regression for the slope draw.
+  //' Given that slope, the active coefficient vector has normal precision
+  //' \eqn{LL^\top}. Dormant raw nodes have their prior laws.
+  //'
+  //' @section Derivation:
+  //' 1. Apply the mask. For branch 8 or 9 multiply `positive()` by `c.sd`
+  //'    for that slope. Draw each absent half-Cauchy from the absolute ratio
+  //'    of independent standard normals times its prior scale.
+  //' 2. Inactive normal nodes get prior draws but their fitted entries stay zero.
+  //' 3. With active slope \eqn{s} and independent standard normal \eqn{\xi},
+  //'    solve \eqn{L^\top\beta=h-vs+\xi} using `c.h` and `c.v` from
+  //'    `GaussianAverage::cells()`. This gives covariance \eqn{(LL^\top)^{-1}}.
+  //'
+  //' @section What must not change:
+  //' Distinguish raw `x` from the gated predictor `beta`. Never feed an inactive slope to the solve.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-gaussian-average.R` and `maths/checks/gaussian-average.py`.
+  //' @noRd
   V coefficients(V& x, const Cell& c, int b, RNG& r) const {
     V beta(D);
     x[0] = b;
@@ -308,6 +625,36 @@ class GaussianAverage : public jags::Sampler {
     return beta;
   }
   // Slice on the original raw coordinates. Integrate z only, one RHS.
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Conditional SD, share and correlation
+  //'
+  //' Updates the variance coordinates before restoring innovations.
+  //'
+  //' @section Model and estimand of the variance slice:
+  //' Condition on `beta` and the indicators. The SD has half-normal precision
+  //' `prior[D]`. Shares and any free correlation are uniform on their supports.
+  //' Group innovations remain integrated out.
+  //'
+  //' @section Derivation:
+  //' 1. With all gates off the likelihood is constant in these coordinates,
+  //'    so draw their priors.
+  //' 2. Otherwise `GaussianAverage::integrate()` returns residuals and precisions
+  //'    at the candidate. The log density up to a constant is
+  //'    \deqn{\tfrac12[-\tau^2\,\mathrm{prior}[D]+\sum_i(\log w_i-w_i r_i^2)].}
+  //' 3. For each coordinate draw `level` by subtracting a unit exponential,
+  //'    randomize the initial bracket and the split of the stepping budget,
+  //'    then shrink rejected intervals towards `start` until inside the slice.
+  //'
+  //' @section What must not change:
+  //' Use the original coordinates without a log-scale Jacobian. Retain the precision determinant.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-gaussian-average.R` and `maths/checks/gaussian-average.py`.
+  //' @noRd
   void scales(V& x, const V& beta, RNG& r) {
     // When all variance gates are closed the unobserved values have
     // their original priors. Otherwise update them on their native scales.
@@ -359,6 +706,34 @@ class GaussianAverage : public jags::Sampler {
   }
   // Place of innovation s of group g among the nodes.
   int node(int s, int g) const { return first_z + (s < q ? 0 : groups * q) + g * q + s % q; }
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Reverse draw of group innovations
+  //'
+  //' Completes the partially collapsed update.
+  //'
+  //' @section Model and estimand of the innovation conditional:
+  //' Given final `beta` and scales, draw all independent-prior Gaussian
+  //' innovations conditional on the observations, in reverse elimination order.
+  //'
+  //' @section Derivation:
+  //' 1. Subtract the contribution `drawn` of later innovations. Integrate
+  //'    earlier ones to obtain rows with residuals \eqn{r_i}, precisions
+  //'    \eqn{w_i} and loadings \eqn{u_i} for stage `s`.
+  //' 2. Within each group, `GaussianClusters::integrate()` gives
+  //'    \eqn{h=1+\sum_i w_i u_i^2}. Draw a normal with mean
+  //'    \eqn{\sum_i w_i u_i r_i/h} and variance \eqn{1/h}.
+  //' 3. Rebuild the original loadings before adding the draw to `drawn`.
+  //'
+  //' @section What must not change:
+  //' A zero loading gives a prior draw. Later stages must use the final variance coordinates.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-gaussian-average.R` and `maths/checks/gaussian-average.py`.
+  //' @noRd
   void restore(V& x, const V& beta, RNG& r) {
     V drawn(n), zero(n), z(std::max(groups, parents));
     for (int s = Q - 1; s >= 0; s--) {
@@ -371,6 +746,30 @@ class GaussianAverage : public jags::Sampler {
       for (int g = 0; g < (s < q ? groups : parents); g++) x[node(s, g)] = z[g];
     }
   }
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Conditional likelihood on declared rows
+  //'
+  //' Checks the Gaussian likelihood against the observation graph.
+  //'
+  //' @section Model and estimand of the conditional graph score:
+  //' At state `x`, condition on every innovation. For each declared row
+  //' the mean is its gated regression plus the loaded group effects.
+  //'
+  //' @section Derivation:
+  //' 1. Use `GaussianAverage::integrate()` with zero stages to form `P` and `offset`.
+  //' 2. Subtract the contributions of `U` to obtain `e` and sum
+  //'    \eqn{(\log P_i-P_i e_i^2)/2}. A fixed whitening determinant cancels in differences.
+  //'
+  //' @section What must not change:
+  //' Do not integrate any innovation in the comparison with the graph.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-gaussian-average.R` and `maths/checks/gaussian-average.py`.
+  //' @noRd
   double full(const V& x) {
     V beta(D);
     for (int j = 0; j < p; j++)
@@ -387,6 +786,41 @@ class GaussianAverage : public jags::Sampler {
   }
   // The target expressed in (effective SD, raw share, gate, z) minus the
   // log proposal in (share, z) given the effective SD and proposed gate.
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Density correction for the sampled component
+  //'
+  //' Evaluates both directions of `GaussianAverage::propose()`.
+  //'
+  //' @section Model and estimand of the component proposal density:
+  //' At fixed effective SD, propose a share and standardized effects `z`.
+  //' The target contains the full graph likelihood, the half-normal SD prior
+  //' and independent standard normal effects. Return log target minus log
+  //' proposal including the SD transformation, up to a common constant.
+  //'
+  //' @section Derivation:
+  //' 1. Start with \eqn{\log\tau-\mathrm{prior}[D]\tau^2/2}. When the
+  //'    gate is off the innovation proposal is its prior.
+  //' 2. Otherwise read means `m` at zero innovations. With loading `a`,
+  //'    Gaussian rows give \eqn{h=1+a^2\sum P_i}, \eqn{q=a\sum P_i(y_i-m_i)} per group.
+  //' 3. For selection, the normalizing mass is
+  //'    \eqn{Z=w_6+\sum_l(w_l-w_{l+1})\Phi(t_l)} using the signed standardized
+  //'    distance `t` to each cut. At \eqn{z_0=q/h}, `grad` and `curv` are
+  //'    the first two derivatives of \eqn{\log Z} in the innovation.
+  //'    Subtracting its Taylor expansion adds `curv` to `h` and
+  //'    \eqn{\mathrm{curv}\,z_0-\mathrm{grad}} to `q`.
+  //' 4. Draw or evaluate \eqn{N(q/h,1/h)}. The prior minus proposal log density
+  //'    adds \eqn{[h(z-q/h)^2-\log h-z^2]/2}. Add the exact graph log likelihood.
+  //'
+  //' @section What must not change:
+  //' Rebuild the proposal at both ends using zero innovations. Curvature affects the proposal only.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-gaussian-average.R` and `maths/checks/gaussian-average.py`.
+  //' @noRd
   double evaluate(V& x, unsigned chain, RNG& rng, bool draw, const V& w) {
     double r = share(x[1]);
     bool on = x[2] != 0.;
@@ -445,10 +879,64 @@ class GaussianAverage : public jags::Sampler {
     component->setValue(x, chain);
     return result + component->logLikelihood(chain);
   }
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Effective SD multiplier
+  //'
+  //' Defines the coordinate held by `GaussianAverage::propose()`.
+  //'
+  //' @section Model and estimand of the preserved scale:
+  //' For sampled share `r` and gate `x[2]`, retain the integrated share
+  //' in the mapping even when its own switch is closed.
+  //'
+  //' @section Derivation:
+  //' 1. Sum the fractions \eqn{1-r+r\,x_2} and take a square root to
+  //'    convert a variance multiplier to an SD multiplier.
+  //'
+  //' @section What must not change:
+  //' This is a proposal coordinate. The graph still applies both switches.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-gaussian-average.R` and `maths/checks/gaussian-average.py`.
+  //' @noRd
   double scale(const V& x) const {
     double r = share(x[1]);
     return std::sqrt(1. - r + r * x[2]);
   }
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Trading a sampled component against the total SD
+  //'
+  //' Moves the sampled gate, fraction and innovations at a fixed label.
+  //'
+  //' @section Model and estimand of the component acceptance ratio:
+  //' Given all other variables, preserve \eqn{d=\tau f(r,g)} with
+  //' \eqn{f} from `GaussianAverage::scale()`. Target the original posterior
+  //' of the split model including its selection likelihood.
+  //'
+  //' @section Derivation:
+  //' 1. Flip the sampled gate with probability 0.7. Otherwise keep an open
+  //'    gate or stay put if closed. These probabilities agree in reverse.
+  //'    Propose a fresh uniform share with the same reverse density.
+  //' 2. Set \eqn{\tau'=\tau f(r,g)/f(r',g')}. At fixed `d` the coordinate
+  //'    density includes \eqn{1/f=\tau/d}, hence the Jacobian ratio
+  //'    \eqn{\tau'/\tau}.
+  //' 3. `GaussianAverage::evaluate()` supplies `a` at the old state and `b`
+  //'    at the proposed state including their innovation proposals.
+  //'    Accept with probability \eqn{\min(1,\exp(b-a))}, restoring `old` otherwise.
+  //'
+  //' @section What must not change:
+  //' Keep the SD Jacobian and the reverse innovation density. Both proposal laws must exist.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-gaussian-average.R` and `maths/checks/gaussian-average.py`.
+  //' @noRd
   void propose(unsigned chain, RNG& rng, int label) {
     V old(groups + 3), w;
     component->getValue(old, chain);
@@ -602,7 +1090,41 @@ class GaussianAverage : public jags::Sampler {
       component = std::make_unique<GraphView>(sub, graph, true);
     }
   }
-  void update(unsigned int chain, RNG* rng) override {
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Joint update of Gaussian mixture branches
+  //'
+  //' Composes the ordinary sampler with a conditional Gaussian sweep.
+  //'
+  //' @section Model and estimand of the mixture transition:
+  //' Target the full mixture posterior. Conditional on membership in labels
+  //' 1, 8 and 9, use independent fair location and variance gates, Gaussian
+  //' slabs, a half-normal SD and one half-Cauchy slope in each regression
+  //' for bias. Other labels keep their graph updates.
+  //'
+  //' @section Derivation:
+  //' 1. Run `base` and, for split intercepts, `GaussianAverage::propose()`.
+  //'    Stop the Gaussian sweep on selection labels.
+  //' 2. A half-Cauchy of inverse squared scale `a` mixes positive normals
+  //'    of precision \eqn{\lambda=a u} over \eqn{u\sim\chi^2_1}. For an active
+  //'    slope \eqn{s}, multiplying by the normal kernel gives an exponential
+  //'    of rate \eqn{(1+a s^2)/2}. For an absent slope draw `u` from its prior.
+  //' 3. With more than five gates choose three uniformly without replacement
+  //'    and hold the others. Enumerate the free patterns and variance masks
+  //'    using `GaussianAverage::cells()`. Draw a cell and its coefficients.
+  //' 4. Discard the mixing precisions. Update `scales()` and then `restore()`.
+  //'    The final draw restores the conditional law of every eliminated effect.
+  //'
+  //' @section What must not change:
+  //' Keep subset selection independent of the current gates. No graph update may intervene before restoration.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-gaussian-average.R` and `maths/checks/gaussian-average.py`.
+  //' @noRd
+  void update(unsigned int chain, RNG* rng) override try {
     base->update(chain, rng);
     int label = int(nodes[0]->value(chain)[0]);
     if (component) propose(chain, *rng, label);
@@ -655,6 +1177,9 @@ class GaussianAverage : public jags::Sampler {
         throw std::runtime_error("The declared Gaussian average likelihood differs from the model");
       ++checked[chain];
     }
+  } catch (const std::domain_error& e) {
+    // JAGS treats a domain error escaping a sampler as an internal fault.
+    throw std::runtime_error(e.what());
   }
   void adaptOff() override { base->adaptOff(); }
   bool checkAdaptation() const override { return base->checkAdaptation(); }

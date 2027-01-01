@@ -6,6 +6,7 @@
 ^tests/scenarios$
 ^tools$
 ^README\.md$
+^maths$
 ^tests/results$
 ^tests/reference$
 ^vignettes$
