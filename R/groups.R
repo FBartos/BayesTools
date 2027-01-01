@@ -9,8 +9,9 @@
 #' @param columns Names of the grouping variables. Nested groups have several,
 #'   such as `c("study", "estimate")`.
 #' @param fitted Keys of the fitted groups from `bt_group_key()`, without duplicates.
-#' @param new_groups Labels of new groups that several rows of `data` share.
 #' @param x A vector of group labels.
+#' @param expr An expression that calls `bt_match_groups()`, such as a prediction with several grouping variables.
+#' @param quiet Omit the warning.
 #'
 #' @details
 #' Each row of `data` follows one rule:
@@ -18,10 +19,13 @@
 #' * A fitted group keeps its number.
 #' * With `NA` in a grouping variable, or without its column, the row has a new
 #'   group of its own.
-#' * Rows with the same label from `new_groups` share one new group. In nested
-#'   groups, one new label makes the combination new. A label in `new_groups` is
-#'   new in every grouping variable, so do not use a label of a fitted group.
-#' * Any other label is an error, because it can be a typing mistake.
+#' * Any other label is a new group too, and its rows share it. In nested groups,
+#'   one new label makes the combination new. A warning of class
+#'   `BayesTools_new_groups` names these groups, because a label can be a typing mistake.
+#'
+#' `bt_collect_new_groups()` evaluates `expr` and gives one warning for all
+#' groups instead of one per call of `bt_match_groups()`. It omits `study = "C", estimate = "1"` if
+#' `study = "C"` is new.
 #'
 #' Labels are compared as text. Whole numbers below 2^53 have all of their
 #' digits and other numbers up to 15, so `100` and `1e+02` are one label. Elapsed times are compared in seconds and
@@ -30,11 +34,13 @@
 #' @returns `bt_group_text()` and `bt_group_key()` return a character vector with
 #'   `NA` for missing labels. `bt_match_groups()` returns one integer per row. The values up
 #'   to `length(fitted)` are fitted groups and larger values number the new groups.
+#'   `bt_collect_new_groups()` returns the value of `expr`.
 #' @examples
 #' fitted <- data.frame(study = c("A", "A", "B"), estimate = c(1, 2, 1))
 #' keys <- bt_group_key(fitted, c("study", "estimate"))
 #' new <- data.frame(study = c("A", "A", NA, "C", "C"), estimate = c(2, NA, 1, 1, 1))
-#' bt_match_groups(new, c("study", "estimate"), keys, new_groups = "C")
+#' # warns that study C is new
+#' suppressWarnings(bt_match_groups(new, c("study", "estimate"), keys))
 bt_group_key <- function(data, columns) {
   .check_groups(data, columns)
   if (!all(columns %in% names(data))) {
@@ -80,9 +86,8 @@ bt_group_text <- function(x) {
 #'
 #' @section Derivation:
 #' 1. Match the complete tuple from `bt_group_key()` against `fitted`.
-#'    A match keeps its index. An unmatched complete tuple needs at least
-#'    one label in `new_groups`. Reject conflicting declarations.
-#' 2. Number distinct declared new tuples by first occurrence, starting
+#'    A match keeps its index. An unmatched complete tuple is a new group.
+#' 2. Number distinct new tuples by first occurrence, starting
 #'    at \eqn{K+1}. If there are \eqn{M} such tuples, the \eqn{j}th row
 #'    with an incomplete tuple gets \eqn{K+M+j}.
 #'
@@ -91,7 +96,7 @@ bt_group_text <- function(x) {
 #' never share a new effect. Nested groups use the whole key.
 #'
 #' @section Decisions:
-#' 2026-12-31-groups-in-new-data
+#' 2026-12-31-groups-in-new-data, 2027-01-01-unknown-labels-are-new-groups
 #'
 #' @section Checks:
 #' `tests/testthat/test-groups.R`.
@@ -99,36 +104,50 @@ bt_group_text <- function(x) {
 #' @noRd
 NULL
 #' @rdname bt_group_key
-bt_match_groups <- function(data, columns, fitted, new_groups = NULL) {
+bt_match_groups <- function(data, columns, fitted) {
   .check_groups(data, columns)
   if (!is.character(fitted) || anyNA(fitted) || anyDuplicated(fitted)) {
     .model_stop("Supply the distinct keys of the fitted groups.", "BayesTools_invalid_group")
   }
-  new_groups <- if (is.null(new_groups)) character() else bt_group_text(new_groups)
-  if (anyNA(new_groups)) .model_stop("'new_groups' lists labels. Use NA in the data for a new group per row.", "BayesTools_invalid_group")
   if (!nrow(data)) return(integer())
   data[setdiff(columns, names(data))] <- NA
   key <- bt_group_key(data, columns)
-  labels <- vapply(columns, function(name) bt_group_text(data[[name]]), character(nrow(data)))
-  dim(labels) <- c(nrow(data), length(columns))
-  declared <- rowSums(matrix(labels %in% new_groups, nrow(data))) > 0L
   index <- match(key, fitted)
-  show <- function(row) paste(sprintf("%s = \"%s\"", columns, labels[row, ]), collapse = ", ")
-  wrong <- which(!is.na(index) & declared)
-  if (length(wrong)) {
-    .model_stop(sprintf("The group %s is in 'new_groups' and in the fitted data.", show(wrong[1L])), "BayesTools_invalid_group")
-  }
-  unknown <- which(is.na(index) & !is.na(key) & !declared)
-  if (length(unknown)) {
-    .model_stop(sprintf(paste("The fitted data have no group %s. Use NA for a new group,",
-                              "or list the label in 'new_groups' if several rows share the new group."), show(unknown[1L])),
-                "BayesTools_unknown_group")
-  }
   shared <- which(is.na(index) & !is.na(key))
-  index[shared] <- length(fitted) + match(key[shared], unique(key[shared]))
+  first <- shared[!duplicated(key[shared])]
+  index[shared] <- length(fitted) + match(key[shared], key[first])
+  if (length(first)) {
+    labels <- lapply(columns, function(name) sprintf("%s = \"%s\"", name, bt_group_text(data[[name]][first])))
+    .warn_new_groups(lapply(seq_along(first), function(i) vapply(labels, `[[`, "", i)))
+  }
   single <- which(is.na(key))
   index[single] <- max(length(fitted), index, na.rm = TRUE) + seq_along(single)
   index
+}
+
+# `groups` has the labels of each new group, one per grouping variable.
+.warn_new_groups <- function(groups) {
+  text <- vapply(groups, paste, "", collapse = ", ")
+  shown <- paste(utils::head(text, 5L), collapse = "; ")
+  if (length(text) > 5L) shown <- sprintf("%s; and %d more", shown, length(text) - 5L)
+  message <- sprintf(if (length(text) == 1L) "The fitted data have no group %s. Its effect is a new draw." else
+    "The fitted data have no groups %s. Their effects are new draws.", shown)
+  warning(warningCondition(message, class = "BayesTools_new_groups", groups = groups, call = NULL))
+}
+
+#' @rdname bt_group_key
+bt_collect_new_groups <- function(expr, quiet = FALSE) {
+  groups <- list()
+  value <- withCallingHandlers(expr, BayesTools_new_groups = function(w) {
+    groups <<- c(groups, w$groups)
+    invokeRestart("muffleWarning")
+  })
+  groups <- unique(groups)
+  # a new study makes all of its estimates new
+  within <- function(group, other) length(other) < length(group) && all(other %in% group)
+  groups <- Filter(function(group) !any(vapply(groups, function(other) within(group, other), NA)), groups)
+  if (length(groups) && !quiet) .warn_new_groups(groups)
+  value
 }
 
 .check_groups <- function(data, columns) {
