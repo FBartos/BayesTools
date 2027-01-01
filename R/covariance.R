@@ -351,7 +351,7 @@ prior_random <- function(..., sd = NULL, covariance = NULL, cor = NULL, monitor 
 #' Symmetrize only off-diagonal kernels. Apply the common scale outside this plan.
 #'
 #' @section Decisions:
-#' Meandif and orthonormal factor terms are exchangeable units (2026-10-30).
+#' `2026-10-30-centered-factors-are-exchangeable-units`.
 #' A unit shares one SD and has zero internal correlations. The restricted
 #' LKJ law retains correlations with other columns.
 #'

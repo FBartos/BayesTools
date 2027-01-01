@@ -16,7 +16,7 @@ term given $`T>0`$. Without an open term the share is zero.
 
 ## Derivation
 
-1. Under redistribution $`R^*=R`$. Under removal $`R^*=RX`$ with
+1. Under redistribution $`R^*=R`$. Under absorption $`R^*=RX`$ with
    $`X=\sum_jg_j\phi_j`$, see [`.budget_share_density()`](dot-budget_share_density.md).
 2. The weight is one minus the probability that all terms are closed while the
    total is open, divided by `total_inclusion`. It is one if a term is always open.

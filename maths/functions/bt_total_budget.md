@@ -8,7 +8,7 @@ uses the result in place of separate priors of coefficients and residual SD.
 | --- | --- |
 | Function | `bt_total_budget()` in [R/total-budget.R](../../R/total-budget.R) |
 | Refers to | [`.r2_basis()`](dot-r2_basis.md), [`bt_design()`](bt_design.md), [`bt_explained_variance()`](bt_explained_variance.md), [`bt_program()`](bt_program.md), [`bt_regression()`](bt_regression.md), [`bt_total_budget_draws()`](bt_total_budget_draws.md), [`prior_R2()`](prior_R2.md) |
-| Referred to by | [`.budget_factor()`](dot-budget_factor.md), [`.budget_range()`](dot-budget_range.md), [`.budget_share_density()`](dot-budget_share_density.md), [`.linear_states()`](dot-linear_states.md), [`.r2_basis()`](dot-r2_basis.md), [`.realized_share_density()`](dot-realized_share_density.md), [`.simulate_budget_contrast()`](dot-simulate_budget_contrast.md), [`bt_linear_density()`](bt_linear_density.md), [`bt_model_inclusion()`](bt_model_inclusion.md), [`bt_prior_draws()`](bt_prior_draws.md), [`bt_tail_index()`](bt_tail_index.md), [`bt_total_budget_density()`](bt_total_budget_density.md), [`bt_total_budget_draws()`](bt_total_budget_draws.md), [`bt_total_budget_line()`](bt_total_budget_line.md), [`bt_total_budget_part()`](bt_total_budget_part.md), [`bt_total_budget_plan()`](bt_total_budget_plan.md), [`bt_total_budget_polar()`](bt_total_budget_polar.md), [`bt_total_budget_share()`](bt_total_budget_share.md) |
+| Referred to by | [`.budget_factor()`](dot-budget_factor.md), [`.budget_range()`](dot-budget_range.md), [`.budget_share_density()`](dot-budget_share_density.md), [`.linear_states()`](dot-linear_states.md), [`.r2_basis()`](dot-r2_basis.md), [`.realized_share_density()`](dot-realized_share_density.md), [`.simulate_budget_contrast()`](dot-simulate_budget_contrast.md), [`bt_linear_density()`](bt_linear_density.md), [`bt_model_inclusion()`](bt_model_inclusion.md), [`bt_prior_draws()`](bt_prior_draws.md), [`bt_tail_index()`](bt_tail_index.md), [`bt_total_budget_density()`](bt_total_budget_density.md), [`bt_total_budget_draws()`](bt_total_budget_draws.md), [`bt_total_budget_line()`](bt_total_budget_line.md), [`bt_total_budget_part()`](bt_total_budget_part.md), [`bt_total_budget_plan()`](bt_total_budget_plan.md), [`bt_total_budget_polar()`](bt_total_budget_polar.md), [`bt_total_budget_share()`](bt_total_budget_share.md), [`prior_R2()`](prior_R2.md) |
 | Name also occurs in | `bt_model_inclusion()`, `bt_regression()`, `bt_total_budget_density()`, `bt_total_budget_draws()`, `bt_total_budget_line()`, `bt_total_budget_part()`, `bt_total_budget_share()` |
 
 ## Model and estimand of the divided total variance
@@ -21,7 +21,7 @@ $`j=1,\ldots,k`$. Let $`M_j`$ be the variance matrix of the columns of term
 $`j`$ over the rows of the design, but with equal weights of all levels of a factor with
 meandif or orthonormal contrasts ([`.r2_basis()`](dot-r2_basis.md)), $`u_j`$ a uniform
 direction on the unit sphere of its $`d_j`$ columns, and $`g_j`$ its
-inclusion. Under removal
+inclusion. Under absorption
 
 ```math
 V_j=T^2R\,g_j\phi_j,\qquad \beta_j=\sqrt{V_j}\,M_j^{-1/2}u_j,\qquad \tau^2=T^2-\sum_jV_j.
@@ -56,7 +56,7 @@ At $`T=0`$ all coefficients and $`\tau`$ are zero.
 ## What must not change
 
 The prior of $`T`$ does not depend on the terms, their number or their
-gates. Removal gives the share of an excluded term to the residual, so that the
+gates. The residual absorbs the share of an excluded term, so that the
 included terms keep their priors. The covariances between terms are not part of
 $`T`$.
 
