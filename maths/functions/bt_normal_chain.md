@@ -34,7 +34,8 @@ p(t)=2 b^a\exp(-2at-b e^{-2t})/\Gamma(a).
 $`t=(\log b-\log X)/2`$ for $`X\sim\mathrm{Gamma}(a,1)`$.
 
 **Step 3.** Alternate sweep directions. Each output column holds unit flags,
-log scales and standardized coefficients in that order.
+log scales, standardized coefficients and the latent log
+scales as drawn by `Scale::draw()` before the sweep, in that order.
 
 ## What must not change
 

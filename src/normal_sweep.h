@@ -60,9 +60,9 @@ struct Scale {
   //' 3. Multiply by \eqn{|dv/d\lambda|=\lambda^{-2}} for the inverse
   //'    Gaussian with mean \eqn{1/u}, shape 2, for \eqn{u=|z|/\sqrt{2}>0}.
   //'    In `draw` the two roots for \eqn{v} solve
-  //'    \eqn{(v-u)^2=4yv}, \eqn{4y\sim\chi^2_1}. The larger `root` \eqn{r}
+  //'    \eqn{(v-u)^2=2yv}, \eqn{4y\sim\chi^2_1}. The larger `root` \eqn{r}
   //'    has probability \eqn{r/(r+u)}, otherwise take \eqn{u^2/r}
-  //'    (Michael, Schucany and Haas, 1976). At \eqn{z=0} take \eqn{4y}.
+  //'    (Michael, Schucany and Haas, 1976). At \eqn{z=0} take \eqn{2y}.
   //'
   //' @section What must not change:
   //' `log_density` drops only constants in the log SD. The draw with `z`

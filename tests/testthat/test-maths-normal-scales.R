@@ -15,10 +15,14 @@ test_that("latent precisions follow the posterior of a noisy observation", {
     scale <- list(columns = 0L, df = df, a = 0, b = 0)
     chain <- .Call(BayesTools:::C_bt_normal_chain, columns, list(0L), Inf,
                    list(scale), numeric(), matrix(1), y, 1, 12100L)
-    lambda <- exp(-2 * chain[2L, -(1:100)])
-    # A bounded moment and six standard errors from 120 batches.
-    batches <- colMeans(matrix(1 / (1 + lambda), 100L))
-    expect_lt(abs(mean(batches) - target), 6 * stats::sd(batches) / sqrt(length(batches)))
+    # After the sweep and as drawn given the coefficient before it. The slices
+    # of the sweep would hide an error of the draw.
+    for (row in c(2L, 4L)) {
+      lambda <- exp(-2 * chain[row, -(1:100)])
+      # A bounded moment and six standard errors from 120 batches.
+      batches <- colMeans(matrix(1 / (1 + lambda), 100L))
+      expect_lt(abs(mean(batches) - target), 6 * stats::sd(batches) / sqrt(length(batches)))
+    }
   }
 })
 

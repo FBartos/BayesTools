@@ -68,15 +68,26 @@ struct GaussianWhitening {
   //'    gives residual \eqn{L_b^{-1}r_b} at zero offset and unit precision.
   //'    With \eqn{L} block diagonal the working density on the original rows is
   //' \deqn{(2\pi)^{-n/2}|L|^{-1}\exp(-\|L^{-1}r\|^2/2).}
-  //' 3. For the gate move, `condition()` from `gaussian_collapsed()` gives
+  //' 3. For the gate move, `gaussian_detail::condition()` gives
   //'    mode \eqn{\hat v}, diagonal scaling \eqn{H} and precision factor \eqn{F}.
   //'    Write the closed slab as \eqn{m+D z} with prior SD matrix \eqn{D}.
   //'    Its open value and the absolute determinant of this change are
   //' \deqn{m+DH^{-1}(\hat v+F^{-\top}z),\qquad J=1/(|H||F|).}
-  //' 4. Translating cluster innovations has unit Jacobian. For full graph
-  //'    densities \eqn{\pi_0,\pi_1} at the paired states the odds are
-  //'    \eqn{R=J\pi_1/\pi_0}. Enumeration selects open with probability
-  //'    \eqn{R/(1+R)}. This Gibbs proposal has acceptance probability one.
+  //' 4. Opening also moves the innovation of each cluster by the change of
+  //'    its conditional mean. For whitened rows with loadings \eqn{u_i} and
+  //'    precisions \eqn{w_i} let \eqn{h_g=1+\sum_{i\in g}w_i u_i^2} (`info`).
+  //' \deqn{e_g^{(1)}=e_g^{(0)}+\Delta_g,\qquad \Delta_g=-h_g^{-1}\sum_{i\in g}w_i u_i X_i\beta^{(1)}.}
+  //'    The closed slab does not enter the predictor, so only the open value
+  //'    \eqn{\beta^{(1)}} counts. The map from \eqn{(z,e^{(0)})} to
+  //'    \eqn{(\beta^{(1)},e^{(1)})} is block triangular with an identity block
+  //'    for \eqn{e}, so its determinant is \eqn{J}.
+  //' 5. The reverse map inverts the slab and then subtracts the same
+  //'    \eqn{\Delta_g}. Both directions need the same \eqn{y-o}, loading and
+  //'    \eqn{V_b}, so `finite()` removes the gated columns and the cluster
+  //'    term from the predictor before the fit.
+  //' 6. For full graph densities \eqn{\pi_0,\pi_1} at the paired states the
+  //'    odds are \eqn{R=J\pi_1/\pi_0}. Enumeration selects open with
+  //'    probability \eqn{R/(1+R)}, a Gibbs step between the two states.
   //'
   //' @section What must not change:
   //' Use the graph density even when the working covariance is approximate.
@@ -412,12 +423,12 @@ inline double log_ratio(const Conditional& proposed, const Conditional& current)
 //' integrate to one.
 //'
 //' @section Derivation:
-//' 1. `prepare()` forms \eqn{A=W^{1/2}XD}, `inverse` \eqn{1/h_j} with
+//' 1. `gaussian_detail::prepare()` forms \eqn{A=W^{1/2}XD}, `inverse` \eqn{1/h_j} with
 //'    \eqn{h_j=\sqrt{1+A_j^\top A_j}}, and `columns` \eqn{B=AH^{-1}}
 //'    for \eqn{H=\mathrm{diag}(h)}. In \eqn{\beta=m+DH^{-1}v}, the Jacobian
 //'    \eqn{|D|/|H|} leaves prior density
 //'    \eqn{(2\pi)^{-k/2}|H|^{-1}\exp(-\|H^{-1}v\|^2/2)} for \eqn{k} active columns.
-//' 2. `condition()` subtracts their `shift` from `centered` to get
+//' 2. `gaussian_detail::condition()` subtracts their `shift` from `centered` to get
 //'    \eqn{r=W^{1/2}(y-o-Xm)}. The unit-diagonal `gram` has lower factor
 //'    `lower` \eqn{F}. Two triangular solves give `mode` \eqn{\hat v} from
 //' \deqn{FF^\top=H^{-2}+B^\top B,\qquad FF^\top\hat v=B^\top r.}

@@ -412,6 +412,7 @@ class Effects {
   const reduced::Rows& rows_;
   std::vector<std::vector<std::size_t>> start_, order_;   // rows of each group, by term
   std::vector<Span> spans_;
+  std::vector<Vec> ones_;                                 // map of a constant by term, see `Effects::level()`
 
 public:
   explicit Effects(const reduced::Rows& rows) : rows_(rows) {
@@ -423,7 +424,12 @@ public:
       for (std::size_t i = 0; i < rows.n; ++i) order[at[reduced::idx(t.group, i)]++] = i;
       start_.push_back(std::move(start));
       order_.push_back(std::move(order));
-      spans_.push_back(span(start_.size() - 1));
+      const std::size_t b = start_.size() - 1;
+      spans_.push_back(span(b));
+      Vec map(t.axes*t.groups, 0.);
+      bool all = true;
+      for (std::size_t g = 0; g < t.groups && all; ++g) all = combine(b, g, Vec(start_[b][g + 1] - start_[b][g], 1.), map.data() + t.axes*g);
+      ones_.push_back(all ? map : Vec());
     }
   }
 
@@ -768,12 +774,15 @@ public:
     }
   }
 
-  // Whether the effects can stay fixed in `Effects::log_prior()` while a
-  // loading changes. Effects that follow from those of other axes cannot.
-  bool separable(const std::vector<Vec>& A) const {
+  // Whether `keep` leaves the effects unchanged, see `Effects::log_prior()`.
+  // Each axis needs an innovation of its own in both factors or in neither,
+  // and no effect may follow from those of other axes.
+  bool keeps(const std::vector<Vec>& from, const std::vector<Vec>& to) const {
     for (std::size_t b = 0; b < terms(); ++b) {
       const std::size_t q = rows_.terms[b].axes;
-      for (std::size_t a = 0; a < q; ++a) if (follows(A[b], q, a)) return false;
+      for (std::size_t a = 0; a < q; ++a) {
+        if ((from[b][a*(q + 1)] == 0.) != (to[b][a*(q + 1)] == 0.) || follows(to[b], q, a)) return false;
+      }
     }
     return true;
   }
@@ -847,20 +856,21 @@ public:
     return approximate(b, A, base, target, draw ? 1 : 2, z, rng, target.averaged() ? level(b, A) : Vec());
   }
 
-  // Unit intercept direction for `Effects::approximate()`, empty without a usable first column.
+  // Unit direction of the innovations that shifts the predictor by a constant,
+  // for `Effects::approximate()`. Empty if the term has none.
   Vec level(std::size_t b, const Vec& A) const {
-    for (std::size_t i = 0; i < rows_.n; ++i) if (!rows_.p || rows_.X[i*rows_.p] != 1.) return Vec();
     const reduced::RowTerm& t = rows_.terms[b];
-    if (!spans(b)) return Vec();
-    const Centered own = center(b, A, Vec(rows_.p, 0.), Vec(t.first + t.axes*t.groups, 0.));
-    const auto found = std::find(own.columns.begin(), own.columns.end(), std::size_t(0));
-    if (found == own.columns.end()) return Vec();
-    const std::size_t c = static_cast<std::size_t>(found - own.columns.begin()), k = own.columns.size();
-    Vec out(t.axes*t.groups);
+    const std::size_t q = t.axes;
+    Vec out = ones_[b];
     double sum = 0.;
-    for (std::size_t g = 0; g < t.groups; ++g) for (std::size_t a = 0; a < t.axes; ++a) {
-      const double w = own.W[a + t.axes*(c + k*g)];
-      out[a + t.axes*g] = w;
+    for (std::size_t g = 0; g*q < out.size(); ++g) for (std::size_t a = 0; a < q; ++a) {
+      double& w = out[a + q*g];
+      if (A[a*(q + 1)] == 0.) {
+        if (w != 0. || follows(A, q, a)) return Vec();
+        continue;
+      }
+      for (std::size_t j = 0; j < a; ++j) w -= A[a + q*j]*out[j + q*g];
+      w /= A[a*(q + 1)];
       sum += w*w;
     }
     for (double& w : out) w /= std::sqrt(sum);
@@ -1075,8 +1085,10 @@ public:
   //' The centered derivation requires unchanged effects and a fixed set
   //' of free pivots. With a zero diagonal and a nonzero row, as for two
   //' effects with one innovation, \eqn{A z'_g=B z_g} has no solution in
-  //' general. `separable` excludes these states, which keep the update in
-  //' innovation coordinates.
+  //' general. `keeps` gives such proposals density zero, so the centered
+  //' slice conditions on the set \eqn{J}. From such a state the centered
+  //' sweep is skipped for all terms of the predictor. The update in
+  //' innovation coordinates moves between the sets.
   //'
   //' @section Decisions:
   //' None recorded
@@ -1096,15 +1108,14 @@ public:
 
 private:
   // Solve the group span equation of `Effects::center()` even with dependent axes.
-  bool combine(std::size_t b, std::size_t g, std::size_t column, double* m) const {
+  bool combine(std::size_t b, std::size_t g, Vec x, double* m) const {
     const reduced::RowTerm& t = rows_.terms[b];
-    const std::size_t q = t.axes, first = start_[b][g], count = start_[b][g + 1] - first;
+    const std::size_t q = t.axes, first = start_[b][g], count = x.size();
     // Orthogonal steps on the axes with the largest remaining lengths
-    Vec Z(count*q), x(count), R(q*q, 0.), length(q, 0.), size(q, 0.), y;
+    Vec Z(count*q), R(q*q, 0.), length(q, 0.), size(q, 0.), y;
     double scale = 0.;
     for (std::size_t r = 0; r < count; ++r) {
       const std::size_t i = order_[b][first + r];
-      x[r] = rows_.X[i*rows_.p + column];
       scale = std::max(scale, std::abs(x[r]));
       for (std::size_t a = 0; a < q; ++a) {
         Z[r + count*a] = t.Z[i*q + a];
@@ -1163,7 +1174,11 @@ private:
         any = true;
         for (std::size_t g = 0; g < t.groups; ++g) map[a + q*g] = start_[b][g + 1] > start_[b][g];
       }
-      if (!any) for (std::size_t g = 0; g < t.groups && all; ++g) all = combine(b, g, c, map.data() + q*g);
+      if (!any) for (std::size_t g = 0; g < t.groups && all; ++g) {
+        Vec x;
+        for (std::size_t r = start_[b][g]; r < start_[b][g + 1]; ++r) x.push_back(rows_.X[order_[b][r]*p + c]);
+        all = combine(b, g, x, map.data() + q*g);
+      }
       if (!all || std::none_of(map.begin(), map.end(), [](double x) { return x != 0.; })) continue;
       out.columns.push_back(c);
       maps.push_back(std::move(map));

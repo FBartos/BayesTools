@@ -959,6 +959,7 @@ struct ReducedSampler final : jags::Sampler {
     std::vector<Vec> factors = effects->factors(now.loading);
     const Loaded effect = {2, [&](const Vec& loading) {
       const std::vector<Vec> to = effects->factors(loading);
+      if (!effects->keeps(factors, to)) return -budget::kInf;
       effects->keep(factors, to, z, next_z);
       return effects->log_prior(to, next_z);
     }, [&] {
@@ -968,7 +969,7 @@ struct ReducedSampler final : jags::Sampler {
       factors = to;
     }};
     for (const Loaded* form : {&innovation, &effect}) {
-      if (form == &effect && !effects->separable(factors)) continue;
+      if (form == &effect && !effects->keeps(factors, factors)) continue;
       for (std::size_t j = 0; j < budget.correlations.size(); ++j) correlation_step(chain, rng, now, j, *form);
       random_steps(chain, rng, now, false, *form);
       factors = effects->factors(now.loading);

@@ -6,7 +6,7 @@ Supply unit-precision rows to the working regression in `fit_working_chart()`.
 | | |
 | --- | --- |
 | Function | `bt::GaussianWhitening::apply()` in [src/gaussian_joint.h](../../src/gaussian_joint.h) |
-| Refers to | [`bt::gaussian_collapsed()`](bt__gaussian_collapsed.md) |
+| Refers to | none |
 | Referred to by | none |
 | Name also occurs in | `.bridge_discrete_partition()`, `.budget_share_density()`, `.budget_simulation()`, `.design_build()`, `.effect_block()`, `.ordered_eval_component()`, `.r2_balanced_moment()`, `.r2_basis()`, `.realized_share_density()`, `.structured_limits()`, `.structured_side()`, `.structured_simulation()`, `.summarize_columns()`, `bt_basis()`, `bt_chain_stats()`, `bt_gate_probability()`, `bt_gaussian_ordinate()`, `bt_ordered_contrast()`, `bt_ordinate()`, `bt_original_design()`, `bt_r2_atoms()`, `bt_shape_ordinate()`, `bt_total_budget_line()`, `post_prob.bt_bridge_result()`, `src/budget_sweep.h`, `src/effect-moves.cpp`, `src/gaussian-nodes.cpp`, `src/gaussian_joint.h`, `src/row_updates.h`, `src/samplers.cpp` |
 
@@ -31,7 +31,7 @@ With $`L`$ block diagonal the working density on the original rows is
 (2\pi)^{-n/2}|L|^{-1}\exp(-\|L^{-1}r\|^2/2).
 ```
 
-**Step 3.** For the gate move, `condition()` from [`gaussian_collapsed()`](bt__gaussian_collapsed.md) gives
+**Step 3.** For the gate move, `gaussian_detail::condition()` gives
 mode $`\hat v`$, diagonal scaling $`H`$ and precision factor $`F`$.
 Write the closed slab as $`m+D z`$ with prior SD matrix $`D`$.
 Its open value and the absolute determinant of this change are
@@ -40,10 +40,27 @@ Its open value and the absolute determinant of this change are
 m+DH^{-1}(\hat v+F^{-\top}z),\qquad J=1/(|H||F|).
 ```
 
-**Step 4.** Translating cluster innovations has unit Jacobian. For full graph
-densities $`\pi_0,\pi_1`$ at the paired states the odds are
-$`R=J\pi_1/\pi_0`$. Enumeration selects open with probability
-$`R/(1+R)`$. This Gibbs proposal has acceptance probability one.
+**Step 4.** Opening also moves the innovation of each cluster by the change of
+its conditional mean. For whitened rows with loadings $`u_i`$ and
+precisions $`w_i`$ let $`h_g=1+\sum_{i\in g}w_i u_i^2`$ (`info`).
+
+```math
+e_g^{(1)}=e_g^{(0)}+\Delta_g,\qquad \Delta_g=-h_g^{-1}\sum_{i\in g}w_i u_i X_i\beta^{(1)}.
+```
+
+The closed slab does not enter the predictor, so only the open value
+$`\beta^{(1)}`$ counts. The map from $`(z,e^{(0)})`$ to
+$`(\beta^{(1)},e^{(1)})`$ is block triangular with an identity block
+for $`e`$, so its determinant is $`J`$.
+
+**Step 5.** The reverse map inverts the slab and then subtracts the same
+$`\Delta_g`$. Both directions need the same $`y-o`$, loading and
+$`V_b`$, so `finite()` removes the gated columns and the cluster
+term from the predictor before the fit.
+
+**Step 6.** For full graph densities $`\pi_0,\pi_1`$ at the paired states the
+odds are $`R=J\pi_1/\pi_0`$. Enumeration selects open with
+probability $`R/(1+R)`$, a Gibbs step between the two states.
 
 ## What must not change
 

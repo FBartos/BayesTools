@@ -47,7 +47,8 @@ struct TestLaws {
 //'    `prior` omits the constant. `draw` uses
 //'    \eqn{t=(\log b-\log X)/2} for \eqn{X\sim\mathrm{Gamma}(a,1)}.
 //' 3. Alternate sweep directions. Each output column holds unit flags,
-//'    log scales and standardized coefficients in that order.
+//'    log scales, standardized coefficients and the latent log
+//'    scales as drawn by `Scale::draw()` before the sweep, in that order.
 //'
 //' @section What must not change:
 //' `TestLaws` has no branch for that point mass. Omit a fixed multiplier
@@ -76,7 +77,9 @@ extern "C" SEXP bt_normal_chain(SEXP columns, SEXP units, SEXP odds, SEXP scales
   const int q = Rf_length(field(columns, "at"));
   if (n < 1 || k < 1 || q < 1 || Rf_length(P) != p*p || Rf_length(odds) != k ||
       (Rf_length(gram) && Rf_length(gram) != q*q)) Rf_error("Invalid chain.");
-  const int width = k + m + p;
+  int latent = 0;
+  for (int j = 0; j < m; ++j) latent += Rf_asReal(field(VECTOR_ELT(scales, j), "df")) != 0.;
+  const int width = k + m + p + latent;
   SEXP out = PROTECT(Rf_allocMatrix(REALSXP, width, n));
   char message[512] = "";
   GetRNGstate();
@@ -120,8 +123,10 @@ extern "C" SEXP bt_normal_chain(SEXP columns, SEXP units, SEXP odds, SEXP scales
     lik.g.assign(REAL(g), REAL(g) + p);
     lik.e.assign(p, 0.);
     for (int i = 0; i < n; ++i) {
-      Sweep<TestLaws, bt::r::RNative>(prior, s, lik, Rf_asReal(sd), laws, rng).run(i % 2 == 1);
       double* row = REAL(out) + static_cast<std::size_t>(width)*i;
+      Sweep<TestLaws, bt::r::RNative> sweep(prior, s, lik, Rf_asReal(sd), laws, rng);
+      for (int j = 0, at = k + m + p; j < m; ++j) if (prior.scales[j].latent()) row[at++] = s.log_scale[j];
+      sweep.run(i % 2 == 1);
       for (int j = 0; j < k; ++j) row[j] = s.open[j];
       for (int j = 0; j < m; ++j) row[k + j] = s.log_scale[j];
       std::copy(lik.e.begin(), lik.e.end(), row + k + m);

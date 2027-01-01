@@ -80,29 +80,52 @@ test_that("a gate on normalized Gaussian scales agrees with contrast quadrature"
                     c(sum(mass), sum(tau * rowSums(mass)), sum(d * colSums(mass))) / total)
 })
 
-test_that("the SD of an effect that follows from another one has the exact posterior", {
-  # The intercept and the slope of a group have one innovation z, so the
-  # predictor is (1 + tau x) z and no change of tau keeps both effects.
-  x <- c(0, 1, 0, 1)
-  y <- c(8, 1, 22, 25)
-  rows <- bt_rows(y, "cloglog", list(mu = list(design = bt_design(~ 1, data.frame(y)),
-    random = list(g = list(Z = cbind(1, x), group = c(1, 1, 2, 2))))), size = rep(25, 4))
+# Two groups with an effect at x = 0 and its change at x = 1. The loadings of the
+# change are functions of one parameter with the given prior.
+pair_counts <- c(8, 1, 22, 25)
+pair_chance <- function(eta) -expm1(-exp(eta))
+pair_draws <- function(slope, law, ...) {
+  rows <- bt_rows(pair_counts, "cloglog", list(mu = list(design = bt_design(~ 1, data.frame(y = pair_counts)),
+    random = list(g = list(Z = cbind(1, c(0, 1, 0, 1)), group = c(1, 1, 2, 2))))), size = rep(25, 4))
   z <- paste0("z", 1:4)
   model <- bt_regression(rows$design, character(), list(),
-    c(stats::setNames(list(prior("point", list(0))), rows$design$ids), list(tau = prior("normal", list(0, 1), list(0, Inf)))),
+    c(stats::setNames(list(prior("point", list(0))), rows$design$ids), law),
     auxiliary = stats::setNames(rep(list(prior("normal", list(0, 1))), 4), z),
-    gaussian = list(likelihood = rows, loadings = list(g = matrix(c("1", "tau", "0", "0"), 2)), effects = z))
-  sampler <- bt_gaussian_sampler(model, character(), loadings = list(tau = list(rows = list(g = 2))), predictor = "mu")
+    gaussian = list(likelihood = rows, loadings = list(g = matrix(c("1", slope[1], "0", slope[2]), 2)), effects = z))
+  sampler <- bt_gaussian_sampler(model, character(), predictor = "mu", ...)
   fit <- bt_fit(model, chains = 1, sample = 12000, burnin = 300, adapt = 500, seed = 193, silent = TRUE,
                 samplers = list(gaussian = sampler))
+  as.matrix(fit$population)[, names(law)]
+}
+
+test_that("the SD of an effect that follows from another one has the exact posterior", {
+  # Both effects of a group have one innovation u, so the predictor is
+  # (1 + tau x) u and no change of tau keeps both effects.
   h <- .02
   tau <- seq(h / 2, 8, by = h)
   u <- c(-rev(tau), tau)
-  chance <- function(eta) -expm1(-exp(eta))
   pair <- function(y) {
-    first <- dnorm(u) * dbinom(y[1], 25, chance(u)) * h
-    vapply(tau, function(b) sum(first * dbinom(y[2], 25, chance((1 + b) * u))), 0)
+    first <- dnorm(u) * dbinom(y[1], 25, pair_chance(u)) * h
+    vapply(tau, function(b) sum(first * dbinom(y[2], 25, pair_chance((1 + b) * u))), 0)
   }
-  check_row_moments(as.matrix(fit$population)[, "tau", drop = FALSE],
-                    weighted.mean(tau, dnorm(tau) * pair(y[1:2]) * pair(y[3:4])))
+  draws <- pair_draws(c("tau", "0"), list(tau = prior("normal", list(0, 1), list(0, Inf))), loadings = list(tau = list(rows = list(g = 2))))
+  check_row_moments(cbind(tau = draws), weighted.mean(tau, dnorm(tau) * pair(pair_counts[1:2]) * pair(pair_counts[3:4])))
+})
+
+test_that("a correlation that reaches one has the exact posterior", {
+  # The correlation min(2 rho, 1) is one for half of the prior, where both
+  # effects of a group share an innovation. Integrate the innovations on a grid.
+  h <- .08
+  u <- seq(-8 + h / 2, 8, by = h)
+  likelihood <- function(r) {
+    eta <- outer((1 + r) * u, sqrt(1 - r^2) * u, "+")
+    pair <- function(y) {
+      first <- dnorm(u) * dbinom(y[1], 25, pair_chance(u)) * h
+      sum(first * (dbinom(y[2], 25, pair_chance(eta)) %*% (dnorm(u) * h)))
+    }
+    pair(pair_counts[1:2]) * pair(pair_counts[3:4])
+  }
+  below <- stats::integrate(Vectorize(likelihood), 0, 1, rel.tol = 1e-6)$value
+  draws <- pair_draws(c("min(2*rho,1)", "sqrt(1-min(2*rho,1)^2)"), list(rho = prior("uniform", list(0, 1))), correlations = c(rho = "g"))
+  check_row_moments(cbind(one = as.numeric(draws >= .5)), likelihood(1) / (likelihood(1) + below))
 })

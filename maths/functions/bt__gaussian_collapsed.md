@@ -7,7 +7,7 @@ Integrate the location coefficients in scaled prior coordinates.
 | --- | --- |
 | Function | `bt::gaussian_collapsed()` in [src/gaussian_joint.h](../../src/gaussian_joint.h) |
 | Refers to | [`.configuration_laws()`](dot-configuration_laws.md) |
-| Referred to by | [`bt::GaussianClusters::integrate()`](bt__GaussianClusters__integrate.md), [`bt::GaussianWhitening::apply()`](bt__GaussianWhitening__apply.md), [`bt::gaussian_joint_update()`](bt__gaussian_joint_update.md), [`bt::gaussian_slope()`](bt__gaussian_slope.md) |
+| Referred to by | [`bt::GaussianClusters::integrate()`](bt__GaussianClusters__integrate.md), [`bt::gaussian_joint_update()`](bt__gaussian_joint_update.md), [`bt::gaussian_slope()`](bt__gaussian_slope.md) |
 | Name also occurs in | `src/gaussian_joint.h`, `src/samplers.cpp` |
 
 ## Model and estimand of the collapsed log likelihood
@@ -22,13 +22,13 @@ integrate to one.
 
 ## Derivation
 
-**Step 1.** `prepare()` forms $`A=W^{1/2}XD`$, `inverse` $`1/h_j`$ with
+**Step 1.** `gaussian_detail::prepare()` forms $`A=W^{1/2}XD`$, `inverse` $`1/h_j`$ with
 $`h_j=\sqrt{1+A_j^\top A_j}`$, and `columns` $`B=AH^{-1}`$
 for $`H=\mathrm{diag}(h)`$. In $`\beta=m+DH^{-1}v`$, the Jacobian
 $`|D|/|H|`$ leaves prior density
 $`(2\pi)^{-k/2}|H|^{-1}\exp(-\|H^{-1}v\|^2/2)`$ for $`k`$ active columns.
 
-**Step 2.** `condition()` subtracts their `shift` from `centered` to get
+**Step 2.** `gaussian_detail::condition()` subtracts their `shift` from `centered` to get
 $`r=W^{1/2}(y-o-Xm)`$. The unit-diagonal `gram` has lower factor
 `lower` $`F`$. Two triangular solves give `mode` $`\hat v`$ from
 

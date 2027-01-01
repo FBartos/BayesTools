@@ -39,9 +39,9 @@ p(v\mid z)=\frac{\exp(-v-z^2/(2v)+\sqrt{2}|z|)}{\sqrt{\pi v}}.
 **Step 3.** Multiply by $`|dv/d\lambda|=\lambda^{-2}`$ for the inverse
 Gaussian with mean $`1/u`$, shape 2, for $`u=|z|/\sqrt{2}>0`$.
 In `draw` the two roots for $`v`$ solve
-$`(v-u)^2=4yv`$, $`4y\sim\chi^2_1`$. The larger `root` $`r`$
+$`(v-u)^2=2yv`$, $`4y\sim\chi^2_1`$. The larger `root` $`r`$
 has probability $`r/(r+u)`$, otherwise take $`u^2/r`$
-(Michael, Schucany and Haas, 1976). At $`z=0`$ take $`4y`$.
+(Michael, Schucany and Haas, 1976). At $`z=0`$ take $`2y`$.
 
 ## What must not change
 

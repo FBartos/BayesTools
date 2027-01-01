@@ -46,8 +46,10 @@ posterior after transforming back.
 The centered derivation requires unchanged effects and a fixed set
 of free pivots. With a zero diagonal and a nonzero row, as for two
 effects with one innovation, $`A z'_g=B z_g`$ has no solution in
-general. `separable` excludes these states, which keep the update in
-innovation coordinates.
+general. `keeps` gives such proposals density zero, so the centered
+slice conditions on the set $`J`$. From such a state the centered
+sweep is skipped for all terms of the predictor. The update in
+innovation coordinates moves between the sets.
 
 ## Decisions
 

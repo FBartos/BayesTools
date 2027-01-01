@@ -31,12 +31,23 @@ full = base + x.d.d.Transpose[x];
 quad[v_] := v.Inverse[full].v;
 transport = d.Inverse[scale].Inverse[upper].Inverse[d];
 jac = 1/(Det[scale] Det[upper]);
+
+(* The innovation moves with the open slab by its conditional mean. *)
+center[beta_] := load.white.(r - x.beta)/(1 + load.load);
+beta = {b1, b2}; slab = {s1, s2};
+shift[open_] := -load.(white.x.open)/(1 + load.load);
+open = transport.slab + beta;
+pairing = Append[open, e + shift[open]];
+back = Inverse[transport].(Take[pairing, 2] - beta);
 checks = {
   "rotation" -> FullSimplify[rot.before == after && Det[rot] == 1, q > 0 && Element[a, Reals]],
   "whitening" -> (w.base.Transpose[w] == IdentityMatrix[2] && Det[w]^2 == 1/Det[base]),
   "gate determinant" -> (Det[w]^2 jac^2 == 1/Det[full]),
   "transport" -> (Det[transport] == jac &&
     transport.d.d.Transpose[transport] == Inverse[Inverse[d.d] + Transpose[x].Inverse[base].x]),
+  "translation" -> (Simplify[center[beta] - center[{0, 0}] - shift[beta]] === 0),
+  "joint determinant" -> (Det[D[pairing, {Append[slab, e]}]] == jac),
+  "reverse map" -> (Simplify[Append[back, Last[pairing] - shift[Take[pairing, 2]]] - Append[slab, e]] === {0, 0, 0}),
   "quadratic" -> (Expand[pair[r].pair[r] - quad[r]] == 0),
   "slope" -> (Expand[quad[r - t z] - quad[r] + 2 t pair[z].pair[r] - t^2 pair[z].pair[z]] == 0)
 };
