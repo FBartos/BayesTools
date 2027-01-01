@@ -361,7 +361,6 @@ bt_term_label <- function(id) {
   out <- matrix(1, nrow(data), length(design$ids), dimnames = list(rownames(data), design$ids))
   for (v in design$variables) {
     x <- inputs[[v]]
-    if (v %in% design$logical_numeric && is.logical(x)) x <- as.numeric(x)
     rank <- design$columns[, v]
     active <- which(rank != 0L)
     if (v %in% average) {
@@ -404,6 +403,21 @@ bt_term_label <- function(id) {
   own <- design$terms != "intercept" & rowSums(design$columns[, splines, drop = FALSE] != 0L) == 0
   out <- .design_moments(design$matrix, weights)$means
   replace(out, !own, 0)
+}
+
+# One TRUE or FALSE for all numeric predictors, or one named setting for each
+.design_switch <- function(value, axes, name) {
+  if (is.list(value) && all(lengths(value) == 1L)) value <- unlist(value)
+  if (!is.logical(value) || !length(value) || anyNA(value) || is.null(names(value)) && length(value) != 1L) {
+    .design_stop(paste0("'", name, "' must be TRUE, FALSE", if (name == "center") ", \"columns\"",
+                        " or one of them for each numeric predictor, such as list(x = TRUE, z = FALSE)."))
+  }
+  if (is.null(names(value))) return(stats::setNames(rep(value, length(axes)), axes))
+  names(value) <- bt_match_terms(names(value), axes)
+  if (anyDuplicated(names(value)) || !setequal(names(value), axes)) {
+    .design_stop(paste0("Name each numeric predictor once in '", name, "': ", paste(axes, collapse = ", "), "."))
+  }
+  value[axes]
 }
 
 .valid_weights <- function(weights, n) {
@@ -547,16 +561,14 @@ bt_term_label <- function(id) {
 #' and coefficient priors belong to the calling model.
 #'
 #' @section Derivation:
-#' 1. `.design_build()` binds transformed calls on original data and records
-#'    the levels and numeric columns. Scaled fixed logical axes in R mode use
-#'    zero and one unless requested as factors. Random logical axes use the
-#'    selected contrast in declared mode and the TRUE indicator in R mode.
+#' 1. Bind transformed calls on original data and record the levels and numeric
+#'    columns. A logical predictor is a factor with the levels FALSE and TRUE.
 #' 2. `.design_codes()` or `.r_coding()` supplies the categorical columns.
 #'    `.design_layout()` enumerates products with the first axis varying
 #'    fastest. The empty product is the intercept.
-#' 3. Given means and SDs from `.design_moments()`, use
-#'    \eqn{c=\bar x} when centering axes (zero otherwise), and \eqn{s}
-#'    equal to the sample SD when scaling (one otherwise). A transformed
+#' 3. Given means and SDs from `.design_moments()`, use for each numeric axis
+#'    \eqn{c=\bar x} when centering it (zero otherwise), and \eqn{s}
+#'    equal to the sample SD when scaling it (one otherwise). A transformed
 #'    mean within \eqn{10^{-14}n\max_i|x_i|} of zero for \eqn{n} rows is
 #'    treated as zero. The penalized columns of `.smooth_basis()` keep divisor one.
 #' 4. `.design_matrix()` forms products \eqn{P_{ij}}. With `center = "columns"`
@@ -567,10 +579,11 @@ bt_term_label <- function(id) {
 #'
 #' @section What must not change:
 #' Centering a product differs from multiplying centered axes. Keep all
-#' training choices fixed when evaluating new rows.
+#' training choices fixed when evaluating new rows. The contrast belongs to the
+#' factor and holds in every term. Scaling and parsing are independent options.
 #'
 #' @section Decisions:
-#' None recorded
+#' `2027-01-01-formula-parsing-changes-treatment-factors-only`
 #'
 #' @section Checks:
 #' `tests/testthat/test-design.R`, `tests/testthat/test-design-R.R` and
@@ -579,14 +592,12 @@ bt_term_label <- function(id) {
 #' @param formula One-sided predictor formula.
 #' @param data Training rows.
 #' @param prefix Coefficient prefix.
-#' @param scale Divide numeric columns by their training SDs.
+#' @param scale Divide numeric predictors by their training SDs, for all or by name.
 #' @param contrast Factor coding.
 #' @param formula_parsing Declared or R term coding.
-#' @param term_contrasts Optional R term overrides.
 #' @param random Whether constructing random-coefficient columns.
 #' @param weights Optional training frequencies.
-#' @param center Center axes, center columns or omit centering.
-#' @param logical_factors Force logical axes to be factors.
+#' @param center Center predictors, for all or by name, or center columns.
 #' @return A locked design with its fitted matrix and training settings.
 #' @name bt_design
 #' @noRd
@@ -608,36 +619,30 @@ NULL
 #'   and their interaction. A predictor is a data column or a function of data
 #'   columns such as `log(x)` or `poly(x, 2)`, see Details.
 #' @param data A training data frame with at least one row. Continuous
-#'   predictors must be finite numeric or integer vectors. Factors and characters are categorical.
-#'   The treatment of logical predictors depends on the parsing options. Supply complete predictor values.
+#'   predictors must be finite numeric or integer vectors. Factors, characters and
+#'   logical predictors are categorical, the last with the levels `FALSE` and `TRUE`. Supply complete predictor values.
 #'   `bt_formula_axes()` reads only the formula without data.
 #' @param prefix A coefficient name prefix starting with a letter. Names can
 #'   contain letters, digits, underscores and periods. The predictor name
 #'   `intercept` and the interaction separator `__xXx__` are reserved.
-#' @param formula_parsing Use `"declared"` for the same factor basis
-#'   across terms or `"R"` for the indicator and contrast columns of
-#'   \code{\link[stats]{model.matrix}}.
-#' @param term_contrasts Optional named character vector of overrides for
-#'   individual R-coded terms. An independent term codes every categorical
-#'   axis with indicators.
-#' @param random Logical. With R parsing a random-coefficient design keeps
-#'   one TRUE column per logical predictor even without an intercept,
-#'   unless `logical_factors` converts it to a factor. Random designs
+#' @param formula_parsing Use `"declared"` for the same columns of a factor
+#'   in every term or `"R"` for one column per level of a factor with treatment
+#'   contrasts in the terms where \code{\link[stats]{lm}} uses them. Other
+#'   contrasts have the same columns with both options.
+#' @param random Logical. Designs of random coefficients
 #'   cannot use `center = "columns"` or a penalized `smooth()` term.
-#' @param scale A single logical. If true, divide each continuous predictor by its
-#'   sample standard deviation before forming interactions. Each scaled predictor
+#' @param scale `TRUE` or `FALSE` for all continuous predictors, or a named list
+#'   with one of them for each, such as `list(x = TRUE, z = FALSE)`. If true, divide the
+#'   predictor by its sample standard deviation before forming interactions. It then
 #'   needs a positive finite standard deviation.
-#' @param center A single logical or `"columns"`. If true, subtract each continuous predictor's
-#'   training mean before forming interactions. The default centers the predictors
+#' @param center As `scale`, or `"columns"`. If true, subtract the
+#'   training mean of the predictor before forming interactions. The default centers the predictors
 #'   that are scaled. `"columns"` instead subtracts the training mean of every
 #'   non-intercept column of the design, including factors and interactions,
 #'   except terms containing
 #'   `linear(s())` or `smooth(s())`. The intercept is then the linear predictor at these means, as in the
 #'   brms package. It needs an intercept in the formula.
 #'   The applied column shifts are stored in `shift`.
-#' @param logical_factors A single logical. If true, code logical predictors as
-#'   factors in every design. By default, they enter fixed designs with
-#'   `formula_parsing = "R"` and scaling as zero and one.
 #' @param columns Names of the data columns, if known. A call that reads
 #'   another name is refused.
 #' @param contrast A single coding for all categorical predictors or a character
@@ -671,8 +676,9 @@ NULL
 #' With `formula_parsing = "declared"` the design uses declared contrasts throughout. Omitting an intercept or a
 #' main effect leaves the coding of a factor unchanged. With treatment coding
 #' this fixes a coefficient of the reference level at zero. For example,
-#' `~ f + f:x` has no slope of `x` for the first level of `f`.
-#' `bt_reference_zero()` lists these coefficients. The mean-difference
+#' `~ f + f:x` has no slope of `x` for the first level of `f`. With centered
+#' coding the average slope over the levels is zero.
+#' `bt_restrictions()` lists these consequences of a formula. The mean-difference
 #' coding divides an orthonormal Helmert basis by \eqn{\sqrt{1-1/k}} for
 #' \eqn{k} levels, giving unit row norms. The first and second levels of a
 #' binary factor have codes \eqn{-1} and \eqn{1}. Treatment coding uses the
@@ -720,14 +726,12 @@ NULL
 #' uses the resolved columns, so changes to the original data or global
 #' contrast settings cannot affect the result.
 #'
-#' With `formula_parsing = "R"`, the first factor in an intercept-free
-#' formula uses indicators. Omitted lower-order terms can require the same
-#' axis to use several bases in one formula. For example, `~ g + g:x`
-#' uses contrasts for `g` and one slope per level for `g:x`.
-#' The training matrix is checked against R's term assignments. Subsequent
-#' rows use the frozen column map. Standardized logical predictors in
-#' fixed formulas use numeric zero and one. Convert unstandardized logical
-#' predictors to factors when R would expand them to indicators.
+#' With `formula_parsing = "R"`, a factor with treatment contrasts becomes
+#' independent in the terms where \code{\link[stats]{lm}} has one coefficient per
+#' level: the first factor of a formula without an intercept, and a term without
+#' its lower-order terms. For example, `~ g + g:x` uses contrasts for `g` and one
+#' slope per level for `g:x`. Mean-difference, orthonormal, independent and
+#' ordered contrasts hold in every term.
 #'
 #' The coefficient map expands each standardized product algebraically,
 #' independently of the rank of the training matrix. For example, centering a
@@ -751,14 +755,14 @@ NULL
 #' `levels`, `contrast` names, `contrasts` matrices, training
 #' `means` and `sds`, applied `center` and `scale`, and
 #' the integer coordinate layout `columns`. The columns of each numeric
-#' predictor in `numeric` name the elements of `means`, `sds`,
-#' `center` and `scale`. `sources` lists the data columns that
+#' predictor in `numeric`, such as `poly(x, 2)[1]`, name the elements of `means`, `sds`,
+#' `center` and `scale`. `centered` and `scaled` have one setting per numeric predictor. `sources` lists the data columns that
 #' each term comes from, `inputs` those of the whole design, and
 #' `transforms` the predictors that are calls. `references` has the
 #' levels, or the mean, SD and range, of the data columns that calls read. The `coding` field
 #' records the parser. The `term_contrast` list identifies the effective
-#' basis for each categorical axis of each term. R-coded designs retain
-#' `raw_column_names` and the promoted indicator axes in `promoted`.
+#' basis for each categorical axis of each term. With R parsing `promoted` lists
+#' the treatment factors that are independent in a term.
 #'
 #' `bt_design_at()` returns a numeric matrix in the same column order.
 #' `bt_design_levels()` returns a data frame with the levels of the categorical
@@ -788,9 +792,7 @@ NULL
 #' labels in `known` that name the same term up to spaces and the order of
 #' an interaction, and other labels unchanged.
 #'
-#' `bt_reference_zero()` returns a data frame with `term`, `factor`,
-#' `reference` and `omitted` for treatment references missing a lower-order
-#' term. It has no rows under R parsing. `bt_expand_smooths()` returns a
+#' `bt_expand_smooths()` returns a
 #' formula. `bt_term_id()` replaces colons by `__xXx__` and optionally
 #' prepends the prefix and an underscore. `bt_term_label()` reverses the
 #' separator substitution and keeps any prefix and index.
@@ -821,44 +823,24 @@ NULL
 #' @rdname design
 #' @order 1
 bt_design <- function(formula, data, prefix = "mu", scale = TRUE, contrast = "meandif",
-                      formula_parsing = "declared", term_contrasts = NULL, random = FALSE, weights = NULL,
-                      center = scale, logical_factors = FALSE) {
-
-  if (length(logical_factors) != 1L || !is.logical(logical_factors) || is.na(logical_factors)) {
-    .design_stop("Use TRUE or FALSE for logical_factors.")
-  }
-  .design_build(formula, data, prefix, scale, contrast, formula_parsing, term_contrasts, random, weights, center, logical_factors)
-}
-
-# 'numeric_logicals' are logical predictors that enter as zero and one.
-# See `bt_design()` for the training basis and order of operations.
-.design_build <- function(formula, data, prefix, scale, contrast, formula_parsing, term_contrasts, random, weights,
-                          center, logical_factors, numeric_logicals = NULL) {
+                      formula_parsing = "declared", random = FALSE, weights = NULL, center = scale) {
 
   .design_data(data)
   if (!nrow(data)) .design_stop("Training data must contain at least one row.")
   if (length(prefix) != 1L || !.design_names(prefix)) .design_stop("Invalid coefficient prefix.")
-  if (!isTRUE(scale) && !isFALSE(scale)) .design_stop("'scale' must be TRUE or FALSE.")
   by_column <- identical(center, "columns")
   if (by_column) center <- FALSE
-  if (!isTRUE(center) && !isFALSE(center)) .design_stop("'center' must be TRUE, FALSE or \"columns\".")
-  if (by_column && random) .design_stop("Random effects have no centered columns.")
   if (!is.character(formula_parsing) || length(formula_parsing) != 1L ||
       !formula_parsing %in% c("declared", "R") || !(isTRUE(random) || isFALSE(random))) {
     .design_stop("Use formula_parsing = 'declared' or 'R' and a logical random flag.")
   }
-  if (!is.null(term_contrasts) && formula_parsing != "R") .design_stop("Term overrides require R parsing.")
+  if (by_column && random) .design_stop("Random effects have no centered columns.")
   if (!is.null(weights) && !.valid_weights(weights, nrow(data))) {
     .design_stop("Supply a nonnegative frequency per training row with a finite positive sum.")
   }
   spec <- .design_terms(formula, data)
   transforms <- Map(.transform_design, spec$calls, names(spec$calls), MoreArgs = list(data = data, parsing = formula_parsing, weights = weights))
   input <- .design_inputs(spec$variables, transforms, data)
-  if (logical_factors) input <- lapply(input, function(x) if (is.logical(x)) factor(x) else x)
-  logical_axes <- names(input)[vapply(input, is.logical, logical(1))]
-  logical_numeric <- if (!is.null(numeric_logicals)) numeric_logicals else
-    if (formula_parsing == "R" && scale && !random) logical_axes else character()
-  for (v in logical_numeric) input[[v]] <- as.numeric(input[[v]])
   factor_axes <- vapply(input, .design_categorical, logical(1))
   # Only a transformation such as poly(x, 2) can have several columns.
   numeric_axes <- vapply(names(input), function(v) {
@@ -869,8 +851,7 @@ bt_design <- function(formula, data, prefix = "mu", scale = TRUE, contrast = "me
     .design_stop(paste("Expected complete numeric or categorical columns:", paste(invalid, collapse = ", ")))
   }
   levels <- lapply(input[factor_axes], function(x) {
-    if (formula_parsing == "R" && is.logical(x)) c("FALSE", "TRUE") else
-      if (is.factor(x)) levels(x) else levels(factor(x))
+    if (is.logical(x)) c("FALSE", "TRUE") else if (is.factor(x)) levels(x) else levels(factor(x))
   })
   for (v in names(levels)) {
     if (!length(levels[[v]]) || anyNA(levels[[v]]) || anyNA(input[[v]])) {
@@ -880,10 +861,12 @@ bt_design <- function(formula, data, prefix = "mu", scale = TRUE, contrast = "me
   coding <- .design_contrasts(levels, contrast)
   # The columns of each numeric predictor
   numeric <- lapply(stats::setNames(nm = names(input)[numeric_axes]), function(v) {
-    if (is.matrix(input[[v]])) paste0(v, colnames(input[[v]])) else v
+    if (is.matrix(input[[v]])) paste0(v, "[", seq_len(ncol(input[[v]])), "]") else v
   })
+  scale <- .design_switch(scale, names(numeric), "scale")
+  center <- .design_switch(center, names(numeric), "center")
   if (formula_parsing == "R") {
-    parsed <- .r_coding(spec, levels, coding, term_contrasts, logical_axes, random)
+    parsed <- .r_coding(spec, levels, coding)
     codes <- parsed$codes
     term_coding <- parsed$terms
     layout <- .design_layout(spec, codes, numeric, prefix, parsed$positions)
@@ -907,8 +890,9 @@ bt_design <- function(formula, data, prefix = "mu", scale = TRUE, contrast = "me
     if (random) .design_stop("A random-effect term cannot have a smooth().")
     sds[numeric[[v]]] <- 1
   }
-  if (scale && any(!is.finite(sds) | sds <= 0)) {
-    invalid <- names(sds)[!is.finite(sds) | sds <= 0]
+  scaled <- rep(scale, lengths(numeric))
+  invalid <- names(sds)[scaled & !(is.finite(sds) & sds > 0)]
+  if (length(invalid)) {
     .design_stop(paste("Cannot standardize columns without a positive finite SD:", paste(invalid, collapse = ", ")))
   }
   # The formula is descriptive. All input axes and codings are frozen here,
@@ -916,8 +900,7 @@ bt_design <- function(formula, data, prefix = "mu", scale = TRUE, contrast = "me
   formula <- bt_expand_smooths(formula)
   environment(formula) <- baseenv()
   fields <- c(layout, list(formula = formula, prefix = prefix, variables = spec$variables,
-    coding = formula_parsing, term_contrast = term_coding, logical_factors = logical_factors, logical_numeric = logical_numeric,
-    logical_axes = logical_axes, promoted = if (formula_parsing == "R") parsed$promoted else list(),
+    coding = formula_parsing, term_contrast = term_coding, promoted = if (formula_parsing == "R") parsed$promoted else list(),
     inputs = spec$inputs, transforms = transforms, numeric = numeric,
     sources = stats::setNames(lapply(spec$parts, function(part) {
       as.character(unique(unlist(lapply(part, function(v) if (is.null(spec$sources[[v]])) v else spec$sources[[v]]))))
@@ -925,11 +908,10 @@ bt_design <- function(formula, data, prefix = "mu", scale = TRUE, contrast = "me
     references = .design_references(input, transforms, data, weights),
     combinations = .design_combinations(input, transforms, data),
     levels = levels, contrast = coding, contrasts = codes, means = means, sds = sds, weights = weights,
-    overrides = term_contrasts, random = random, center = if (center) means else 0 * means,
-    scale = if (scale) sds else stats::setNames(rep(1, length(means)), names(means)),
+    random = random, scaled = scale, centered = center,
+    center = replace(means, !rep(center, lengths(numeric)), 0), scale = replace(1 + 0 * means, scaled, sds[scaled]),
     version = 2L))
   fields$matrix <- .design_matrix(fields, data)
-  if (formula_parsing == "R") fields$raw_column_names <- .check_r_matrix(fields, data, spec, random)
   if (by_column) {
     fields$shift <- .design_shift(fields, weights)
     fields$matrix <- sweep(fields$matrix, 2L, fields$shift)
@@ -1261,58 +1243,158 @@ bt_basis <- function(design) {
   map - tcrossprod(map[, which(design$terms == "intercept")], design$shift)
 }
 
-# The declared coding keeps the contrasts of a term when a lower-order term is
-# omitted, which fixes a coefficient of the reference level at zero.
 # MODEL AND ESTIMAND: ask the maintainer before changing them.
 # Record the decision in BayesToolsVerse (.agents/decisions/).
-#' Reference effects fixed by missing terms
+#' Effects that a formula fixes at zero
 #'
-#' Identifies restrictions imposed by declared treatment coding.
+#' `bt_restrictions()` lists them and words the messages of the packages.
 #'
-#' @section Model and estimand of omitted reference coefficients:
-#' If a term multiplies a product \eqn{P} by treatment columns of \eqn{g}
-#' and the term for \eqn{P} is absent, its reference coefficient is zero.
+#' @section Model and estimand of restricted effects:
+#' Write a term as the product of an axis \eqn{v} and the remaining axes, whose
+#' product is the lower-order term \eqn{L}, the intercept if there are none. If
+#' \eqn{L} is not in the formula, its effect is zero at the origin of
+#' \eqn{v}. This is the average of the levels for a centered contrast, the first level for
+#' treatment and ordered contrasts, and the training mean for a centered
+#' numeric predictor.
 #'
 #' @section Derivation:
-#' The unshifted product \eqn{P\sum_{j>1}\beta_j1[g=j]} vanishes at level one.
-#' Delete the factor to check for the lower term. R coding uses promotion.
+#' 1. The columns of \eqn{v} vanish at this origin. Their average over the levels
+#'    is zero for centered contrasts, the entries of the first level are zero for
+#'    treatment and cumulative contrasts, and \eqn{(x-\bar x)/s=0} at the mean.
+#' 2. Independent and cumulative-levels contrasts span the constant. A term
+#'    with such factors in addition to \eqn{L} therefore contains \eqn{L}, and no
+#'    effect is fixed. This is also why R parsing avoids the restriction.
+#' 3. A numeric predictor with a mean of zero has its origin at zero
+#'    also without centering, so it is not listed.
 #'
 #' @section What must not change:
-#' Column centering can add a constant at the reference level. Check each
-#' predictor separately because joined designs lack the coding field.
+#' The messages inform. They name the alternative and do not ask for a change.
 #'
 #' @section Decisions:
-#' None recorded
+#' `2027-01-01-formula-parsing-changes-treatment-factors-only`
 #'
 #' @section Checks:
 #' `tests/testthat/test-design.R`.
-#'
-#' @param design Fitted predictor basis.
-#' @return A table of affected terms, factors, references and omissions.
-#' @name bt_reference_zero
+#' @name bt_restrictions
 #' @noRd
 NULL
-#' @rdname design
-#' @order 6
-bt_reference_zero <- function(design) {
+#' Effects that the formula of a design fixes at zero
+#'
+#' List the lower-order terms that a formula leaves out, and where their effects are zero.
+#'
+#' @param design A design from [bt_design()].
+#' @param group Name of the groups of a random-effect design, or `NULL` for a
+#'   design of fixed effects.
+#' @param correlated Whether the random coefficients are correlated.
+#' @param parsing Whether the messages offer `formula_parsing = "R"`.
+#' @param uncentered The setting that the messages offer to fit predictors that are not centered.
+#'
+#' @details
+#' A formula such as `~ 1 + f:x` has no slope of `x` of its own. With
+#' treatment contrasts this slope is then zero in the reference level of `f`, and
+#' with mean-difference or orthonormal contrasts it is zero on average. A
+#' centered `x` also fixes the effect of `f` at the mean of `x`. Uncorrelated random
+#' intercepts and slopes of a centered predictor are uncorrelated at its mean.
+#' Complete formulas such as `~ f * x` have no such consequence.
+#'
+#' @returns A data frame with a row for each effect at zero: its `term` in the
+#'   formula, the predictor `axis`, the `omitted` lower-order term, the `type`
+#'   (`"average"`, `"reference"`, `"mean"` or `"uncorrelated"`), the `reference` level and the
+#'   `message`. Rows of the same message share it.
+#' @seealso [bt_design()]
+#' @examples
+#' data <- expand.grid(f = factor(c("a", "b", "c")), x = 1:4)
+#' bt_restrictions(bt_design(~ f:x, data, contrast = "treatment"))$message
+bt_restrictions <- function(design, group = NULL, correlated = TRUE, parsing = TRUE, uncentered = "center = FALSE") {
 
   .design_check(design)
-  empty <- data.frame(term = character(), factor = character(), reference = character(), omitted = character())
-  # R's coding does not leave out a level.
-  if (design$coding == "R") return(empty)
-  labels <- unique(design$terms)
-  axes <- lapply(strsplit(labels, ":", fixed = TRUE), sort)
-  axes[labels == "intercept"] <- list(character())
-  cases <- lapply(which(labels != "intercept"), function(j) {
-    coding <- design$term_contrast[[labels[j]]]
-    do.call(rbind, lapply(names(coding)[coding == "treatment"], function(v) {
-      lower <- setdiff(axes[[j]], v)
-      if (any(vapply(axes, identical, logical(1), lower))) return(NULL)
-      data.frame(term = labels[j], factor = v, reference = design$levels[[v]][1L],
-                 omitted = if (length(lower)) paste(lower, collapse = ":") else "intercept")
+  .design_single(design)
+  terms <- unique(design$terms)
+  axes <- lapply(stats::setNames(nm = terms), function(term) if (term != "intercept") strsplit(term, ":", fixed = TRUE)[[1L]])
+  coding <- function(term, v) if (v %in% names(design$levels)) design$term_contrast[[term]][[v]] else "numeric"
+  shifted <- names(Filter(function(own) any(design$center[own] != 0), design$numeric))
+  # Whether a term spans the product of 'lower'
+  contains <- function(term, lower) {
+    all(lower %in% axes[[term]]) &&
+      all(vapply(setdiff(axes[[term]], lower), function(v) coding(term, v) %in% c("independent", "cumulative_levels"), NA))
+  }
+  rows <- do.call(rbind, lapply(setdiff(terms, "intercept"), function(term) {
+    do.call(rbind, lapply(axes[[term]], function(v) {
+      lower <- setdiff(axes[[term]], v)
+      type <- switch(coding(term, v), meandif = , orthonormal = "average", treatment = , cumulative = "reference",
+                     numeric = if (v %in% shifted) "mean")
+      if (is.null(type) || any(vapply(terms, contains, NA, lower))) return(NULL)
+      data.frame(term = term, axis = v, omitted = if (length(lower)) paste(lower, collapse = ":") else "intercept", type = type,
+                 reference = if (type == "reference") design$levels[[v]][1L] else NA_character_, message = NA_character_)
     }))
-  })
-  rbind(empty, do.call(rbind, cases))
+  }))
+  if (is.null(rows)) {
+    rows <- data.frame(term = character(), axis = character(), omitted = character(), type = character(), reference = character(), message = character())
+  }
+  effect <- function(omitted) {
+    own <- if (omitted != "intercept") strsplit(omitted, ":", fixed = TRUE)[[1L]]
+    if (!length(own)) return("intercept")
+    if (length(own) == 1L && own %in% names(design$numeric)) paste("slope of", own) else paste("effect of", omitted)
+  }
+  and <- function(x) paste0(paste(utils::head(x, -1L), collapse = ", "), if (length(x) > 1L) " and ", utils::tail(x, 1L))
+  where <- if (!is.null(group)) paste0("In the random effects of ", group, ", ") else ""
+  start <- function(text) if (nzchar(where)) paste0(where, tolower(substr(text, 1L, 1L)), substring(text, 2L)) else text
+  offer <- function(axis, effect, r) {
+    paste0("If you wish to estimate an independent ", effect, " for each level, specify independent contrasts for ", axis,
+           if (r && parsing) " or formula_parsing = \"R\"", ".")
+  }
+  for (i in which(rows$type == "average")) {
+    contrast <- coding(rows$term[i], rows$axis[i])
+    rows$message[i] <- start(if (rows$omitted[i] == "intercept") {
+      paste0("The formula has no intercept and ", rows$axis[i], " has ", contrast, " contrasts, so the average of its levels is fixed at zero. ",
+             offer(rows$axis[i], "intercept", FALSE))
+    } else {
+      paste0("The formula has ", rows$term[i], " without ", rows$omitted[i], " and ", rows$axis[i], " has ", contrast, " contrasts, so the average ",
+             effect(rows$omitted[i]), " over the levels of ", rows$axis[i], " is fixed at zero. ", offer(rows$axis[i], effect(rows$omitted[i]), FALSE))
+    })
+  }
+  for (i in which(rows$type == "reference")) {
+    own <- effect(rows$omitted[i])
+    ordered <- coding(rows$term[i], rows$axis[i]) != "treatment"
+    rows$message[i] <- start(paste0("The ", own, " is fixed at zero in the ", if (ordered) "first" else "reference", " level ", rows$reference[i], " of ", rows$axis[i],
+      ", so the model depends on the ", if (ordered) "order of the levels. If you wish to estimate it, add " else "reference level. ",
+      if (ordered) paste0(if (rows$omitted[i] == "intercept") "an intercept" else rows$omitted[i], " to the formula.") else offer(rows$axis[i], own, TRUE)))
+  }
+  # One message for all lower-order terms that one term leaves out
+  mean <- rows$type == "mean"
+  for (term in unique(rows$term[mean])) {
+    own <- which(mean & rows$term == term)
+    all <- paste0(and(unique(rows$axis[own])), if (length(unique(rows$axis[own])) > 1L) " are" else " is")
+    zero <- paste(unique(rows$axis[own]), "= 0")
+    rows$message[own] <- start(if (identical(rows$omitted[own], "intercept")) {
+      paste0("The formula has no intercept, and ", term, " is centered. The intercept is therefore fixed at zero at the mean of ", term,
+             ". If you wish to fix it at ", zero, ", as in lm() with unscaled predictors, specify ", uncentered, ".")
+    } else {
+      paste0("The formula has ", term, " without ", and(unique(rows$omitted[own])), ", and ", all, " centered. ",
+             paste0("The effect of ", rows$omitted[own], " is ", if (length(own) == 1L) "therefore ", "fixed at zero at the mean of ", rows$axis[own], ".", collapse = " "),
+             " If you wish to fix ", if (length(own) > 1L) "them" else "it", " at ", and(zero), ", as in lm() with unscaled predictors, specify ", uncentered,
+             ". The intercept and its prior then also refer to ", and(zero), ".")
+    })
+  }
+  if (!is.null(group) && !isTRUE(correlated)) {
+    # The coefficients of a product and of the product without a centered predictor
+    present <- function(lower) any(vapply(axes, setequal, NA, lower))
+    at <- lapply(stats::setNames(nm = terms), function(term) {
+      Filter(function(v) present(setdiff(axes[[term]], v)), intersect(axes[[term]], shifted))
+    })
+    slopes <- names(Filter(length, at))
+    at <- unique(unlist(at, use.names = FALSE))
+    if (length(at)) {
+      simple <- length(slopes) == 1L && identical(slopes, at)
+      zero <- and(paste(at, "= 0"))
+      rows <- rbind(rows, data.frame(term = slopes, axis = at[1L], omitted = NA_character_, type = "uncorrelated", reference = NA_character_, message = paste0(
+        if (simple) paste("The intercept and the slope of", at) else "The coefficients", " are uncorrelated in ", group, ", and ", and(at),
+        if (length(at) > 1L) " are" else " is", " centered. They are therefore uncorrelated at the mean of ", and(at),
+        ". If you wish them to be uncorrelated at ", zero, ", as in lme4 with unscaled predictors, specify ", uncentered,
+        ". The intercept and its prior then also refer to ", zero, ".")))
+    }
+  }
+  rows
 }
 
 # Centering an interaction shifts the coefficients of its lower-order terms.
@@ -1370,16 +1452,10 @@ bt_original_design <- function(design, data) {
   contrast <- if (length(design$contrast)) design$contrast else "meandif"
   column <- function(v) if (is.null(design$transforms[[v]])) as.name(v) else design$transforms[[v]]$call
   build <- function(formula, scale, center) {
-    overrides <- design$overrides
-    if (length(overrides)) {
-      # The formula can order the variables of an interaction in another way.
-      labels <- attr(stats::terms(formula, data = data), "term.labels")
-      names(overrides) <- bt_match_terms(names(overrides), labels)
-    }
-    .design_build(formula, data, design$prefix, scale = scale, contrast = contrast, formula_parsing = design$coding,
-                  term_contrasts = overrides, random = design$random, weights = design$weights, center = center,
-                  logical_factors = design$logical_factors, numeric_logicals = design$logical_numeric)
+    bt_design(formula, data, design$prefix, scale = scale, contrast = contrast, formula_parsing = design$coding,
+              random = design$random, weights = design$weights, center = center)
   }
+  settings <- function(x) if (length(x)) x else FALSE
   source <- design
   basis <- tryCatch(bt_basis(design), BayesTools_design_basis_unavailable = function(e) NULL)
   if (is.null(basis) || nrow(basis) > ncol(basis)) {
@@ -1390,7 +1466,7 @@ bt_original_design <- function(design, data) {
     }
     terms <- lapply(parts[lengths(parts) > 0L], function(part) Reduce(function(a, b) call(":", a, b), lapply(part, column)))
     formula <- Reduce(function(a, b) call("+", a, b), terms, as.numeric(any(lengths(parts) == 0L)))
-    source <- build(stats::as.formula(call("~", formula)), any(design$scale != 1), TRUE)
+    source <- build(stats::as.formula(call("~", formula)), settings(design$scaled), settings(design$centered))
     if (design$coding == "R") {
       # A term can have other contrasts once its lower-order terms are there.
       express <- vapply(seq_len(nrow(columns)), function(j) {

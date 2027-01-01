@@ -143,50 +143,38 @@ test_that("a shared allocation is one simplex across terms", {
   expect_true(all(result$values == .3))
 })
 
-test_that("interactions refuse priors that depend on the order of the levels of a centered factor", {
-  d <- expand.grid(f = factor(letters[1:3]), h = factor(c("u", "v")), x = 1:3)
-  expand <- function(law, contrast) {
-    bt_expand_priors(bt_design(~ f * h, d, contrast = contrast), list("f:h" = law))[["mu_f__xXx__h[1]"]]
+test_that("one centered factor is enough for a multivariate prior of an interaction", {
+  d <- expand.grid(f = factor(letters[1:3]), h = factor(c("u", "v")), o = factor(1:3), x = 1:3)
+  expand <- function(law, contrast, formula = ~ f * h) {
+    bt_expand_priors(bt_design(formula, d, contrast = contrast), list("f:h" = law))[["mu_f__xXx__h[1]"]]
   }
-  law <- function(distribution, parameters = list(0, .5), ...) prior_factor(distribution, parameters, ..., contrast = "treatment")
-  bad <- "BayesTools_basis_dependent_prior"
-  three <- c(f = "meandif", h = "treatment")
-  two <- c(f = "treatment", h = "orthonormal")
-  positive <- law("normal", truncation = list(0, Inf))
-  for (contrast in list(three, two)) {
-    expect_error(expand(positive, contrast), "order of the levels", class = bad)
-    expect_error(expand(law("normal", list(.2, .5)), contrast), class = bad)
-    expect_identical(expand(law("normal"), contrast), law("normal"))
-    expect_identical(expand(prior("point", list(0)), contrast), prior("point", list(0)))
+  bad <- "BayesTools_contrast_prior"
+  treatment <- prior_factor("normal", list(0, .5), contrast = "treatment")
+  mixture <- bt_mixture(list(prior("normal", list(0, .1)), prior("normal", list(0, 1))))
+  for (other in c("treatment", "independent")) for (contrast in list(c(f = "meandif", h = other), c(f = other, h = "orthonormal"))) {
+    centered <- intersect(contrast, c("meandif", "orthonormal"))
+    for (law in list(treatment, prior("normal", list(0, .5)), prior("cauchy", list(0, .5)), mixture, prior("point", list(.2)))) {
+      expect_error(expand(law, contrast), "multivariate prior", class = bad)
+    }
+    joint <- lapply(c("mnormal", "mt", "mcauchy"), function(distribution) {
+      prior_factor(distribution, c(list(0, .5), if (distribution == "mt") 4), contrast = centered)
+    })
+    for (law in c(joint, list(prior("point", list(0)), prior_regularized("lasso", 1), prior_jeffreys("location")))) {
+      expect_identical(expand(law, contrast), law)
+    }
   }
-  # A contrast of two levels is unique up to its sign.
-  expect_error(expand(law("cauchy"), three), class = bad)
-  expect_identical(expand(law("cauchy"), two), law("cauchy"))
-  expect_error(expand(law("normal", truncation = list(-1, 1)), three), class = bad)
-  expect_identical(expand(law("normal", truncation = list(-1, 1)), two), law("normal", truncation = list(-1, 1)))
-  joint <- prior_factor("mcauchy", list(0, .5), contrast = "meandif")
-  expect_identical(expand(joint, three), joint)
-  expect_identical(expand(positive, "treatment"), positive)
-  expect_error(expand(prior("cauchy", list(0, .5)), three), class = bad)
-  expect_error(expand(bt_mixture(list(prior("normal", list(0, 1)), prior("cauchy", list(0, 1)))), three), class = bad)
-  # Each coordinate of a mixture has its own component.
-  mixture <- function(...) bt_mixture(list(...))
-  normals <- mixture(prior("normal", list(0, .1)), prior("normal", list(0, 1)))
-  expect_error(expand(normals, three), class = bad)
-  expect_identical(expand(normals, two), normals)
-  # Mirror images with equal weights are symmetric.
-  points <- function(weight) mixture(prior("point", list(-.2)), prior("point", list(.2), prior_weights = weight))
-  shifted <- mixture(prior("normal", list(-.3, .1), list(-Inf, 0)), prior("normal", list(.3, .1), list(0, Inf)))
-  expect_identical(expand(points(1), two), points(1))
-  expect_identical(expand(shifted, two), shifted)
-  expect_error(expand(points(2), two), class = bad)
-  expect_error(expand(mixture(prior("normal", list(-.3, .1)), prior("normal", list(.3, .2))), two), class = bad)
-  # equal truncated uniform laws
-  uniform <- function(...) prior("uniform", ...)
-  halves <- bt_mixture(list(uniform(list(-1, 1), list(-1, 0)), uniform(list(-1, 1), list(0, 1))))
-  for (law in list(uniform(list(-1, 1)), uniform(list(-1, 2), list(-1, 1)), halves)) expect_true(.symmetric_law(law))
-  expect_false(.symmetric_law(uniform(list(-1, 1), list(-1, .5))))
-  expect_named(bt_expand_priors(bt_design(~ f + h, d, contrast = three), list(h = positive)), "mu_h")
+  expect_identical(expand(treatment, "treatment"), treatment)
+  ordered <- prior_ordered(prior("normal", list(0, 1)))
+  expect_error(expand(ordered, c(f = "cumulative", h = "meandif")), "ordered prior", class = bad)
+  expect_identical(expand(prior("point", list(0)), c(f = "cumulative", h = "meandif")), prior("point", list(0)))
+  expect_identical(expand(ordered, c(f = "cumulative", h = "treatment")), ordered)
+  # The joint law of two centered factors can have the contrast of either one.
+  for (contrast in c("meandif", "orthonormal")) {
+    joint <- prior_factor("mnormal", list(0, .5), contrast = contrast)
+    design <- bt_design(~ f:h, d, contrast = c(f = "meandif", h = "orthonormal"))
+    model <- bt_regression(design, "for(i in 1:N){ y[i] ~ dnorm(eta[i], 1) }", list(y = d$x), list(intercept = prior("normal", list(0, 1)), "f:h" = joint))
+    expect_s3_class(model, "bt_model")
+  }
 })
 
 test_that("the contrasts of a term decide between univariate and multivariate priors", {

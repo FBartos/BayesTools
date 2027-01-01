@@ -4,7 +4,7 @@
 # The metadata of one axis in one row of reported coefficients
 .coefficient_axis <- function(row, axis, term, predictor, role, contrast = NA_character_, level = NA_character_) {
   data.frame(row = row, axis = axis, term = term, predictor = predictor,
-             type = if (role == "slope") "numeric" else "factor", role = role, contrast = contrast,
+             type = if (role %in% c("slope", "basis")) "numeric" else "factor", role = role, contrast = contrast,
              level = as.character(level), value = NA_real_, reference = FALSE, stringsAsFactors = FALSE)
 }
 
@@ -25,7 +25,7 @@
     column <- design$columns[id, v]
     if (!v %in% names(design$levels)) {
       wide <- length(design$numeric[[v]]) > 1L
-      return(.coefficient_axis(row, k, term, if (wide) design$numeric[[v]][column] else v, "slope"))
+      return(.coefficient_axis(row, k, term, v, if (wide) "basis" else "slope", level = if (wide) column else NA))
     }
     if (codes[[v]] %in% c("treatment", "independent")) {
       level <- design$levels[[v]][design$contrasts[[v]][, column] == 1]

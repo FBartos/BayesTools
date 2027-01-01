@@ -29,7 +29,7 @@
 - Look up which moments of a prior law are finite using `bt_tail_index()`.
 - Sample coefficients, their inclusion, prior scales and R-squared budgets of these models jointly with `bt_gaussian_sampler()`.
 - Declare Zellner-Siow, hyper-g and fixed g priors shared by continuous predictors, in units of the residual SD, with `prior_g()`.
-- List the reference-level coefficients that a formula fixes at zero with `bt_reference_zero()`.
+- List the effects that a formula without lower-order terms fixes at zero with `bt_restrictions()`.
 - Test point, interval and logical hypotheses about contrasts of the parameters of a fitted model with `bt_hypothesis()` and `bt_hypothesis_table()`.
 - Quote printed parameter names such as `factor(k)[dif: 4]` in a hypothesis with `bt_quote_labels()`.
 - Compute prior densities and probabilities of coefficients, SDs and R-squared shares under a `prior_R2()` budget with `bt_r2_probability()`, and from draws of the shares with `bt_r2_average()`.

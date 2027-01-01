@@ -148,7 +148,7 @@ test_that("cells of transformed and wide terms name their columns and settings",
   cells <- bt_term_cells(design, "log(x)")
   expect_identical(cells$labels, "log(x)")
   wide <- bt_term_cells(design, "f:poly(x, 2)")
-  expect_identical(wide$labels, c("f[b]:poly(x, 2)1", "f[c]:poly(x, 2)1", "f[b]:poly(x, 2)2", "f[c]:poly(x, 2)2"))
+  expect_identical(wide$labels, c("f[b]:poly(x, 2)[1]", "f[c]:poly(x, 2)[1]", "f[b]:poly(x, 2)[2]", "f[c]:poly(x, 2)[2]"))
   expect_equal(unname(wide$block), diag(4))
   for (row in 1:4) expect_identical(bt_resolve_cell(wide$labels[row], wide$cells), row)
 
@@ -163,13 +163,13 @@ test_that("cells of transformed and wide terms name their columns and settings",
 
 test_that("printed names are quoted where a statement contains them", {
   labels <- c("(Intercept)", "x", "log(x)", "factor(k)[dif: 4]", "factor(k)[dif: 6]", "cut(x, c(0, 1))[dif: \"(0,1]\"]", "visit", "visitpost-1",
-              "sigma_factor(k)[dif: 4]", "f[dif: b]:log(x)", "poly(x, 2)1", "x > 1TRUE", "a`b")
+              "sigma_factor(k)[dif: 4]", "f[dif: b]:log(x)", "poly(x, 2)[1]", "x > 1TRUE", "a`b")
   quoted <- function(text) bt_quote_labels(text, labels)
   expect_identical(quoted("factor(k)[dif: 4] - factor(k)[dif: 6] > 0"), "`factor(k)[dif: 4]` - `factor(k)[dif: 6]` > 0")
   expect_identical(quoted("sigma_factor(k)[dif: 4]=0"), "`sigma_factor(k)[dif: 4]`=0")
   expect_identical(quoted("cut(x, c(0, 1))[dif: \"(0,1]\"] > 0"), "`cut(x, c(0, 1))[dif: \"(0,1]\"]` > 0")
   expect_identical(quoted("f[dif: b]:log(x) - 2*(log(x) - x) < .1"), "`f[dif: b]:log(x)` - 2*(`log(x)` - x) < .1")
-  expect_identical(quoted("x > 1TRUE > poly(x, 2)1"), "`x > 1TRUE` > `poly(x, 2)1`")
+  expect_identical(quoted("x > 1TRUE > poly(x, 2)[1]"), "`x > 1TRUE` > `poly(x, 2)[1]`")
   expect_identical(quoted("a`b > 0"), "`a\\`b` > 0")
   expect_identical(quoted("visitpost-1 > 0"), "`visitpost-1` > 0")
   # a difference, a quoted name, a longer name and the argument of another call

@@ -1,61 +1,52 @@
-# R assigns factor coding to factor-by-term incidences. In particular a
-# lower-order omission can give the same axis contrasts in one column
-# block and level indicators in another. Store both bases once per axis.
+# lm() uses one coefficient per level of a factor in a term whose lower-order
+# term is not in the formula. A treatment factor does the same with R parsing,
+# and the other contrasts keep their columns. A factor can thus have two bases
+# in one formula. Store both once per axis.
 # MODEL AND ESTIMAND: ask the maintainer before changing them.
 # Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Term-specific factor columns in R formulas
 #'
-#' `bt_design()` uses this layout to reproduce the training model matrix.
+#' `bt_design()` uses this layout for `formula_parsing = "R"`.
 #'
 #' @section Model and estimand of R factor coding:
-#' In R mode the product columns for a term must equal those assigned by
-#' `model.matrix()` under its requested contrasts and indicator promotions.
-#' The same factor can therefore encode differences in one term and separate
-#' level coefficients in another.
+#' With treatment contrasts the product columns of every term equal those of
+#' `model.matrix()`. A treatment factor can encode differences from its reference
+#' level in one term and separate levels in another. Mean-difference,
+#' orthonormal, independent and ordered factors have the same columns in every
+#' term, as with declared parsing.
 #'
 #' @section Derivation:
-#' 1. For axis \eqn{v} and term \eqn{t}, `incidence` zero omits the axis,
-#'    one requests contrasts and two requests all indicators. Without an
-#'    intercept promote the first factor occurrence in term order.
-#' 2. With the term override or default matrix \eqn{C_v} from `.design_codes()`,
-#'    the corresponding entry at level \eqn{\ell} is
-#'    \deqn{a_{vtj}(\ell)=C_v[\ell,j]\quad\text{for code 1},\qquad a_{vtj}(\ell)=1[\ell=j]\quad\text{for code 2}.}
-#'    Thus in a formula with only a factor main effect and its interaction
-#'    with a numeric predictor, each promoted interaction coefficient is the
-#'    slope for that level. Promotion of a fixed logical axis requires
-#'    conversion to a factor or standardized numeric predictor. Random logical
-#'    axes keep just TRUE even after overrides and promotion.
+#' 1. For axis \eqn{v} and term \eqn{t}, the incidence of `terms()` is zero if
+#'    the axis is absent, one if R uses contrasts and two if R uses all
+#'    indicators. Without an intercept R also has indicators for the first factor in
+#'    term order, whatever its contrast.
+#' 2. With the matrix \eqn{C_v} of `.design_codes()` for the contrast of the
+#'    factor, the entry at level \eqn{\ell} is
+#'    \deqn{a_{vtj}(\ell)=1[\ell=j]\quad\text{for treatment factors with code 2},\qquad a_{vtj}(\ell)=C_v[\ell,j]\quad\text{otherwise}.}
+#'    Thus `1 + f:x` has the slope of every level of a treatment factor.
 #' 3. Append each required matrix once to `codes`. `positions` selects its
-#'    columns per term. `.check_r_matrix()` compares products to `model.matrix()`
-#'    after numeric axis transformations and before column shifts, dropping
-#'    promoted random FALSE cells.
+#'    columns per term and `promoted` lists the factors with a changed contrast.
 #'
 #' @section What must not change:
-#' Promotion takes precedence over term overrides. Prediction must retain
+#' Parsing changes treatment factors only. A prior, an argument or a default
+#' sets the contrast before the formula is read. An enforced factor that R would
+#' expand does not pass this expansion to another factor. Prediction retains
 #' the selected positions even when a level disappears.
 #'
 #' @section Decisions:
-#' None recorded
+#' `2027-01-01-formula-parsing-changes-treatment-factors-only`
 #'
 #' @section Checks:
 #' `tests/testthat/test-design-R.R`.
 #'
 #' @param spec Parsed formula.
 #' @param levels Factor levels by axis.
-#' @param coding Default contrasts.
-#' @param term_contrasts Optional term overrides.
-#' @param logical_axes Logical input names.
-#' @param random Whether constructing random coefficients.
-#' @return Matrices, term positions, promoted axes and effective codings.
+#' @param coding Contrast of each factor.
+#' @return Matrices, term positions, changed axes and effective codings.
 #' @noRd
-.r_coding <- function(spec, levels, coding, term_contrasts, logical_axes, random) {
+.r_coding <- function(spec, levels, coding) {
   factors <- names(levels)
   incidence <- spec$factors
-  if (length(term_contrasts) && (!is.character(term_contrasts) ||
-      !.valid_ids(names(term_contrasts)) || any(!names(term_contrasts) %in% spec$labels) ||
-      !all(term_contrasts %in% c("orthonormal","meandif","independent","treatment","cumulative","cumulative_levels")))) {
-    .design_stop("Specify at most one valid contrast per formula term.")
-  }
   if (!"intercept" %in% spec$labels && length(factors)) {
     # model.matrix promotes the first factor it encounters in the
     # column-major term incidence table, before expanding the products.
@@ -65,20 +56,11 @@
   term_codes <- promoted <- positions <- setNames(vector("list", length(spec$labels)), spec$labels)
   codes <- modes <- setNames(vector("list", length(factors)), factors)
   for (j in seq_along(spec$labels)) {
-    term <- spec$labels[j]
     axes <- intersect(spec$parts[[j]], factors)
     rule <- coding[axes]
     if (length(axes)) {
-      indicators <- axes[incidence[axes, term] == 2L]
-      if (!random && length(intersect(indicators, logical_axes))) {
-        .design_stop(paste("R codes a logical predictor by level in", term,
-                           "Convert it to a factor or standardize it as numeric."),
-                     "BayesTools_formula_logical_indicator")
-      }
-      if (term %in% names(term_contrasts)) rule[] <- term_contrasts[[term]]
-      rule[indicators] <- "independent"
-      promoted[[j]] <- indicators
-      if (random) rule[intersect(axes, logical_axes)] <- "treatment"
+      promoted[[j]] <- axes[incidence[axes, spec$labels[j]] == 2L & rule == "treatment"]
+      rule[promoted[[j]]] <- "independent"
     }
     term_codes[[j]] <- rule
     index <- list()
@@ -95,81 +77,6 @@
     positions[[j]] <- index
   }
   list(codes = codes, positions = positions, promoted = promoted, terms = term_codes)
-}
-
-# Check the authoritative model.matrix result once, at binding. Term-local
-# overrides may require different contrast matrices for the same factor.
-# For those terms evaluate R with the corresponding named contrast list.
-# See `.r_coding()` for the model matrix used as the reference.
-.check_r_matrix <- function(fields, data, spec, random) {
-  # A model frame has a column for each variable as the formula writes it, such
-  # as poly(x, 2L), also for a variable that no term uses.
-  written <- vapply(as.list(attr(spec$terms, "variables"))[-1L], deparse1, "", width.cutoff = 500L)
-  frame <- as.data.frame(stats::setNames(rep(list(numeric(nrow(data))), length(written)), written),
-                         optional = TRUE, row.names = seq_len(nrow(data)))
-  if (length(written)) names(written) <- rownames(attr(spec$terms, "factors"))
-  inputs <- .design_inputs(fields$variables, fields$transforms, data)
-  for (name in fields$variables) {
-    x <- inputs[[name]]
-    if (is.null(fields$levels[[name]])) {
-      columns <- fields$numeric[[name]]
-      labels <- colnames(x)
-      x <- matrix(as.numeric(x), nrow(data))
-      x <- sweep(sweep(x, 2L, fields$center[columns]), 2L, fields$scale[columns], "/")
-      frame[[written[[name]]]] <- if (is.null(labels)) x[, 1L] else structure(x, dimnames = list(NULL, labels))
-    } else frame[[written[[name]]]] <- factor(x, levels = fields$levels[[name]])
-  }
-  attr(frame, "terms") <- spec$terms
-  raw_names <- character(length(fields$ids))
-  cache <- list()
-  for (j in seq_along(spec$labels)) {
-    term <- spec$labels[j]
-    coding <- fields$contrast
-    rule <- fields$term_contrast[[term]]
-    # model.matrix itself supplies all promoted indicators.
-    change <- setdiff(names(rule), fields$promoted[[term]])
-    coding[change] <- rule[change]
-    key <- paste(c("R", coding), collapse = "/")
-    if (is.null(cache[[key]])) {
-      args <- lapply(names(coding), function(name) {
-        lev <- fields$levels[[name]]
-        code <- coding[[name]]
-        if (code == "treatment") return(stats::contr.treatment(lev))
-        if (code == "independent") return(matrix(diag(length(lev)), length(lev), dimnames = list(lev, lev)))
-        .design_codes(lev, code)
-      })
-      names(args) <- written[names(coding)]
-      matrix <- tryCatch(stats::model.matrix(spec$terms, frame,
-        contrasts.arg = if (length(args)) args else NULL), error = function(e) {
-          .design_stop(paste("R cannot construct this model matrix.", conditionMessage(e)))
-        })
-      cache[[key]] <- matrix
-    }
-    matrix <- cache[[key]]
-    index <- j - as.integer("intercept" %in% spec$labels)
-    ref <- matrix[, attr(matrix, "assign") == index, drop = FALSE]
-    rows <- fields$terms == term
-    if (random && length(intersect(fields$promoted[[term]], fields$logical_axes))) {
-      # A random logical axis retains its TRUE column. Drop exactly the
-      # FALSE coordinates by their declared Cartesian product positions.
-      lengths <- lapply(spec$parts[[j]], function(v) {
-        if (v %in% fields$logical_axes && v %in% fields$promoted[[term]]) return(1:2)
-        if (!v %in% names(rule)) return(seq_along(fields$numeric[[v]]))
-        seq_len(ncol(.design_codes(fields$levels[[v]], rule[[v]])))
-      })
-      cells <- expand.grid(lengths, KEEP.OUT.ATTRS = FALSE)
-      use <- spec$parts[[j]] %in% intersect(fields$logical_axes, fields$promoted[[term]])
-      ref <- ref[, rowSums(cells[, use, drop = FALSE] == 1L) == 0L, drop = FALSE]
-    }
-    actual <- fields$matrix[, rows, drop = FALSE]
-    if (!identical(dim(actual), dim(ref)) || !isTRUE(all.equal(as.numeric(actual), as.numeric(ref),
-                                                               tolerance = 1e-12))) {
-      .design_stop(paste("Could not verify R's coding of term", term),
-                   "BayesTools_design_basis_unavailable")
-    }
-    raw_names[rows] <- colnames(ref)
-  }
-  raw_names
 }
 
 # Change basis on the full declared factor product, independently of

@@ -545,34 +545,32 @@ prior_g <- function(g = prior("invgamma", list(1/2, 1/16)), terms = NULL, sigma 
 
 # MODEL AND ESTIMAND: ask the maintainer before changing them.
 # Record the decision in BayesToolsVerse (.agents/decisions/).
-#' Invariance of priors on centered factor coordinates
+#' Priors that fit the contrasts of a term
 #'
-#' `.check_term_priors()` screens term declarations in `bt_expand_priors()`. It
-#' uses this rule for interactions of centered with treatment or independent
-#' factors. `.contrast_prior()` decides about all other terms.
+#' `.check_term_priors()` screens term declarations in `bt_expand_priors()` and
+#' `bt_regression()`.
 #'
-#' @section Model and estimand of basis invariance:
-#' Exchangeability means that permuting levels preserves the law of the
-#' effects \eqn{B\beta}. For a centered basis \eqn{B}, the package uses a
-#' stronger sufficient condition, invariance under every orthogonal change
+#' @section Model and estimand of the contrast rule:
+#' The prior of the level effects \eqn{B\beta} must not depend on the order of the
+#' levels. The centered basis \eqn{B} is one of many bases of the same space, so
+#' the law of \eqn{\beta} has to be invariant to every orthogonal change
 #' \eqn{B\mapsto BQ}.
 #'
 #' @section Derivation:
-#' 1. In one dimension the only change is a sign. `.symmetric_law()` reflects
-#'    locations and support endpoints and compares summed mixture weights by
-#'    component key. Mirrored components can therefore balance.
-#' 2. In higher dimensions \eqn{\|Q\beta\|^2=\|\beta\|^2} and
-#'    \eqn{|\det Q|=1}. An isotropic normal, a common scale mixture, zero
-#'    point mass and constant measure are invariant. Independent copies of
-#'    a nondegenerate scalar law require a centered normal for full rotational
-#'    symmetry (Maxwell's characterization).
-#' 3. `two_levels` reduces the test to sign symmetry when all centered axes
-#'    are binary. Joint centered laws share the rotation. An ordered law
-#'    imposes an orientation.
+#' 1. \eqn{\|Q\beta\|^2=\|\beta\|^2} and \eqn{|\det Q|=1}. An isotropic normal, a
+#'    common scale mixture of it (`mt`, `mcauchy`, regularized laws), a point at
+#'    zero and a flat law are thus invariant. Independent copies of another
+#'    scalar law are not (Maxwell's characterization).
+#' 2. The columns of an interaction are products of the columns of its axes. A change of
+#'    the basis of one centered axis is an orthogonal change of all
+#'    product columns, so one centered factor is enough to require a joint law.
+#' 3. Treatment and independent coefficients belong to one level each. They have
+#'    a law of one coefficient. An ordered law imposes an order and needs a
+#'    term without centered factors.
 #'
 #' @section What must not change:
-#' Independent component choices per coordinate do not give a common scale.
-#' A prior that does not fit the contrasts is refused and never converted.
+#' The rule holds for every term and for factors with two levels. A prior that does
+#' not fit the contrasts is refused and never converted.
 #' `bt_expand_priors()` and `bt_regression()` check every law that is stated for
 #' a term. The conditional laws of `bt_r2_coefficients()` carry an attribute
 #' that exempts them, because a variance budget has its own contrasts. In
@@ -581,40 +579,30 @@ prior_g <- function(g = prior("invgamma", list(1/2, 1/16)), terms = NULL, sigma 
 #'
 #' @section Decisions:
 #' `2026-10-31-centered-contrasts-have-a-fixed-basis`,
-#' `2027-01-01-contrasts-decide-the-prior-family`
+#' `2027-01-01-contrasts-decide-the-prior-family`,
+#' `2027-01-01-formula-parsing-changes-treatment-factors-only`
 #'
 #' @section Checks:
 #' `tests/testthat/test-structured-laws.R`.
 #'
-#' @param law Candidate coefficient law.
-#' @param two_levels Whether all centered axes are binary.
-#' @return Whether the law passes the invariance rule.
+#' @param design Fitted design.
+#' @param laws Laws by coefficient ID.
+#' @param assigned IDs of the coefficients whose scalar laws are checked.
+#' @return `NULL`, or an error that names the prior to use.
 #' @noRd
-.basis_invariant <- function(law, two_levels) {
-  if (inherits(law, "structured_law")) return(law$distribution != "ordered")
-  if (!is.null(law$contrast) && law$contrast %in% c("meandif", "orthonormal")) return(TRUE)
-  if (law$distribution == "flat") return(TRUE)
-  if (two_levels) return(.symmetric_law(law))
-  if (law$distribution == "point") return(law$lower == 0)
-  law$distribution == "normal" && law$parameters[[1L]] == 0 && law$lower == -Inf && law$upper == Inf
-}
-
-# A mixture is also symmetric when its components are mirror images.
-# See `.basis_invariant()` for reflection of a mixture.
-.symmetric_law <- function(law) {
-  laws <- if (inherits(law, "bt_mixture")) law$laws else list(law)
-  weights <- if (inherits(law, "bt_mixture")) law$probability else 1
-  weigh <- function(sign) {
-    keys <- vapply(laws, function(x) {
-      p <- unlist(x$parameters)
-      # The limits of a uniform law are its parameters.
-      if (x$distribution == "uniform") p <- numeric() else
-        if (x$distribution %in% c("point", "normal", "t", "cauchy", "laplace", "moment", "invmoment")) p[1L] <- sign * p[1L]
-      paste(x$distribution, paste(format(c(p, sort(sign * c(x$lower, x$upper))) + 0, digits = 15L, trim = TRUE), collapse = " "))
-    }, "")
-    tapply(weights, keys, sum)
+.check_term_priors <- function(design, laws, assigned = character()) {
+  laws <- laws[!vapply(laws, function(law) is.null(law$contrast), logical(1)) | names(laws) %in% assigned]
+  for (term in unique(design$terms[design$ids %in% names(laws)])) {
+    coding <- design$term_contrast[[term]]
+    centered <- names(coding)[coding %in% c("meandif", "orthonormal")]
+    other <- names(coding)[coding %in% c("treatment", "independent")]
+    if (!length(c(centered, other))) next
+    for (law in unique(laws[intersect(design$ids[design$terms == term], names(laws))])) {
+      if (!.contrast_prior(law, length(centered) > 0L)) {
+        .stop_contrast_prior(term, law, if (length(centered)) centered else other, coding)
+      }
+    }
   }
-  isTRUE(all.equal(weigh(1), weigh(-1)))
 }
 
 # Centered contrasts need a law of the whole vector, other contrasts a law of
@@ -630,7 +618,10 @@ prior_g <- function(g = prior("invgamma", list(1/2, 1/16)), terms = NULL, sigma 
 .stop_contrast_prior <- function(term, law, axes, coding) {
   contrast <- coding[[axes[1L]]]
   label <- paste0("The ", paste(unique(coding[axes]), collapse = " and "), " contrasts of ", paste(axes, collapse = " and "))
-  text <- if (contrast %in% c("meandif", "orthonormal")) {
+  text <- if (law$distribution == "ordered") {
+    paste0(label, " cannot be combined with an ordered prior of ", term, ". Use treatment contrasts for ", paste(axes, collapse = " and "),
+           ", or a point at zero.")
+  } else if (contrast %in% c("meandif", "orthonormal")) {
     paste0(label, " need a multivariate prior of ", term, ". Use prior_factor() with an \"mnormal\", \"mt\" or \"mcauchy\" ",
            "distribution and contrast = \"", contrast, "\"",
            if (law$distribution == "laplace") ", or prior_regularized(\"lasso\")",
@@ -641,44 +632,16 @@ prior_g <- function(g = prior("invgamma", list(1/2, 1/16)), terms = NULL, sigma 
   .model_stop(text, c("BayesTools_contrast_prior", "BayesTools_structured_law_error"))
 }
 
-# Scalar laws are checked for the coefficients in 'assigned' only, which excludes
-# the conditional laws of a variance budget.
-# See `.basis_invariant()` for terms with both kinds of contrasts.
-.check_term_priors <- function(design, laws, assigned = character()) {
-  laws <- laws[!vapply(laws, function(law) is.null(law$contrast), logical(1)) | names(laws) %in% assigned]
-  for (term in unique(design$terms[design$ids %in% names(laws)])) {
-    coding <- design$term_contrast[[term]]
-    centered <- names(coding)[coding %in% c("meandif", "orthonormal")]
-    other <- names(coding)[coding %in% c("treatment", "independent")]
-    if (!length(c(centered, other))) next
-    mixed <- length(centered) && length(coding) > length(centered)
-    two_levels <- all(lengths(design$levels[centered]) == 2L)
-    for (law in unique(laws[intersect(design$ids[design$terms == term], names(laws))])) {
-      if (!mixed) {
-        if (.contrast_prior(law, length(centered) > 0L)) next
-        .stop_contrast_prior(term, law, if (length(centered)) centered else other, coding)
-      }
-      if (.basis_invariant(law, two_levels)) next
-      .model_stop(paste0("The prior of ", term, " depends on the order of the levels of ",
-        paste(centered, collapse = " and "), ". Use ",
-        if (two_levels) "a prior that is symmetric about zero" else "a normal prior with mean zero",
-        ", or prior_factor() with an \"mnormal\", \"mt\" or \"mcauchy\" distribution and the contrast of ",
-        centered[[1L]], "."),
-        c("BayesTools_basis_dependent_prior", "BayesTools_structured_law_error"))
-    }
-  }
-}
-
 # Expand explicit term assignments before resolving one optional catch-all
 # shrinkage group. Unrelated scalar model parameters retain their own names.
-# See `.basis_invariant()` for term checks and `.structured_recipe()` for group ownership.
+# See `.check_term_priors()` for term checks and `.structured_recipe()` for group ownership.
 # When expanded = TRUE, keys are already resolved coefficient/parameter IDs.
 #' @rdname structured-laws
 #' @order 2
 bt_expand_priors <- function(design, priors) .expand_priors(design, priors, stated = TRUE)
 
 # When expanded = TRUE, keys are already resolved coefficient/parameter IDs.
-# See `.structured_recipe()` for group ownership and `.basis_invariant()` for term checks.
+# See `.structured_recipe()` for group ownership and `.check_term_priors()` for term checks.
 .expand_priors <- function(design, priors, extra = character(), expanded = FALSE, context_keys = NULL, stated = FALSE) {
   .design_check(design)
   if (!is.list(priors) || !.valid_ids(names(priors))) .structured_stop("Name each prior or group once.")

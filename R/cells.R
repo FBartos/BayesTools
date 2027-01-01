@@ -234,7 +234,7 @@ bt_format_cell <- function(cells, style = c("canonical", "table")) {
 #'
 #' @section Derivation:
 #' 1. Use the product in `.design_matrix()` before the column shift.
-#'    Enumerate factor levels and columns of wide numeric axes in `grid`.
+#'    Enumerate factor levels and the columns of numeric axes with several in `grid`.
 #'    For coordinate \eqn{j}, read positions \eqn{k_{jv}} from `design$columns`.
 #' 2. At row \eqn{r}, multiply the factor entries of `.design_codes()`
 #'    and select the requested numeric columns.
@@ -276,7 +276,9 @@ NULL
 #' canonical `labels`, structured `cells` metadata, `rows`
 #' summaries and the `term`. Term cells include the contrast `block` and a
 #' `reference` flag for each row whose contrast is identically zero.
-#' Such rows are omitted by default. Grid cells include the grid `data`
+#' Such rows are omitted by default. The `role` of an axis is `"level"` or `"dif"`
+#' for a factor, `"slope"` for a numeric predictor and `"basis"` for a column of
+#' a predictor with several, such as `poly(x, 2)[1]`. Grid cells include the grid `data`
 #' and `table_labels`.
 #' `bt_format_cell()` returns a character vector of formatted cell labels.
 #' `bt_parse_cell()` returns the input `raw` and its predictor-attached `axes`.
@@ -316,7 +318,7 @@ bt_term_cells <- function(design, term, keep_reference = FALSE) {
   factors <- intersect(axes, names(design$levels))
   contrast <- design$term_contrast[[term]]
 
-  # A polynomial or a spline has a row for each of its columns.
+  # A polynomial or a spline has a row for each of its columns, as poly(x, 2)[1].
   wide <- .design_wide(design, term)
   if (!length(factors) && !length(wide)) {
     cells <- data.frame(
@@ -344,7 +346,7 @@ bt_term_cells <- function(design, term, keep_reference = FALSE) {
 
   valued <- intersect(axes, c(factors, wide))
   grid <- expand.grid(lapply(stats::setNames(nm = valued), function(v) {
-    if (v %in% factors) design$levels[[v]] else design$numeric[[v]]
+    if (v %in% factors) design$levels[[v]] else seq_along(design$numeric[[v]])
   }), stringsAsFactors = FALSE, KEEP.OUT.ATTRS = FALSE)
   n_all <- nrow(grid)
   block <- matrix(1, n_all, length(index))
@@ -352,7 +354,7 @@ bt_term_cells <- function(design, term, keep_reference = FALSE) {
     row_i <- match(grid[[v]], design$levels[[v]])
     block <- block * design$contrasts[[v]][row_i, design$columns[index, v], drop = FALSE]
   }
-  for (v in wide) block <- block * outer(match(grid[[v]], design$numeric[[v]]), design$columns[index, v], "==")
+  for (v in wide) block <- block * outer(grid[[v]], design$columns[index, v], "==")
   is_ref <- rowSums(abs(block)) == 0
   keep <- if (keep_reference) rep(TRUE, n_all) else !is_ref
   grid <- grid[keep, , drop = FALSE]
@@ -377,9 +379,9 @@ bt_term_cells <- function(design, term, keep_reference = FALSE) {
         )
       } else {
         meta_rows[[pos]] <- data.frame(
-          row = r, axis = a_idx, term = term, predictor = if (v %in% wide) grid[[v]][r] else v,
-          type = "numeric", role = "slope", contrast = NA_character_,
-          level = NA_character_, value = NA_real_,
+          row = r, axis = a_idx, term = term, predictor = v,
+          type = "numeric", role = if (v %in% wide) "basis" else "slope", contrast = NA_character_,
+          level = if (v %in% wide) as.character(grid[[v]][r]) else NA_character_, value = NA_real_,
           reference = is_ref[r], stringsAsFactors = FALSE
         )
       }

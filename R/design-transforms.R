@@ -350,7 +350,7 @@ bt_formula_axes <- function(formula, data = NULL, columns = names(data)) {
 
 # The names in 'known' of terms that a user wrote with another order of the
 # variables or other spaces, also with the suffix of a coefficient, as in
-# poly(x,2)1. Terms without a match keep their names.
+# poly(x,2)[1]. Terms without a match keep their names.
 #' @rdname design
 #' @order 9
 bt_match_terms <- function(terms, known) {

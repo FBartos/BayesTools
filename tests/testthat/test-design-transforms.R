@@ -22,7 +22,6 @@ test_that("transformed predictors have the columns of a model matrix", {
   for (formula in transform_formulas) {
     design <- bt_design(formula, d, scale = FALSE, contrast = "treatment", formula_parsing = "R")
     reference <- stats::model.matrix(stats::terms(formula, data = d), d)
-    expect_identical(design$raw_column_names, colnames(reference), label = format(formula))
     expect_equal(unname(design$matrix), matrix(reference, nrow(d)), tolerance = 1e-12, label = format(formula))
   }
 })
@@ -51,7 +50,7 @@ test_that("new rows use the transformation of the training data", {
   new$x[1L] <- 2 * max(d$x)
   expect_equal(drop(unname(bt_design_at(design, new) %*% stats::coef(fit))), unname(stats::predict(fit, new)), tolerance = 1e-8)
   expect_identical(design$terms, rep(c("intercept", "ns(x, 3)", "bs(t, 4)"), c(1, 3, 4)))
-  expect_identical(design$numeric[[1L]], paste0("ns(x, 3)", 1:3))
+  expect_identical(design$numeric[[1L]], paste0("ns(x, 3)[", 1:3, "]"))
 })
 
 test_that("each column of a transformed predictor is standardized", {
@@ -60,7 +59,7 @@ test_that("each column of a transformed predictor is standardized", {
   expect_equal(unname(colMeans(design$matrix)), c(1, 0, 0, 0), tolerance = 1e-12)
   expect_equal(unname(apply(design$matrix[, -1L], 2L, stats::sd)), c(1, 1, 1), tolerance = 1e-12)
   expect_identical(design$terms, c("intercept", "poly(x, 2)", "poly(x, 2)", "log(x)"))
-  expect_identical(design$numeric, list("poly(x, 2)" = c("poly(x, 2)1", "poly(x, 2)2"), "log(x)" = "log(x)"))
+  expect_identical(design$numeric, list("poly(x, 2)" = c("poly(x, 2)[1]", "poly(x, 2)[2]"), "log(x)" = "log(x)"))
   expect_equal(design$means[["log(x)"]], mean(log(d$x)))
   # An orthogonal polynomial does not shift the intercept.
   expect_identical(unname(bt_basis(design)[1L, 2:3]), c(0, 0))
@@ -428,23 +427,21 @@ test_that("a data column takes precedence over a constant", {
   expect_error(bt_formula_axes(~ log(x), list(x = 1:4)), class = "BayesTools_design_error")
 })
 
-test_that("logical predictors can be factors in every design", {
+test_that("logical transformations are factors in every design", {
   d <- transform_data()
   d$g <- factor(d$x > 1)
-  for (scale in c(TRUE, FALSE)) for (random in c(TRUE, FALSE)) {
-    design <- function(formula) bt_design(formula, d, scale = scale, random = random, formula_parsing = "R", contrast = "treatment",
-                                          logical_factors = TRUE)
+  for (scale in c(TRUE, FALSE)) for (random in c(TRUE, FALSE)) for (parsing in c("declared", "R")) {
+    design <- function(formula) bt_design(formula, d, scale = scale, random = random, formula_parsing = parsing, contrast = "treatment")
     call <- design(~ 0 + I(x > 1) + z)
     expect_identical(unname(call$matrix), unname(design(~ 0 + g + z)$matrix))
-    expect_identical(call$raw_column_names, c("I(x > 1)FALSE", "I(x > 1)TRUE", "z"))
     expect_identical(bt_original_design(call, d)$design$levels[["I(x > 1)"]], c("FALSE", "TRUE"))
   }
 })
 
 test_that("term names are matched with the suffix of a coefficient", {
-  known <- c("poly(x, 2)1", "poly(x, 2)2", "f:poly(x, 2)1", "factor(k)6")
-  expect_identical(bt_match_terms(c("poly(x,2)2", "poly( x,2 )1:f", "factor( k )6", "poly(x,2)"), known),
-                   c("poly(x, 2)2", "f:poly(x, 2)1", "factor(k)6", "poly(x,2)"))
+  known <- c("poly(x, 2)[1]", "poly(x, 2)[2]", "f:poly(x, 2)[1]", "factor(k)6")
+  expect_identical(bt_match_terms(c("poly(x,2)[2]", "poly( x,2 )[1]:f", "factor( k )6", "poly(x,2)"), known),
+                   c("poly(x, 2)[2]", "f:poly(x, 2)[1]", "factor(k)6", "poly(x,2)"))
   expect_identical(bt_match_terms(character(), known), character())
   known <- c("poly(x, 2):z", "log(x) > 1", "(x + z) > 4", "cut(z, c(0, 3), right = FALSE)[0,3)", "x > 1")
   expect_identical(bt_match_terms(c("poly(x,2L) : z", "log(x)>1", "(x+z)>4", "cut(z, c(0,3), right=FALSE)[0,3)", "(x>1)"), known), known)

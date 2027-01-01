@@ -135,11 +135,6 @@ test_that("the original design completes the lower-order terms of shifted intera
       expect_identical(out$design$coding, parsing)
     }
   }
-  # Terms with contrasts of their own keep them, also in a reordered interaction.
-  d <- bt_design(~ g + z:x:g, dat, contrast = "meandif", formula_parsing = "R", term_contrasts = c("g:z:x" = "independent"))
-  out <- bt_original_design(d, dat)
-  expect_equal(unname(out$design$matrix %*% out$basis), unname(d$matrix), tolerance = 1e-12)
-  expect_identical(out$design$ids[1:4], c("mu_intercept", "mu_g[1]", "mu_g[2]", "mu_g[3]"))
   flag <- transform(dat, flag = x > 2)
   d <- bt_design(~ flag:z, flag, formula_parsing = "R")
   out <- bt_original_design(d, flag)
@@ -251,27 +246,53 @@ test_that("a design with redundant or logical columns has original units", {
   }
   # the indicators of f:h sum to the intercept
   for (contrast in c("treatment", "meandif", "orthonormal")) agree(bt_design(~ f:h + g:x, dat, contrast = contrast, formula_parsing = "R"))
-  # the centered interaction moves into the indicators of its factor
-  agree(bt_design(~ f * x, dat, formula_parsing = "R", term_contrasts = c(f = "independent")))
   agree(bt_design(~ flag:x, dat, formula_parsing = "R"))
   for (formula in list(~ 0 + flag, ~ 1 + flag, ~ 1 + flag * x)) agree(bt_design(formula, dat, formula_parsing = "R", random = TRUE))
-  agree(bt_design(~ ., dat[c("f", "x")], formula_parsing = "R", term_contrasts = c(f = "orthonormal")), training = dat[c("f", "x")])
+  agree(bt_design(~ ., dat[c("f", "x")], formula_parsing = "R", contrast = c(f = "orthonormal")), training = dat[c("f", "x")])
 })
 
-test_that("the coefficients of reference levels that a formula fixes at zero are listed", {
-  d <- expand.grid(f = factor(letters[1:3]), h = factor(c("u", "v")), x = 1:3)
-  zero <- function(formula, contrast = "treatment", ...) {
-    as.list(bt_reference_zero(bt_design(formula, d, contrast = contrast, ...))[c("term", "factor", "reference", "omitted")])
+test_that("the effects that a formula fixes at zero are listed with a message", {
+  d <- expand.grid(f = factor(letters[1:3]), h = factor(c("u", "v")), x = 1:3, z = c(2, 5))
+  found <- function(formula, contrast = "treatment", ..., scale = FALSE) bt_restrictions(bt_design(formula, d, contrast = contrast, scale = scale, ...))
+  zero <- function(...) as.list(found(...)[c("term", "axis", "omitted", "type", "reference")])
+  expect_identical(zero(~ f + f:x), list(term = "f:x", axis = "f", omitted = "x", type = "reference", reference = "a"))
+  expect_identical(zero(~ 0 + f), list(term = "f", axis = "f", omitted = "intercept", type = "reference", reference = "a"))
+  expect_identical(zero(~ f:h)[2:5], list(axis = c("f", "h"), omitted = c("h", "f"), type = rep("reference", 2L), reference = c("a", "u")))
+  for (formula in list(~ f * x, ~ f * h * x, ~ x:f + x, ~ x, ~ 1, ~ x:z)) for (contrast in c("treatment", "meandif")) {
+    expect_length(zero(formula, contrast)$term, 0L)
   }
-  expect_identical(zero(~ f + f:x), list(term = "f:x", factor = "f", reference = "a", omitted = "x"))
-  expect_identical(zero(~ 0 + f), list(term = "f", factor = "f", reference = "a", omitted = "intercept"))
-  expect_identical(zero(~ f:h)[2:4], list(factor = c("f", "h"), reference = c("a", "u"), omitted = c("h", "f")))
-  none <- list(~ f * x, ~ f * h * x, ~ x:f + x, ~ x)
-  for (formula in none) expect_length(zero(formula)$term, 0L)
-  expect_length(zero(~ f + f:x, "meandif")$term, 0L)
+  expect_identical(zero(~ f + f:x, "meandif"), list(term = "f:x", axis = "f", omitted = "x", type = "average", reference = NA_character_))
   expect_length(zero(~ f + f:x, "independent")$term, 0L)
   expect_length(zero(~ f + f:x, formula_parsing = "R")$term, 0L)
   # The listed slope is zero: the design has none for the first level.
   design <- bt_design(~ f + f:x, d, contrast = "treatment")
   expect_true(all(design$matrix[d$f == "a", design$terms == "f:x"] == 0))
+  # Independent levels contain the lower-order term.
+  expect_identical(zero(~ 0 + f + f:x, formula_parsing = "R"), zero(~ x))
+  # A centered predictor fixes the other one at its mean, an uncentered one does not.
+  expect_identical(zero(~ x:z, scale = TRUE)[c("axis", "omitted", "type")], list(axis = c("x", "z"), omitted = c("z", "x"), type = rep("mean", 2L)))
+  expect_identical(zero(~ x:z, scale = list(x = TRUE, z = FALSE))$axis, "x")
+  expect_length(zero(~ x * z, scale = TRUE)$term, 0L)
+
+  # The decided wording
+  expect_identical(found(~ 0 + f, "meandif")$message, paste(
+    "The formula has no intercept and f has meandif contrasts, so the average of its levels is fixed at zero.",
+    "If you wish to estimate an independent intercept for each level, specify independent contrasts for f."))
+  expect_identical(found(~ f + f:x)$message, paste(
+    "The slope of x is fixed at zero in the reference level a of f, so the model depends on the reference level.",
+    "If you wish to estimate an independent slope of x for each level, specify independent contrasts for f or formula_parsing = \"R\"."))
+  standardize <- "standardize_continuous_predictors = FALSE"
+  expect_identical(unique(bt_restrictions(bt_design(~ x:z, d), uncentered = standardize)$message), paste(
+    "The formula has x:z without z and x, and x and z are centered. The effect of z is fixed at zero at the mean of x. The effect of x is fixed at zero at the mean of z.",
+    "If you wish to fix them at x = 0 and z = 0, as in lm() with unscaled predictors, specify standardize_continuous_predictors = FALSE.",
+    "The intercept and its prior then also refer to x = 0 and z = 0."))
+  expect_identical(bt_restrictions(bt_design(~ 0 + x, d), uncentered = standardize)$message, paste(
+    "The formula has no intercept, and x is centered. The intercept is therefore fixed at zero at the mean of x.",
+    "If you wish to fix it at x = 0, as in lm() with unscaled predictors, specify standardize_continuous_predictors = FALSE."))
+  random <- bt_design(~ x, d, random = TRUE)
+  expect_length(bt_restrictions(random, group = "g")$term, 0L)
+  expect_identical(bt_restrictions(random, group = "g", correlated = FALSE, uncentered = standardize)$message, paste(
+    "The intercept and the slope of x are uncorrelated in g, and x is centered. They are therefore uncorrelated at the mean of x.",
+    "If you wish them to be uncorrelated at x = 0, as in lme4 with unscaled predictors, specify standardize_continuous_predictors = FALSE.",
+    "The intercept and its prior then also refer to x = 0."))
 })

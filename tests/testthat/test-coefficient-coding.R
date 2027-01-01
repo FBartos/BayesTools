@@ -30,9 +30,13 @@ test_that("effects name levels and raw coefficients name design columns", {
   expect_identical(raw$terms, design$terms)
   expect_identical(bt_format_cell(effects$cells), effects$labels)
   # The coefficients of several codings of one factor are numbered within their term.
-  design <- bt_design(~ f + f:g, d, contrast = c(f = "orthonormal", g = "treatment"), formula_parsing = "R")
+  design <- bt_design(~ f + f:g, d, contrast = "treatment", formula_parsing = "R")
   expect_identical(bt_coefficients(design, "raw")$labels,
-                   c("intercept", "f{1}", "f{2}", "f[a]:g[v]", "f[b]:g[v]", "f[c]:g[v]"))
+                   c("intercept", "f[b]", "f[c]", "f[a]:g[v]", "f[b]:g[v]", "f[c]:g[v]"))
+  # a polynomial numbers its columns
+  design <- bt_design(~ f:poly(x, 2), d, contrast = "meandif")
+  expect_identical(bt_coefficients(design, "raw")$labels[2:5], c("f{1}:poly(x, 2)[1]", "f{2}:poly(x, 2)[1]", "f{1}:poly(x, 2)[2]", "f{2}:poly(x, 2)[2]"))
+  expect_identical(bt_coefficients(design)$labels[2:3], c("f[dif: a]:poly(x, 2)[1]", "f[dif: b]:poly(x, 2)[1]"))
 })
 
 test_that("effects are the contributions of a term at each level", {
@@ -111,7 +115,11 @@ test_that("random effects list every level and no correlation that is fixed", {
   expect_identical(quantity_names(bt_random_coefficients(design)), quantity_names(bt_random_coefficients(design, coding = "raw")))
   expect_identical(quantity_names(bt_random_coefficients(design))[4:6],
                    c("cor(intercept,f[b])", "cor(intercept,f[c])", "cor(f[b],f[c])"))
-  design <- bt_design(~ 0 + f, d, contrast = "meandif", random = TRUE, formula_parsing = "R")
+  for (parsing in c("declared", "R")) {
+    design <- bt_design(~ 0 + f, d, contrast = "meandif", random = TRUE, formula_parsing = parsing)
+    expect_identical(quantity_names(bt_random_coefficients(design)), "sd(f)")
+  }
+  design <- bt_design(~ 0 + f, d, contrast = "treatment", random = TRUE, formula_parsing = "R")
   expect_identical(quantity_names(bt_random_coefficients(design))[c(1, 4)], c("sd(f[a])", "cor(f[a],f[b])"))
 })
 
