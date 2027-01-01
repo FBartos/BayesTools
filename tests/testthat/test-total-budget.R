@@ -862,6 +862,81 @@ test_that("the density of a realized share keeps its power near zero", {
   }
 })
 
+test_that("the conditional densities of a removed share agree with integration over the declared total", {
+  design <- bt_design(~ x + z, data.frame(x = c(-1, 0, 1, 2), z = c(1, -1, 0, 1)))
+  budget <- function(share, total, inclusion = .5) bt_total_budget(design, prior_R2(share, inclusion = inclusion, gate_action = "remove"), total)
+  flat <- function(i, moved) numeric(length(i))
+  # The total and the share are uniform on (.3, .7) and (.2, .8). The division is uniform.
+  limited <- budget(prior("uniform", list(.2, .8)), prior("uniform", list(.3, .7)))
+  joint <- function(t, r) {
+    tau <- t * sqrt(1 - r)
+    ends <- c(max(t, .3, tau / sqrt(.8)), min(.7, tau / sqrt(.2)))
+    if (ends[1L] >= ends[2L]) return(0)
+    stats::integrate(function(total) 2 * t^3 / (total^2 * (total^2 - tau^2)) / .4 / .6, ends[1L], ends[2L], rel.tol = 1e-10)$value
+  }
+  t <- c(.19, .35, .55, .65, .68)
+  r <- c(.1, .45, .6, .4, .5)
+  draws <- cbind(mu_x = t * sqrt(r / limited$basis$x$moment[1]), mu_z = 0, tau = t * sqrt(1 - r))
+  total <- bt_total_budget_polar(limited, "total", draws, "x", flat)
+  share <- bt_total_budget_polar(limited, "R2", draws, "x", flat)
+  exact <- mapply(joint, t, r)
+  expect_equal(exp(total$log_kernel(1:5, t)), exact, tolerance = 1e-5)
+  expect_equal(exp(share$inverse(1:5, r)$log_kernel), exact, tolerance = 1e-5)
+  for (i in 1:5) for (side in c("lower", "upper")) {
+    step <- if (side == "lower") 1e-5 else -1e-5
+    end <- c(total[[side]][i], share$limits[[side]][i])
+    expect_gt(joint(end[1L] + step, r[i]), 0)
+    expect_equal(joint(end[1L] - step, r[i]), 0)
+    expect_gt(joint(t[i], end[2L] + step), 0)
+    if (end[2L] > 0) expect_equal(joint(t[i], end[2L] - step), 0)
+  }
+  # With all terms the total has its declared prior, and without any it is the residual SD.
+  both <- bt_total_budget_polar(limited, "total", cbind(mu_x = .2, mu_z = .2, tau = .3), c("x", "z"), flat)
+  expect_equal(c(both$lower, both$upper), c(.3, .7))
+  expect_equal(both$log_kernel(1, .5) - both$log_kernel(1, .4), 0)
+  none <- bt_total_budget_polar(limited, "total", cbind(mu_x = 0, mu_z = 0, tau = .3), character(), flat)
+  expect_equal(c(none$lower, none$upper), c(.3, .7) * sqrt(c(.2, .8)))
+  alone <- function(tau) stats::integrate(function(total) 2 * tau / total^2 / .4 / .6, max(.3, tau / sqrt(.8)), min(.7, tau / sqrt(.2)))$value
+  expect_equal(exp(none$log_kernel(1, .3)), alone(.3), tolerance = 1e-5)
+
+  # The residual SD has the density f(0) E (1 - R)^(-1 / 2) at zero.
+  at_zero <- function(budget) exp(bt_total_budget_polar(budget, "total", cbind(mu_x = 0, mu_z = 0, tau = .3), character(), flat)$log_kernel(1, 0))
+  half <- prior("normal", list(0, .5), list(0, Inf))
+  expect_equal(at_zero(budget(prior("beta", list(1, 1)), half)), 2 * 2 * stats::dnorm(0, 0, .5), tolerance = 1e-5)
+  expect_equal(at_zero(budget(prior("beta", list(2, 2)), prior_mixture(list(half, prior("uniform", list(0, 2)))))),
+               beta(2, 1.5) / beta(2, 2) * (2 * stats::dnorm(0, 0, .5) + .5) / 2, tolerance = 1e-5)
+  expect_equal(at_zero(budget(prior("beta", list(1, 1)), prior("gamma", list(2, 4)))), 0)
+  expect_equal(at_zero(budget(prior("beta", list(1, .5)), half)), Inf)
+
+  # The prior of the total can be infinite at its upper limit.
+  pole <- budget(prior("beta", list(.5, .5)), prior("beta", list(2, .5)))
+  tau <- c(.2, .4, .6, .8)
+  exact <- vapply(tau, function(tau) {
+    stats::integrate(function(a) {
+      total <- 1 - (1 - tau) * sin(a)^2
+      stats::dbeta(tau^2 / total^2, .5, .5) * 2 * tau / total^3 * .75 * total * 2 * sqrt(1 - tau) * cos(a)
+    }, 0, pi / 2, rel.tol = 1e-9)$value
+  }, 0)
+  none <- bt_total_budget_polar(pole, "total", cbind(mu_x = 0, mu_z = 0, tau = tau), character(), flat)
+  expect_equal(exp(none$log_kernel(1:4, tau)), exact, tolerance = 1e-5)
+})
+
+test_that("the prior of a share does not depend on the names and keeps the range of a single term", {
+  data <- data.frame(R2 = c(-1, 0, 1, 2), year = c(1, -1, 0, 1))
+  data$score <- data$R2
+  half <- prior("normal", list(0, .5), list(0, Inf))
+  laws <- lapply(c("R2", "score"), function(name) {
+    budget <- bt_total_budget(bt_design(stats::reformulate(c(name, "year")), data),
+                              prior_R2(prior("beta", list(2, 1)), inclusion = stats::setNames(list(.25, 1), c(name, "year"))), half)
+    c(bt_cdf(bt_total_budget_share(budget), c(.3, .5)), bt_cdf(budget$priors[[paste0("mu_", name)]], c(-.1, 0)))
+  })
+  expect_equal(laws[[1L]], laws[[2L]])
+  for (action in c("absorb", "redistribute", "remove")) {
+    law <- bt_total_budget_share(bt_total_budget(bt_design(~ year, data), prior_R2(prior("uniform", list(.2, .8)), inclusion = .5, gate_action = action), half))
+    expect_equal(c(law$lower, bt_quantile(law, c(0, .5))), c(.2, .2, .5), tolerance = 1e-6)
+  }
+})
+
 test_that("a part of the residual uses the same draws as its unit variance", {
   design <- bt_design(~ x, split_data)
   # The unit variance is 9 (1 - g) + g with a uniform g, and the part has the share g of tau^2.

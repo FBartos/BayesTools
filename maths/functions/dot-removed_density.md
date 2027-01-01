@@ -44,7 +44,7 @@ $`r=1`$ it is the order of $`f_R`$ at one.
 
 ## What must not change
 
-$`T_*`$ and $`R^*`$ are dependent. Integrate the share of the closed terms instead of
+$`T_*`$ and $`R^*`$ are dependent in general. Integrate the share of the closed terms instead of
 setting it to a value.
 
 ## Decisions

@@ -24,7 +24,7 @@ term given $`T>0`$. Without an open term the share is zero.
 ## What must not change
 
 $`T`$ and $`R^*`$ are independent given the gates. $`T_*`$ and $`R^*`$ are
-dependent under removal with a closed term.
+in general dependent under removal with a closed term.
 
 ## Decisions
 

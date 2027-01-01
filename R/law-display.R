@@ -244,7 +244,7 @@ bt_law_info <- function(law, digits = 2L, show_contrast = TRUE) {
   if (inherits(law, "structured_law")) {
     if (inherits(law, "budget_law")) {
       whole <- bt_law_info(law$budget$total, digits = digits, show_contrast = FALSE)$label
-      lbl <- if (law$part == "R2") {
+      lbl <- if (law$part == "(R2)") {
         paste("share", bt_law_info(law$budget$share, digits = digits, show_contrast = FALSE)$label, "of the included terms")
       } else if (law$part == "(total)") paste("total", whole, "without the shares of excluded terms")
       else paste(if (law$part == law$budget$id) "residual of" else "R2 share of", "total", whole)

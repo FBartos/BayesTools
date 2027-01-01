@@ -25,6 +25,10 @@ $`(\tau^2/T_u^2,\tau^2/T_l^2)`$. Use the trapezoidal rule in the logit of the
 position of $`1-\rho`$ between its limits, with nodes as in [`.removed_density()`](dot-removed_density.md). The
 second change of the integrand is at $`1-\rho`$ near $`(\tau/m)^2`$ for the median $`m`$ of $`T`$.
 
+**Step 3.** At $`\tau=0`$ the order of the density is the smaller of the order of $`f_T`$ and twice the order
+$`o`$ of $`f_R`$ at one. Return the limit, which is $`f_T(0)\mathrm E(1-R)^{-1/2}`$
+if $`f_T`$ has the order one and $`2o>1`$. It is infinite if both orders are one.
+
 ## What must not change
 
 The same density applies to every set of open terms.

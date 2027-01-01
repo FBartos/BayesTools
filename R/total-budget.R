@@ -311,12 +311,12 @@ bt_total_budget <- function(design, r2, total, inclusion = 1, total_inclusion = 
 #'
 #' @section Model and estimand of a residual SD with a unit variance:
 #' In `bt_total_budget()` with unit variance \eqn{c(\psi)}, return the prior of
-#' \eqn{h(\psi)\tau=h(\psi)T\sqrt{1-R^*}/\sqrt{c(\psi)}}, where \eqn{R^*} is the
-#' realized share of the open terms and \eqn{h} an optional factor.
+#' \eqn{h(\psi)\tau=h(\psi)T_*\sqrt{1-R^*}/\sqrt{c(\psi)}}, where \eqn{T_*} and \eqn{R^*} are the
+#' realized total and share of the open terms and \eqn{h} an optional factor.
 #'
 #' @section Derivation:
-#' \eqn{\psi} is independent of \eqn{(T,R^*)}. Given \eqn{\psi} the SD is
-#' \eqn{T\sqrt{1-R^*}} times the constant \eqn{h(\psi)/\sqrt{c(\psi)}}. Average over
+#' \eqn{\psi} is independent of \eqn{(T_*,R^*)}. Given \eqn{\psi} the SD is
+#' \eqn{T_*\sqrt{1-R^*}} times the constant \eqn{h(\psi)/\sqrt{c(\psi)}}. Average over
 #' 40,000 prior draws of \eqn{\psi}, whose multiples `.group_multiples()` pools.
 #'
 #' @section What must not change:
@@ -370,7 +370,7 @@ bt_total_budget_part <- function(model, multiple = NULL, ids = character()) {
 #'
 #' @section What must not change:
 #' \eqn{T} and \eqn{R^*} are independent given the gates. \eqn{T_*} and \eqn{R^*} are
-#' dependent under removal with a closed term.
+#' in general dependent under removal with a closed term.
 #'
 #' @section Decisions:
 #' `2026-12-31-heterogeneity-prior-is-the-total`
@@ -388,8 +388,10 @@ bt_total_budget_share <- function(budget) {
     closed <- matrix(joint$gates == budget$id, 1L, dimnames = list(NULL, joint$gates))
     bt_gate_probability(joint, closed) / budget$total_inclusion
   }
-  whole <- budget$redistribute || all(budget$terms == 1)
-  .budget_law(budget, "R2", "R2", c(if (whole) budget$share$lower else 0, budget$share$upper), 1 - none)
+  # A single term is open in all of these states. A term of a formula can have the name
+  # 'R2' but not '(R2)'.
+  whole <- budget$redistribute || all(budget$terms == 1) || length(budget$terms) == 1L
+  .budget_law(budget, "(R2)", "R2", c(if (whole) budget$share$lower else 0, budget$share$upper), 1 - none)
 }
 
 # The prior of the realized total, given that the total is open. Only the removal
@@ -489,7 +491,7 @@ bt_total_budget_fraction <- function(law, shares) {
 #' @noRd
 .budget_factor <- function(law, draws = 40000L) {
   budget <- law$budget
-  key <- digest::digest(list(law$id, law$fractions, budget[c("terms", "total_inclusion", "alpha", "share", "redistribute", "remove", "columns", "basis", "gate_prior", "id")]),
+  key <- digest::digest(list(law$part, law$id, law$fractions, budget[c("terms", "total_inclusion", "alpha", "share", "redistribute", "remove", "columns", "basis", "gate_prior", "id")]),
                         algo = "xxhash64", serializeVersion = 2L)
   if (!identical(key, .budget_factors$key)) {
     .budget_factors$value <- bt_with_seed(1L, {
@@ -498,24 +500,24 @@ bt_total_budget_fraction <- function(law, shares) {
       } else bt_gate_draws(budget$gate_prior, draws)
       own <- intersect(c(law$part, budget$id), colnames(states))
       keep <- rowSums(!states[, own, drop = FALSE]) == 0
-      if (law$part == "R2") {
+      if (law$part == "(R2)") {
         terms <- names(budget$terms)
         if (all(terms %in% colnames(states))) keep <- keep & rowSums(states[, terms, drop = FALSE]) > 0
       }
       if (!any(keep)) .total_unavailable("The prior has no draws of this event.")
       if (!all(keep)) states <- states[which(keep)[sample.int(sum(keep), draws, replace = TRUE)], , drop = FALSE]
       simulation <- .budget_simulation(budget, draws, states)
-      multiple <- switch(law$part, R2 = simulation$part, "(total)" = simulation$whole, simulation$multiple[, law$id])
+      multiple <- switch(law$part, "(R2)" = simulation$part, "(total)" = simulation$whole, simulation$multiple[, law$id])
       for (share in law$fractions) {
         multiple <- multiple * if (inherits(share, "bt_law")) sqrt(.stratified_rng(share, draws)$value) else {
           share$multiple[sample.int(length(share$multiple), draws, replace = TRUE, prob = share$weight)]
         }
       }
-      c(.group_multiples(multiple), if (law$part == "R2") list(density = .realized_share_density(budget, states)))
+      c(.group_multiples(multiple), if (law$part == "(R2)") list(density = .realized_share_density(budget, states)))
     })
     .budget_factors$key <- key
   }
-  c(list(base = if (law$part == "R2") budget$share else budget$total), .budget_factors$value)
+  c(list(base = if (law$part == "(R2)") budget$share else budget$total), .budget_factors$value)
 }
 
 # The density of the realized share averages over the sets of open terms, which
@@ -592,7 +594,7 @@ bt_total_budget_fraction <- function(law, shares) {
   up <- factor$multiple > 0
   out <- vapply(x, function(at) {
     if (at < law$lower || at > law$upper) return(c(density = 0, below = as.numeric(at > law$upper), above = as.numeric(at < law$lower))[what])
-    z <- if (law$part == "R2" && law$budget$remove) at / (at + factor$multiple * (1 - at)) else at / factor$multiple
+    z <- if (law$part == "(R2)" && law$budget$remove) at / (at + factor$multiple * (1 - at)) else at / factor$multiple
     density <- function() {
       if (at == 0) return(.budget_density_at_zero(law, factor))
       if (!is.null(factor$density)) return(factor$density(at))
@@ -664,7 +666,7 @@ bt_total_budget_fraction <- function(law, shares) {
   start <- bt_with_seed(1L, {
     multiple <- sample(factor$multiple, 4000L, replace = TRUE, prob = factor$weight)
     base <- .stratified_rng(factor$base, 4000L)$value
-    sort(if (law$part == "R2" && law$budget$remove) base * multiple / (1 - base + base * multiple) else base * multiple)
+    sort(if (law$part == "(R2)" && law$budget$remove) base * multiple / (1 - base + base * multiple) else base * multiple)
   })
   below <- function(x) .budget_law_evaluate(law, x, "below")
   # The multiples of an SD can differ by many orders of magnitude.
@@ -717,7 +719,7 @@ bt_total_budget_fraction <- function(law, shares) {
   share <- budget$share
   low <- if (share$lower > 0) Inf else 2 * bt_zero_order(share)
   high <- 2 * .order_at_one(share)
-  if (law$part == "R2") {
+  if (law$part == "(R2)") {
     # Excluded terms leave a part of the share, whose order is the sum of the
     # concentrations of the fewest open terms.
     sure <- budget$terms == 1
@@ -1430,8 +1432,8 @@ bt_total_budget_plan <- function(budget, x, draws, direction, open, log_kernel, 
 
 # The bt_ordinate_plan() of the total SD, which scales all coordinates, or of
 # the share 'R2', which turns them from the residual to the effects while the total
-# and the division between the terms stay. The prior is a product of these
-# parts, so that only one of them moves. 'log_likelihood' is a function of
+# and the division between the terms stay. Except under removal the prior is a product of
+# these parts, so that only one of them moves. 'log_likelihood' is a function of
 # the numbers of draws and their new coordinates.
 # MODEL AND ESTIMAND: ask the maintainer before changing them.
 # Record the decision in BayesToolsVerse (.agents/decisions/).
@@ -1747,7 +1749,7 @@ bt_total_budget_polar <- function(budget, part = c("total", "R2"), draws, open, 
 #'    \eqn{r=1} it is the order of \eqn{f_R} at one.
 #'
 #' @section What must not change:
-#' \eqn{T_*} and \eqn{R^*} are dependent. Integrate the share of the closed terms instead of
+#' \eqn{T_*} and \eqn{R^*} are dependent in general. Integrate the share of the closed terms instead of
 #' setting it to a value.
 #'
 #' @section Decisions:
@@ -1797,7 +1799,7 @@ bt_total_budget_polar <- function(budget, part = c("total", "R2"), draws, open, 
         log_k <- log_m - log_x
         value <- .share_log_density(share, log_r[i] - log_m, log_x + log_rest[i] - log_m) + (a - 2) * log_x + (b - 1) * log_y - lbeta(a, b) +
           if (is.null(law)) -2 * log_k else {
-            at <- pmin(law$upper, pmax(law$lower, as.vector(total[i] * exp(log_k / 2))))
+            at <- .inside(law, as.vector(total[i] * exp(log_k / 2)))
             matrix(bt_log_density(law, at), length(i)) - 1.5 * log_k
           }
         out[i] <- log(size) + .log_row_sums(sweep(value, 2L, log_weight, "+"))
@@ -1834,6 +1836,9 @@ bt_total_budget_polar <- function(budget, part = c("total", "R2"), draws, open, 
 #'    \eqn{(\tau^2/T_u^2,\tau^2/T_l^2)}. Use the trapezoidal rule in the logit of the
 #'    position of \eqn{1-\rho} between its limits, with nodes as in `.removed_density()`. The
 #'    second change of the integrand is at \eqn{1-\rho} near \eqn{(\tau/m)^2} for the median \eqn{m} of \eqn{T}.
+#' 3. At \eqn{\tau=0} the order of the density is the smaller of the order of \eqn{f_T} and twice the order
+#'    \eqn{o} of \eqn{f_R} at one. Return the limit, which is \eqn{f_T(0)\mathrm E(1-R)^{-1/2}}
+#'    if \eqn{f_T} has the order one and \eqn{2o>1}. It is infinite if both orders are one.
 #'
 #' @section What must not change:
 #' The same density applies to every set of open terms.
@@ -1857,7 +1862,7 @@ bt_total_budget_polar <- function(budget, part = c("total", "R2"), draws, open, 
     lower <- pmax(1 - share$upper, (tau / law$upper)^2)
     upper <- pmin(1 - share$lower, if (law$lower > 0) (tau / law$lower)^2 else rep(1, length(tau)))
     out <- rep(-Inf, length(tau))
-    use <- tau > 0 & upper > lower
+    use <- upper > lower
     start <- pmin(0, 8 * floor(2 * log(tau / bt_quantile(law, .5)) / 8))
     for (from in unique(start[use])) {
       v <- seq(from - 18 / min(1, one), 10 * asinh(1.8 / zero) + step, by = step)
@@ -1870,15 +1875,26 @@ bt_total_budget_polar <- function(budget, part = c("total", "R2"), draws, open, 
         size <- upper[i] - lower[i]
         log_rest <- .log_add(log(lower[i]), outer(log(size), log_p, "+"))
         log_r <- .log_add(log1p(-upper[i]), outer(log(size), log_q, "+"))
-        at <- pmin(law$upper, pmax(law$lower, as.vector(tau[i] * exp(-log_rest / 2))))
+        at <- .inside(law, as.vector(tau[i] * exp(-log_rest / 2)))
         value <- .share_log_density(share, log_r, log_rest) - log_rest / 2 + matrix(bt_log_density(law, at), length(i))
         out[i] <- log(size) + .log_row_sums(sweep(value, 2L, log_weight, "+"))
       }
     }
     out
   }
-  function(total, log_r, log_rest) .log_row_sums(.mixture_terms_density(budget$total, function(law) over_share(law, total)))
+  least <- 1e-100 * bt_quantile(budget$total, .5)
+  orders <- c(bt_zero_order(budget$total), 2 * one)
+  function(total, log_r, log_rest) {
+    at <- unique(total)
+    out <- .log_row_sums(.mixture_terms_density(budget$total, function(law) over_share(law, pmax(at, least))))
+    if (min(orders) != 1 || all(orders == 1)) out[at == 0] <- if (min(orders) > 1) -Inf else Inf
+    out[match(total, at)]
+  }
 }
+
+# The density of a prior can be infinite at its limits, and values near them can be
+# rounded to them.
+.inside <- function(law, x) pmin(law$upper * (1 - .Machine$double.eps), pmax(law$lower * (1 + .Machine$double.eps), x))
 
 # One column of weighted log densities for every component of a prior
 .mixture_terms_density <- function(law, density) {
