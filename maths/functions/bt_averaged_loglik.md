@@ -7,7 +7,7 @@ Averages a likelihood supplied by a package at values of the effects.
 | --- | --- |
 | Function | `bt_averaged_loglik()` in [R/averaged-loglik.R](../../R/averaged-loglik.R) |
 | Refers to | none |
-| Referred to by | none |
+| Referred to by | [`bt_deleted_loglik()`](bt_deleted_loglik.md) |
 | Name also occurs in | none |
 
 ## Model and estimand of the averages

@@ -1,0 +1,125 @@
+# Scores of single observations given the others that share a normal effect,
+# for the likelihoods of bt_rows() and bt_latent_gaussian().
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Density of an observation given the others with the same effect
+#'
+#' Compiled integrals of `bt_deleted_loglik()` over the effect of a deleted observation.
+#'
+#' @section Model and estimand of a deleted observation:
+#' At each draw the location of row \eqn{j} is \eqn{c_j+M_jz} with one effect \eqn{z\sim N(0,1)} of all rows. With the densities
+#' \eqn{f_j} of the rows given their locations, the score of row \eqn{i} is
+#' \deqn{\log p(y_i\mid y_{-i})=\log\int\varphi(z)\prod_jf_j\,dz-\log\int\varphi(z)\prod_{j\ne i}f_j\,dz.}
+#'
+#' @section Derivation:
+#' 1. `bt_deleted_rows` evaluates both integrands at the same nodes \eqn{a+kh} of the trapezoidal rule. The second sum leaves out
+#'    the term of row \eqn{i}. Terms of \eqn{\log f_i} without \eqn{z} cancel except in row \eqn{i}, and `rest()` adds them.
+#' 2. Newton steps from `start`, each at most five SDs \eqn{P^{-1/2}}, give a node \eqn{a} near the maximum of the first log
+#'    integrand. Its curvature there is \eqn{-P}, and \eqn{P} is at least one. The step is \eqn{h=\min\{.84P^{-1/2},.7/\max_j(|M_j|/s_j)\}}, as in `bt_averaged_loglik()`.
+#'    Here \eqn{s_j} is the unit in which \eqn{f_j} changes with its location: the scale \eqn{\sigma} of Student errors,
+#'    \eqn{1/\mathrm{disc}} of ordered categories, and one for a log, logit or similar link.
+#' 3. Nodes are added on each side until every integrand decreases and is below \eqn{e^{-20}} of its maximum.
+#' 4. The weights of `nodes` are the normalized second integrand, so that they average any function of \eqn{z} over
+#'    \eqn{p(z\mid y_{-i})}.
+#'
+#' @section What must not change:
+#' Both integrals use the same nodes, and the placement of the nodes has no effect on the target.
+#'
+#' @section Decisions:
+#' `2027-01-01-loo-averages-over-effects`
+#'
+#' @section Checks:
+#' `tests/testthat/test-deleted-loglik.R`
+#'
+#' @param y,family,center,loading,deleted,start,parameters,size,nodes Arguments of `bt_deleted_loglik()`.
+#' @return Scores and nodes.
+#' @name bt_deleted_loglik
+#' @noRd
+NULL
+
+#' Score observations given the others with the same effect
+#'
+#' Compute the log density of an observation given the other observations of its group at posterior draws,
+#' with their normal effect integrated out. Leave-one-out cross-validation of generalized mixed models uses these scores.
+#'
+#' @param y The responses, as in [bt_rows()] or [bt_latent_gaussian()].
+#' @param family A family of [bt_latent_gaussian()] (`"logit"`, `"probit"`, `"poisson"`, `"negbinomial"`, `"student"`)
+#'   or of [bt_rows()] apart from `"gaussian"`.
+#' @param center,loading Matrices with one row per observation and one column per draw. The location of an
+#'   observation is `center + loading * z`, with one standard normal `z` per draw.
+#' @param deleted The numbers of the observations to score.
+#' @param start A value of `z` for each draw that is plausible given the data, such as the one of the draw. Zero by default.
+#' @param parameters A named list with the other parameters of the family, such as `shape`, or `sigma` and `nu`, in the order of
+#'   [bt_rows()] and on their natural scale: one value per draw, or a matrix like `center`.
+#'   Ordered categories need `disc` and `threshold1`, `threshold2` and so on.
+#' @param size The numbers of trials, or the number of ordered categories.
+#' @param nodes Whether to return the nodes of the integrals.
+#'
+#' @details
+#' All observations share one effect, but their loadings can differ. Any normal effects of a group have this form
+#' if `z` is the total effect of one observation, and `center` has the part of the other effects that is independent of it.
+#'
+#' The integrals use the trapezoidal rule with a step that resolves the density of every observation, and the
+#' nodes extend until the integrands are negligible.
+#'
+#' @returns A matrix of scores with one row per deleted observation and one column per draw. With `nodes`, a list with
+#' these `values`, the nodes `z` (nodes by draws), and their `weights` (deleted observations by draws by nodes),
+#' which average a function of `z` given the other observations.
+#'
+#' @seealso [bt_group_loglik()] for whole groups and [bt_averaged_loglik()] for other likelihoods.
+#'
+#' @examples
+#' # four counts with a shared effect with an SD of .5 or 1
+#' y <- c(1, 0, 3, 5)
+#' center <- matrix(.4, 4, 2)
+#' loading <- matrix(c(.5, 1), 4, 2, byrow = TRUE)
+#' bt_deleted_loglik(y, "poisson", center, loading)
+bt_deleted_loglik <- function(y, family, center, loading, deleted = seq_along(y), start = NULL, parameters = list(), size = NULL, nodes = FALSE) {
+  families <- c(.latent_families, setdiff(names(.row_families), "gaussian"))
+  if (!is.character(family) || length(family) != 1L || !family %in% families) {
+    .model_stop(paste0("Use one 'family' out of ", paste0("'", unique(families), "'", collapse = ", "), "."))
+  }
+  n <- length(y)
+  for (x in list(center, loading)) {
+    if (!is.matrix(x) || !is.numeric(x) || nrow(x) != n || !ncol(x) || !identical(dim(x), dim(center)) || any(!is.finite(x))) {
+      .model_stop("Supply 'center' and 'loading' as matrices with one row per observation and one column per draw.")
+    }
+  }
+  draws <- ncol(center)
+  if (!is.numeric(deleted) || !length(deleted) || !all(deleted %in% seq_len(n))) .model_stop("Supply the numbers of the 'deleted' observations.")
+  if (is.null(start)) start <- numeric(draws)
+  if (!is.numeric(start) || length(start) != draws || any(!is.finite(start))) .model_stop("Supply one finite 'start' per draw.")
+  if (!isTRUE(nodes) && !isFALSE(nodes)) .model_stop("Use TRUE or FALSE for 'nodes'.")
+  if (family %in% .latent_families) {
+    law <- length(.row_families) + match(family, .latent_families)
+    own <- list(negbinomial = "shape", student = c("sigma", "nu"))[[family]]
+    binomial <- family %in% c("logit", "probit")
+    if (!is.numeric(y) || any(!is.finite(y)) || family != "student" && any(y < 0 | y != floor(y))) .model_stop("Supply one response of the family per observation.")
+    if (!is.null(size) && !binomial) .model_stop("Only a binomial likelihood has a 'size', the number of trials.")
+    size <- .gaussian_vector(size, n, "size", positive = TRUE)
+    if (binomial && any(size != floor(size) | y > size)) .model_stop("Supply whole numbers of trials in 'size', no smaller than the responses.")
+    response <- list(y = as.double(y), size = size)
+  } else {
+    response <- .row_response(y, family, size)
+    law <- response$code
+    own <- c(names(.row_families[[family]])[-1L], if (family %in% .row_ordered) paste0("threshold", seq_len(size - 1)))
+  }
+  if (!is.list(parameters) || !identical(as.character(names(parameters)), as.character(own))) {
+    .model_stop(if (length(own)) paste0("Supply the 'parameters' ", paste0("'", own, "'", collapse = ", "), " in this order.") else
+      "The family has no other 'parameters'.")
+  }
+  encoded <- lapply(own, function(id) {
+    x <- parameters[[id]]
+    threshold <- startsWith(id, "threshold")
+    if (!is.numeric(x) || !(identical(dim(x), dim(center)) || is.null(dim(x)) && length(x) == draws) || any(!is.finite(x)) ||
+        !threshold && any(x <= 0) || id %in% c("zi", "hu") && any(x >= 1)) {
+      .model_stop(paste0("Supply '", id, "' as one valid value per draw, or as a matrix of observations by draws."))
+    }
+    x <- if (threshold) x else log(x)
+    storage.mode(x) <- "double"
+    x
+  })
+  storage.mode(center) <- storage.mode(loading) <- "double"
+  out <- .Call(C_bt_deleted_rows, as.integer(law), response$y, response$size, center, loading, as.double(start), encoded, as.integer(deleted), nodes)
+  if (nodes) stats::setNames(out, c("values", "z", "weights")) else out[[1L]]
+}

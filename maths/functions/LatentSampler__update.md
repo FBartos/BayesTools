@@ -9,7 +9,7 @@ have their own sampler.
 | Function | `LatentSampler::update()` in [src/gaussian-nodes.cpp](../../src/gaussian-nodes.cpp) |
 | Refers to | [`bt::reduced::linear_predictor()`](bt__reduced__linear_predictor.md), [`bt_latent_gaussian()`](bt_latent_gaussian.md) |
 | Referred to by | none |
-| Name also occurs in | `bt_gaussian_ordinate()`, `src/budget_sweep.h`, `src/effect-moves.cpp`, `src/gaussian-nodes.cpp`, `src/gaussian_joint.h`, `src/jags-console.cpp`, `src/jags-target.cpp`, `src/latent_rows.h`, `src/mode-jumps.cpp`, `src/normal_sweep.h`, `src/reduced-sampler.cpp`, `src/row_updates.h`, `src/samplers.cpp` |
+| Name also occurs in | `bt_gaussian_ordinate()`, `src/budget_sweep.h`, `src/deleted_rows.h`, `src/effect-moves.cpp`, `src/gaussian-nodes.cpp`, `src/gaussian_joint.h`, `src/jags-console.cpp`, `src/jags-target.cpp`, `src/latent_rows.h`, `src/mode-jumps.cpp`, `src/normal_sweep.h`, `src/reduced-sampler.cpp`, `src/row-families.cpp`, `src/row_updates.h`, `src/samplers.cpp` |
 
 ## Model and estimand of the latent update
 

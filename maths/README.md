@@ -76,6 +76,12 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | [`.structured_factor()`](functions/dot-structured_factor.md) | Triangular factor of a one-parameter correlation |
 | [`bt_correlation_factor()`](functions/bt_correlation_factor.md) | Correlation loadings with a shared switch |
 
+## R/deleted-loglik.R
+
+| Name | Computes |
+| --- | --- |
+| [`bt_deleted_loglik()`](functions/bt_deleted_loglik.md) | Density of an observation given the others with the same effect |
+
 ## R/density-ratio.R
 
 | Name | Computes |

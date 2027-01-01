@@ -2,6 +2,7 @@
 #define R_NO_REMAP
 #include "r_native_rng.h"
 #include "row_updates.h"
+#include "deleted_rows.h"
 
 #include <R.h>
 #include <Rinternals.h>
@@ -56,6 +57,123 @@ extern "C" SEXP bt_row_values(SEXP data_, SEXP linear, SEXP scalar) {
       for (std::size_t i = 0; i < n; ++i) REAL(out)[i + n*s] = bt::rows::log_density(data, i, eta.data() + i*data.m) + data.constant[i];
     }
   });
+  UNPROTECT(1);
+  return out;
+}
+
+// Scores of the deleted rows 'own' (rows) at every draw (columns), the nodes
+// of each draw, and the weights of the nodes given the other rows.
+// 'parameters' has one matrix, rows by draws, or one vector of draws each.
+// See `bt_deleted_loglik()` in R for the integrals and the rule.
+extern "C" SEXP bt_deleted_rows(SEXP law, SEXP y, SEXP size, SEXP center, SEXP loading, SEXP start, SEXP parameters, SEXP own, SEXP keep) {
+  const std::size_t n = Rf_nrows(center), draws = Rf_ncols(center), m = Rf_length(parameters), count = Rf_length(own);
+  const bool nodes = Rf_asLogical(keep) == TRUE;
+  SEXP out = PROTECT(Rf_allocVector(VECSXP, 3));
+  SET_VECTOR_ELT(out, 0, Rf_allocMatrix(REALSXP, static_cast<int>(count), static_cast<int>(draws)));
+  std::vector<std::vector<double>> at(nodes ? draws : 0), weight(nodes ? draws : 0);
+  std::size_t most = 0;
+  guarded([&] {
+    using bt::rows::Vec;
+    bt::deleted::Rows rows(Rf_asInteger(law), REAL(y), REAL(size), n, m);
+    Vec eta(n), term(n), value, top(count + 1), z;
+    for (std::size_t s = 0; s < draws; ++s) {
+      const double *c = REAL(center) + n*s, *M = REAL(loading) + n*s, origin = REAL(start)[s];
+      for (std::size_t j = 0; j < m; ++j) {
+        SEXP own_values = VECTOR_ELT(parameters, static_cast<int>(j));
+        const bool by_row = Rf_isMatrix(own_values);
+        for (std::size_t i = 0; i < n; ++i) rows.x[i*(m + 1) + j + 1] = REAL(own_values)[by_row ? i + n*s : s];
+      }
+      rows.update();
+      value.clear();
+      z.clear();
+      // log integrands at a node
+      const auto evaluate = [&](double node) {
+        for (std::size_t i = 0; i < n; ++i) eta[i] = c[i] + M[i]*node;
+        rows.values(eta.data(), term.data());
+        z.push_back(node);
+        value.resize(value.size() + count + 1);
+        double* last = value.data() + value.size() - count - 1;
+        bt::deleted::sums(term, INTEGER(own), count, last);
+        for (std::size_t k = 0; k <= count; ++k) last[k] -= .5*node*node;
+      };
+      // Newton steps from the start place the nodes near the maximum.
+      double widest = 0.;
+      for (std::size_t i = 0; i < n; ++i) widest = std::max(widest, std::abs(M[i])/rows.unit(i));
+      const double h = 1e-3/std::max(1., widest);
+      const auto joint = [&](double node) {
+        for (std::size_t i = 0; i < n; ++i) eta[i] = c[i] + M[i]*node;
+        rows.values(eta.data(), term.data());
+        double sum = -.5*node*node;
+        for (double v : term) sum += v;
+        return sum;
+      };
+      double middle_node = origin, precision = 1.;
+      for (int k = 0; k < 50; ++k) {
+        const double middle = joint(middle_node), below = joint(middle_node - h), above = joint(middle_node + h);
+        if (!std::isfinite(middle)) throw std::domain_error("The likelihood is not representable at the sampled effects.");
+        const double slope = (above - below)/(2.*h);
+        precision = (2.*middle - below - above)/(h*h);
+        if (!std::isfinite(precision) || !std::isfinite(slope)) {
+          precision = 1.;
+          break;
+        }
+        precision = std::max(precision, 1.);
+        // in units of the SD of the normal approximation
+        const double move = std::max(-5., std::min(5., slope/std::sqrt(precision)));
+        middle_node += move/std::sqrt(precision);
+        if (std::abs(move) < .3) break;
+      }
+      const double step = std::min(.84/std::sqrt(precision), .7/std::max(widest, 1e-300));
+      value.clear();
+      z.clear();
+      evaluate(middle_node);
+      std::copy(value.begin(), value.end(), top.begin());
+      for (int side = -1; side < 2; side += 2) {
+        std::size_t last = 0;
+        for (int k = 1;; ++k) {
+          if (k > 50000) throw std::domain_error("The likelihood is too narrow for its average over an effect.");
+          evaluate(middle_node + side*k*step);
+          const std::size_t now = z.size() - 1;
+          bool more = false;
+          for (std::size_t j = 0; j <= count; ++j) {
+            const double v = value[now*(count + 1) + j];
+            top[j] = std::max(top[j], v);
+            more = more || v > top[j] - 20. || v > value[last*(count + 1) + j];
+          }
+          last = now;
+          if (!more) break;
+        }
+      }
+      // log sums over the nodes
+      const std::size_t size_z = z.size();
+      Vec sum(count + 1, 0.);
+      for (std::size_t q = 0; q < size_z; ++q) for (std::size_t k = 0; k <= count; ++k) sum[k] += std::exp(value[q*(count + 1) + k] - top[k]);
+      for (std::size_t k = 0; k < count; ++k) {
+        const std::size_t i = INTEGER(own)[k] - 1;
+        REAL(VECTOR_ELT(out, 0))[k + count*s] = top[0] + std::log(sum[0]) - top[k + 1] - std::log(sum[k + 1]) + rows.rest(i);
+      }
+      if (!nodes) continue;
+      // Nodes that matter for any deletion, or for the density of a deleted row
+      for (std::size_t q = 0; q < size_z; ++q) {
+        bool use = false;
+        for (std::size_t k = 0; k <= count; ++k) use = use || value[q*(count + 1) + k] > top[k] - 18.;
+        if (!use) continue;
+        at[s].push_back(z[q]);
+        for (std::size_t k = 1; k <= count; ++k) weight[s].push_back(std::exp(value[q*(count + 1) + k] - top[k])/sum[k]);
+      }
+      most = std::max(most, at[s].size());
+    }
+  });
+  if (nodes) {
+    SET_VECTOR_ELT(out, 1, Rf_allocMatrix(REALSXP, static_cast<int>(most), static_cast<int>(draws)));
+    SET_VECTOR_ELT(out, 2, Rf_alloc3DArray(REALSXP, static_cast<int>(count), static_cast<int>(draws), static_cast<int>(most)));
+    std::fill(REAL(VECTOR_ELT(out, 1)), REAL(VECTOR_ELT(out, 1)) + most*draws, 0.);
+    std::fill(REAL(VECTOR_ELT(out, 2)), REAL(VECTOR_ELT(out, 2)) + most*draws*count, 0.);
+    for (std::size_t s = 0; s < draws; ++s) for (std::size_t q = 0; q < at[s].size(); ++q) {
+      REAL(VECTOR_ELT(out, 1))[q + most*s] = at[s][q];
+      for (std::size_t k = 0; k < count; ++k) REAL(VECTOR_ELT(out, 2))[k + count*(s + draws*q)] = weight[s][q*count + k];
+    }
+  }
   UNPROTECT(1);
   return out;
 }

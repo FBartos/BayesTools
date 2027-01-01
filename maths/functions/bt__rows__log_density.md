@@ -8,7 +8,7 @@ Shared by [`bt_row_loglik()`](bt_row_loglik.md), the JAGS graph and predictor up
 | Function | `bt::rows::log_density()` in [src/row_families.h](../../src/row_families.h) |
 | Refers to | [`bt_row_loglik()`](bt_row_loglik.md), [`bt_rows()`](bt_rows.md) |
 | Referred to by | [`bt::reduced::row_log_likelihood()`](bt__reduced__row_log_likelihood.md), [`bt_row_loglik()`](bt_row_loglik.md), [`bt_rows()`](bt_rows.md) |
-| Name also occurs in | `.odds_law()`, `.ordinate_integrate()`, `.pair_factor()`, `.variance_law()`, `bt_ordinate()`, `src/gaussian-nodes.cpp`, `src/gaussian_reduced.h`, `src/latent_rows.h`, `src/normal_sweep.h`, `src/reduced-sampler.cpp`, `src/row-families.cpp`, `src/row_families.h`, `src/row_nodes.h`, `src/row_updates.h` |
+| Name also occurs in | `.odds_law()`, `.ordinate_integrate()`, `.pair_factor()`, `.variance_law()`, `bt_ordinate()`, `src/deleted_rows.h`, `src/gaussian-nodes.cpp`, `src/gaussian_reduced.h`, `src/latent_rows.h`, `src/normal_sweep.h`, `src/reduced-sampler.cpp`, `src/row-families.cpp`, `src/row_families.h`, `src/row_nodes.h`, `src/row_updates.h` |
 
 ## Model and estimand of a normalized observation
 
