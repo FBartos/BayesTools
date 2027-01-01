@@ -7,7 +7,7 @@ Computes column diagnostics for [`bt_summary()`](bt_summary.md) using the defini
 | --- | --- |
 | Function | `bt_chain_stats()` in [R/mcse.R](../../R/mcse.R) |
 | Refers to | [`bt_mean_mcse()`](bt_mean_mcse.md), [`bt_summary()`](bt_summary.md) |
-| Referred to by | [`.bridge_discrete_diagnostics()`](dot-bridge_discrete_diagnostics.md), [`bt_summary()`](bt_summary.md) |
+| Referred to by | [`.bridge_discrete_diagnostics()`](dot-bridge_discrete_diagnostics.md), [`bt_check_convergence()`](bt_check_convergence.md), [`bt_summary()`](bt_summary.md) |
 | Name also occurs in | `bt_summary()` |
 
 ## Model and estimand of chain diagnostics

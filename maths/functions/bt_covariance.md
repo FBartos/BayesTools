@@ -6,8 +6,8 @@ Compiles the basis used by `bt_covariance_at()`, `bt_covariance_code()` and [`bt
 | | |
 | --- | --- |
 | Function | `bt_covariance()` in [R/covariance.R](../../R/covariance.R) |
-| Refers to | [`.correlation_law()`](dot-correlation_law.md), [`bt_correlation_factor()`](bt_correlation_factor.md), [`bt_program()`](bt_program.md) |
-| Referred to by | [`.structured_factor()`](dot-structured_factor.md), [`bt_correlation_factor()`](bt_correlation_factor.md) |
+| Refers to | [`.correlation_law()`](dot-correlation_law.md), [`bt::evaluate_covariance_factors()`](bt__evaluate_covariance_factors.md), [`bt_correlation_factor()`](bt_correlation_factor.md), [`bt_program()`](bt_program.md) |
+| Referred to by | [`.structured_factor()`](dot-structured_factor.md), [`bt::evaluate_covariance_factors()`](bt__evaluate_covariance_factors.md), [`bt_correlation_factor()`](bt_correlation_factor.md) |
 | Name also occurs in | `bt_correlation_factor()`, `bt_covariance_at()`, `bt_covariance_code()`, `src/bt_covariance_factors.h` |
 
 ## Model and estimand of a random block
@@ -36,7 +36,7 @@ A caller supplying separate axis SDs determines the scales directly.
 in [`bt_program()`](bt_program.md). For `sd_index` $`a(j)`$, set
 $`d_j=\sqrt{mP_{a(j)}}`$, where `variance_multiplier` $`m=q`$ for
 mean variance or $`1`$ for total variance. Other blocks use $`d_j=1`$.
-For a caller-supplied plan with `axis_ids`, `evaluate_covariance_factors()`
+For a caller-supplied plan with `axis_ids`, [`evaluate_covariance_factors()`](bt__evaluate_covariance_factors.md)
 divides the distinct SDs by their RMS $`\sqrt{\sum_a s_a^2/q}`$.
 For zero covariance with all SDs zero, it uses denominator one
 and returns zero multipliers by convention.

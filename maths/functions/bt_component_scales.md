@@ -4,7 +4,7 @@
 | | |
 | --- | --- |
 | Function | `bt_component_scales()` in [R/regression.R](../../R/regression.R) |
-| Refers to | [`bt_regression()`](bt_regression.md) |
+| Refers to | [`bt::evaluate_covariance_factors()`](bt__evaluate_covariance_factors.md), [`bt_regression()`](bt_regression.md) |
 | Referred to by | [`bt_regression()`](bt_regression.md) |
 | Name also occurs in | none |
 
@@ -26,7 +26,7 @@ axis SDs into one baseline.
 1. Without `axis_ids`, use `root$id` for `base`. With separate axes
    the scalar column is still required, but `base` is the RMS of the axis SDs,
    $`s_{kr}=\sqrt{\sum_{a=1}^q s_{kra}^2/q}`$, matching the scale
-   factored out by `evaluate_covariance_factors()`.
+   factored out by [`evaluate_covariance_factors()`](bt__evaluate_covariance_factors.md).
 2. Multiply the slope draws by the transposed slope design to get `eta`.
    Multiply `base` by `exp(eta)`, repeating the baseline unchanged when
    there are no slopes. [`bt_regression()`](bt_regression.md) writes the same expression.

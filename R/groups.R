@@ -66,6 +66,38 @@ bt_group_text <- function(x) {
   text
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Shared random effects in prediction
+#'
+#' Identify the fitted or new group of each prediction row.
+#'
+#' @section Model and estimand of group membership:
+#' At a grouping level used in prediction, let \eqn{u_1,\ldots,u_K} be the
+#' fitted effects. Return indices \eqn{g_i} so that row \eqn{i} uses
+#' \eqn{u_{g_i}}. An index above \eqn{K} denotes one new effect shared
+#' by exactly the rows assigned that index. The consumer draws the effects.
+#'
+#' @section Derivation:
+#' 1. Match the complete tuple from `bt_group_key()` against `fitted`.
+#'    A match keeps its index. An unmatched complete tuple needs at least
+#'    one label in `new_groups`. Reject conflicting declarations.
+#' 2. Number distinct declared new tuples by first occurrence, starting
+#'    at \eqn{K+1}. If there are \eqn{M} such tuples, the \eqn{j}th row
+#'    with an incomplete tuple gets \eqn{K+M+j}.
+#'
+#' @section What must not change:
+#' A missing column makes each tuple incomplete. Equal partial tuples
+#' never share a new effect. Nested groups use the whole key.
+#'
+#' @section Decisions:
+#' 2026-12-31-groups-in-new-data
+#'
+#' @section Checks:
+#' `tests/testthat/test-groups.R`.
+#' @name bt_match_groups
+#' @noRd
+NULL
 #' @rdname bt_group_key
 bt_match_groups <- function(data, columns, fitted, new_groups = NULL) {
   .check_groups(data, columns)

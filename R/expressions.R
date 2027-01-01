@@ -82,12 +82,14 @@ bt_tokens <- function(statement, pattern, outside = FALSE, labels = NULL) {
        terms = trimws(substring(statement, c(1L, end), c(pos - 1L, nchar(statement)))))
 }
 
+# See bt_affine() for the scaling of both coordinates and offset.
 .expression_scale <- function(x, multiple) {
   x$weights <- x$weights * multiple
   x$offset <- x$offset * multiple
   x
 }
 
+# See bt_affine() for addition on the union of coordinate names.
 .expression_add <- function(x, y) {
   ids <- union(names(x$weights), names(y$weights))
   out <- setNames(numeric(length(ids)),ids)
@@ -96,7 +98,42 @@ bt_tokens <- function(statement, pattern, outside = FALSE, labels = NULL) {
   list(weights=out, offset=bt_add_constants(x$offset,y$offset))
 }
 
-# Domain resolvers can retain additional term and inclusion provenance.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Affine coordinates of a hypothesis
+#'
+#' Reduce one side of a comparison to a scalar function of named parameters.
+#'
+#' @section Model and estimand of an affine expression:
+#' For a parameter vector \eqn{\theta}, let `resolve` map each label
+#' \eqn{j} to \eqn{a_j+w_j^\top\theta}. Return `offset` \eqn{a} and
+#' `weights` \eqn{w} such that the expression is \eqn{a+w^\top\theta}
+#' for every \eqn{\theta}. A repeated name denotes the same coordinate.
+#'
+#' @section Derivation:
+#' 1. `visit` starts with \eqn{(c,0)} for a literal and the resolved pair
+#'    for a label. Parentheses keep the pair.
+#' 2. On the union of names, fill absent weights with zero. Distribute
+#'    addition and multiplication by a scalar through the two parts.
+#' \deqn{(a,w)+(b,v)=(a+b,w+v),\qquad c(a,w)=(ca,cw).}
+#' 3. Subtraction uses `scale` by \eqn{-1} then `add`. Division scales
+#'    by \eqn{1/c} for a nonzero constant. Domain helpers can retain
+#'    extra information about terms and gates.
+#'
+#' @section What must not change:
+#' A scalar operand has no weights. Named zero weights can survive addition.
+#' Only the offset sum uses the cancellation rule of `bt_add_constants()`
+#' in `bt_continuous_support()`. Resolve labels without evaluating calls.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-backend-portability.R`, `tests/testthat/test-cells.R`
+#' and `tests/testthat/test-maths-gaussian-joint.R`.
+#' @name bt_affine
+#' @noRd
+NULL
 #' Parse an affine hypothesis without evaluating user code
 #'
 #' Separate comparison operators outside quoted labels and selectors.

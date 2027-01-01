@@ -8,8 +8,8 @@ the same conditional draw given its current row statistics.
 | --- | --- |
 | Function | `bt_gaussian_effects()` in [R/gaussian.R](../../R/gaussian.R) |
 | Refers to | [`bt_gaussian()`](bt_gaussian.md), [`bt_gaussian_loglik()`](bt_gaussian_loglik.md) |
-| Referred to by | [`bt_gaussian()`](bt_gaussian.md), [`bt_latent_gaussian()`](bt_latent_gaussian.md), [`bt_regression()`](bt_regression.md) |
-| Name also occurs in | `src/gaussian-nodes.cpp`, `src/gaussian_reduced.h` |
+| Referred to by | [`bt::GaussianClusters::integrate()`](bt__GaussianClusters__integrate.md), [`bt_gaussian()`](bt_gaussian.md), [`bt_latent_gaussian()`](bt_latent_gaussian.md), [`bt_regression()`](bt_regression.md) |
+| Name also occurs in | `src/gaussian-nodes.cpp`, `src/gaussian_joint.h`, `src/gaussian_reduced.h` |
 
 ## Model and estimand of the group innovations
 

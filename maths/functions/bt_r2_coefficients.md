@@ -7,8 +7,8 @@ Writes coefficient expressions and supplies the maps used by `bt_r2_sampler()`.
 | --- | --- |
 | Function | `bt_r2_coefficients()` in [R/r2-budget.R](../../R/r2-budget.R) |
 | Refers to | [`.r2_basis()`](dot-r2_basis.md) |
-| Referred to by | [`.r2_basis()`](dot-r2_basis.md), [`bt_r2_budget()`](bt_r2_budget.md), [`bt_r2_law()`](bt_r2_law.md) |
-| Name also occurs in | none |
+| Referred to by | [`.r2_basis()`](dot-r2_basis.md), [`bt::budget::update_fixed()`](bt__budget__update_fixed.md), [`bt_budget_chain()`](bt_budget_chain.md), [`bt_r2_budget()`](bt_r2_budget.md), [`bt_r2_law()`](bt_r2_law.md) |
+| Name also occurs in | `src/budget-sweep.cpp`, `src/budget_sweep.h` |
 
 ## Model and estimand of a term's contribution
 

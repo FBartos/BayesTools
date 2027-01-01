@@ -5,7 +5,7 @@
 | --- | --- |
 | Function | `bt_fit()` in [R/model.R](../../R/model.R) |
 | Refers to | [`.bind_fit()`](dot-bind_fit.md), [`.compile_model()`](dot-compile_model.md) |
-| Referred to by | [`.compile_model()`](dot-compile_model.md), [`bt_initial()`](bt_initial.md) |
+| Referred to by | [`.compile_model()`](dot-compile_model.md), [`bt_autofit()`](bt_autofit.md), [`bt_initial()`](bt_initial.md) |
 | Name also occurs in | `.bind_fit()`, `.onLoad()`, `.require_fit()`, `bt_autofit()`, `bt_drop_module_cache()` |
 
 ## Model and estimand of posterior sampling
