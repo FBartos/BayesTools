@@ -1,0 +1,82 @@
+half <- function(sd) prior("normal", list(0, sd), list(0, Inf))
+sum_sd <- function(x, k = 1.5) sqrt(x[, "a"]^2 + k^2 * x[, "b"]^2 - 2 * k * x[, "a"] * x[, "b"] * x[, "rho"])
+sum_cor <- function(x, k = 1.5) (x[, "a"] * x[, "rho"] - k * x[, "b"]) / sum_sd(x, k)
+
+test_that("the prior of a combined SD and its correlation equal a numerical integral", {
+  laws <- list(a = half(.5), b = half(.5), rho = prior("uniform", list(-1, 1)))
+  density <- function(x, sd) 2 * dnorm(x, 0, sd)
+  # In polar coordinates of a and 1.5 b
+  exact <- function(s) integrate(function(angle) vapply(angle, function(w) integrate(function(rho) {
+    q <- sqrt(1 - rho * sin(2 * w))
+    density(s * cos(w) / q, .5) * density(s * sin(w) / q, .75) * s / q^2 / 2
+  }, -1, 1, rel.tol = 1e-8)$value, 0), 0, pi / 2, rel.tol = 1e-7)$value
+  law <- bt_derived_law(sum_sd, laws)
+  at <- c(.2, .5, 1, 2)
+  expect_equal(law(at)$density, vapply(at, exact, 0), tolerance = .005)
+  expect_equal(law(1)$below, integrate(function(s) vapply(s, exact, 0), 0, 1)$value, tolerance = .002)
+  expect_equal(law(1)$below + law(1)$above, 1)
+  expect_true(all(law(at)$error < .01 * law(at)$density))
+  # Given rho the correlation increases in the ratio a / (1.5 b), which is half-Cauchy.
+  exact <- function(r) integrate(function(rho) vapply(rho, function(z) {
+    ratio <- uniroot(function(x) (x * z - 1) / sqrt(x^2 + 1 - 2 * x * z) - r, c(0, 1e7), tol = 1e-12)$root
+    2 * dcauchy(ratio, 0, 1 / 1.5) * (ratio^2 + 1 - 2 * ratio * z)^1.5 / (ratio * (1 - z^2)) / 2
+  }, 0), r, 1, rel.tol = 1e-6, subdivisions = 500)$value
+  law <- bt_derived_law(sum_cor, laws)
+  at <- c(-.9, -.5, 0, .5)
+  expect_equal(law(at)$density, vapply(at, exact, 0), tolerance = .01)
+})
+
+test_that("points and undefined values have their probabilities", {
+  spike <- function(sd) bt_mixture(list(half(sd), prior("point", list(0))))
+  laws <- list(a = spike(.5), b = spike(.5), rho = prior("uniform", list(-1, 1)))
+  both <- bt_derived_law(sum_sd, lapply(laws, function(law) if (inherits(law, "bt_mixture")) law$laws[[1L]] else law))
+  law <- bt_derived_law(sum_sd, laws)
+  expect_equal(law(0)$atom, .25)
+  at <- c(.3, 1)
+  expect_equal(law(at)$density, both(at)$density / 4 + dnorm(at, 0, .5) / 2 + dnorm(at, 0, .75) / 2, tolerance = .01)
+  # Without the slope the correlation is undefined, without the intercept it is -1.
+  law <- bt_derived_law(function(x) ifelse(x[, "b"] > 0, sum_cor(x), NaN), laws)
+  expect_equal(law(-1)$atom, .5)
+  expect_equal(law(2)$below, 1)
+  expect_error(bt_derived_law(function(x) rep(NaN, nrow(x)), laws), class = "BayesTools_linear_target_unavailable")
+  nodes <- attr(law, "nodes")
+  expect_equal(sum(nodes$mass), 1)
+})
+
+test_that("a quantity that turns along every coordinate has the density of its draws", {
+  # The correlation of two level deviations of (1 + f * x | g) at x = 0 for three levels
+  value <- function(x) {
+    f <- cbind(rep(1, nrow(x)), 0) - 1.2 * x[, "r"] * cbind(x[, "p"], x[, "q"])
+    h <- cbind(rep(-.5, nrow(x)), sqrt(.75)) - 1.2 * x[, "r"] * cbind(x[, "s"], x[, "p"])
+    rowSums(f * h) / sqrt(rowSums(f^2) * rowSums(h^2))
+  }
+  law <- bt_derived_law(value, c(list(r = half(1)), lapply(c(p = 1, q = 1, s = 1), function(i) prior("normal", list(0, 1)))))
+  set.seed(1)
+  n <- 1e6
+  draws <- value(cbind(r = abs(rnorm(n)), p = rnorm(n), q = rnorm(n), s = rnorm(n)))
+  # Small SDs of the slopes concentrate the correlation at -.5.
+  at <- c(-.9, -.3, 0, .7)
+  share <- vapply(at, function(t) mean(abs(draws - t) < .02), 0)
+  expect_lt(max(abs(vapply(at, function(t) diff(law(t + c(-.02, .02))$below), 0) - share) / sqrt(share / n)), 5)
+  expect_lt(max(abs(law(at)$density / (share / .04) - 1)), .03)
+})
+
+test_that("the laws of derived nodes use the gates and aliases of a model", {
+  program <- bt_program()
+  program$primitive("tau", half(1))
+  share <- program$partition(c("one", "x"), c(1, 1), "part")
+  program$primitive("rho", prior("uniform", list(-1, 1)))
+  one <- program$define(paste("tau * sqrt(", share[["one"]], ")"))
+  x <- program$define(paste("tau * sqrt(", share[["x"]], ")"))
+  model <- bt_model(paste(c("model {", bt_program_code(program), paste0("y ~ dnorm(0, 1 / (1 +", one, "^2 + rho *", x, ")) }")), collapse = "\n"),
+                    list(y = 1), program$priors)
+  value <- function(v) sqrt(v[[one]]^2 + v[[x]]^2 - 2 * v$rho * v[[one]] * v[[x]])
+  law <- bt_node_law(model, program, c(one, x, "rho"), value)
+  set.seed(1)
+  n <- 1e6
+  u <- runif(n)
+  draws <- abs(rnorm(n)) * sqrt(1 - 2 * runif(n, -1, 1) * sqrt(u * (1 - u)))
+  at <- c(.2, .7, 1.5)
+  expect_lt(max(abs(law(at)$below - vapply(at, function(t) mean(draws < t), 0))), .003)
+  expect_error(bt_node_law(model, program, "y", value), class = "BayesTools_linear_target_unavailable")
+})

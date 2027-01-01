@@ -218,34 +218,132 @@ test_that("priors of the reported SDs and correlations agree with prior draws", 
   check(bt_design(~ f, d, contrast = "treatment", random = TRUE))
 })
 
-test_that("a change of units or origin keeps only the quantities that stay one number", {
+# The covariance of the coefficients in draws of a plan
+plan_covariance <- function(plan, weights) {
+  i <- plan$pairs[, 1L]
+  j <- plan$pairs[, 2L]
+  function(x, y) drop(weights %*% (x[i] * y[j] + (i != j) * x[j] * y[i]))
+}
+
+test_that("levels have SDs and correlations of their own where a change of the origin separates them", {
   d <- coding_data()
-  design <- bt_design(~ 0 + f:x, d, contrast = "orthonormal", random = TRUE, center = FALSE)
-  basis <- bt_basis(design)
-  rows <- bt_random_coefficients(design, "diag", basis = basis)
-  plan <- bt_covariance(design$matrix, diag(nrow(d)), "diag", design = design, units = bt_random_units(design))
-  expect_identical(quantity_names(rows), "sd(f:x)")
-  expect_equal(bt_random_law(rows[[1L]], plan)$multiplier, sqrt(2 / 3) / stats::sd(d$x), tolerance = 1e-2)
+  reported <- function(formula, structure = "us", contrast = "meandif", coding = "effects", ...) {
+    design <- bt_design(formula, d, contrast = contrast, random = TRUE, ...)
+    original <- bt_original_design(design, d)
+    bt_random_coefficients(original$design, structure, coding, original$basis, list(design))
+  }
+  expect_identical(quantity_names(reported(~ f * x, "diag")),
+                   c("sd(intercept)", "sd(f)", "sd(x)", "sd(f:x)", "cor(intercept,x)", "cor(f[dif: a],f[dif: a]:x)", "cor(f[dif: a],f[dif: b]:x)",
+                     "cor(f[dif: a],f[dif: c]:x)", "cor(f[dif: b],f[dif: a]:x)", "cor(f[dif: b],f[dif: b]:x)", "cor(f[dif: b],f[dif: c]:x)",
+                     "cor(f[dif: c],f[dif: a]:x)", "cor(f[dif: c],f[dif: b]:x)", "cor(f[dif: c],f[dif: c]:x)"))
+  rows <- quantity_names(reported(~ f * x))
+  expect_identical(rows[1:6], c("sd(intercept)", "sd(f[dif: a])", "sd(f[dif: b])", "sd(f[dif: c])", "sd(x)", "sd(f:x)"))
+  expect_true(all(c("cor(f[dif: a],f[dif: b])", "cor(f[dif: a],f[dif: c])", "cor(f[dif: b],f[dif: c])", "total(intercept,f)", "total(x,f)") %in% rows))
+  expect_false(any(grepl("f[dif: a]:x,f[dif: b]:x", rows, fixed = TRUE)))
+  # Two levels have opposite deviations.
+  rows <- quantity_names(reported(~ g * x))
+  expect_true("sd(g)" %in% rows)
+  expect_false("cor(g[dif: u],g[dif: v])" %in% rows)
+  # Without a shift nothing changes.
+  expect_identical(quantity_names(reported(~ f * x, scale = TRUE, center = FALSE)),
+                   quantity_names(bt_random_coefficients(bt_design(~ f * x, d, contrast = "meandif", random = TRUE))))
+  expect_true(all(c("sd(f{1})", "sd(f{2})", "cor(f{1},f{2})") %in% quantity_names(reported(~ f * x, coding = "raw"))))
+})
 
-  # The deviation of a level at x = 0 adds its slope. It has one SD without
-  # correlations, and its prior depends on two SDs.
-  design <- bt_design(~ f * x, d, contrast = "meandif", random = TRUE)
-  basis <- bt_basis(design)
-  rows <- bt_random_coefficients(design, "diag", basis = basis)
-  expect_true(all(c("sd(f)", "sd(f:x)") %in% quantity_names(rows)))
-  plan <- bt_covariance(design$matrix, diag(nrow(d)), "diag", design = design, units = bt_random_units(design))
-  expect_error(bt_random_law(rows[[match("sd(f)", quantity_names(rows))]], plan), class = "BayesTools_random_prior_unavailable")
-  expect_identical(attr(rows, "omitted"), list())
+test_that("quantities in original units are those of the converted covariance", {
+  d <- coding_data()
+  design <- bt_design(~ f * x, d, contrast = "orthonormal", random = TRUE, scale = TRUE)
+  original <- bt_original_design(design, d)
+  set.seed(2)
+  G <- isotropic_covariance(design)
+  V <- original$basis %*% G %*% t(original$basis)
+  product <- function(x, y) drop(t(x) %*% G %*% y)
+  C <- original$design$contrasts$f[, sort(unique(original$design$columns[original$design$terms == "f", "f"]))]
+  own <- which(original$design$terms == "f")
+  levels <- C %*% V[own, own] %*% t(C)
+  quantities <- bt_random_coefficients(original$design, basis = original$basis, fitted = list(design))
+  values <- stats::setNames(vapply(quantities, bt_random_values, 0, product), quantity_names(quantities))
+  expect_equal(unname(values[paste0("sd(f[dif: ", c("a", "b", "c"), "])")]), sqrt(diag(levels)))
+  expect_equal(values[["cor(f[dif: a],f[dif: c])"]], stats::cov2cor(levels)[1, 3])
+  expect_equal(values[["total(intercept,f)"]], sqrt(drop(V[1, own] %*% solve(V[own, own]) %*% V[own, 1]) / V[1, 1]))
+  # A correlation of .4 with each of two correlated directions (Astra's example)
+  expect_lt(values[["total(intercept,f)"]], 1)
+  W <- matrix(c(1, .4, .4, .4, 1, .4, .4, .4, 1), 3)
+  quantity <- list(type = "total", left = diag(3)[1L, , drop = FALSE], right = diag(3)[2:3, ])
+  expect_equal(bt_random_values(quantity, function(x, y) drop(x %*% W %*% y)), sqrt(2 * .4^2 / 1.4))
+  quantity$right <- rbind(diag(3)[2:3, ], c(0, 1, 1))
+  expect_equal(bt_random_values(quantity, function(x, y) drop(x %*% W %*% y)), sqrt(2 * .4^2 / 1.4))
+})
 
-  # Correlated effects of levels that are coded by indicators
-  design <- bt_design(~ f + f:x, d, contrast = "meandif", random = TRUE, formula_parsing = "R")
-  skip_if(nrow(bt_basis(design)) != length(design$ids))
-  rows <- bt_random_coefficients(design, "us", basis = bt_basis(design))
-  omitted <- quantity_names(attr(rows, "omitted"))
-  expect_identical(omitted[[1L]], "sd(f)")
-  expect_true(all(startsWith(omitted[-1L], "total(")))
-  expect_false("sd(f)" %in% quantity_names(rows))
-  expect_true("sd(f)" %in% quantity_names(bt_random_coefficients(design, "us")))
+test_that("a short random formula reports the complete one with SDs of zero", {
+  d <- coding_data()
+  d$z <- seq_len(nrow(d)) %% 7 - 1
+  for (structure in c("us", "diag")) {
+    short <- bt_design(~ x:z, d, random = TRUE, scale = TRUE)
+    full <- bt_design(~ x * z, d, random = TRUE, scale = TRUE)
+    G <- matrix(c(.5, .1, .1, .3) * if (structure == "us") 1 else c(1, 0, 0, 1), 2)
+    zero <- matrix(0, 4, 4)
+    zero[c(1, 4), c(1, 4)] <- G
+    values <- function(design, G) {
+      original <- bt_original_design(design, d)
+      q <- bt_random_coefficients(original$design, structure, basis = original$basis, fitted = list(design))
+      expect_identical(vapply(q, `[[`, NA, "added"), vapply(q, function(one) any(!one$term %in% design$terms), NA))
+      stats::setNames(vapply(q, bt_random_values, 0, function(x, y) drop(x %*% G %*% y)), quantity_names(q))
+    }
+    expect_equal(values(short, G), values(full, zero))
+    expect_equal(abs(values(short, G)[["cor(x,x:z)"]]), 1)
+  }
+  # Independent terms with one group are the uncorrelated term.
+  apart <- list(bt_design(~ 1, d, random = TRUE), bt_design(~ 0 + x, d, random = TRUE, scale = TRUE))
+  one <- bt_design(~ x, d, random = TRUE, scale = TRUE)
+  together <- bt_original_designs(apart, d)[[1L]]
+  original <- bt_original_design(one, d)
+  expect_equal(bt_random_coefficients(together$design, c("us", "us"), basis = together$basis, fitted = apart),
+               bt_random_coefficients(original$design, "diag", basis = original$basis, fitted = list(one)))
+})
+
+test_that("priors in original units agree with prior draws", {
+  d <- coding_data()
+  d$x <- d$x + 2
+  design <- bt_design(~ f * x, d, contrast = "orthonormal", random = TRUE, scale = TRUE)
+  original <- bt_original_design(design, d)
+  plan <- bt_covariance(design$matrix, diag(nrow(d)), "us", prior_lkj(1.5), design = design, units = bt_random_units(design))
+  set.seed(4)
+  n <- 40000L
+  sample <- function(laws, n) vapply(laws, bt_rng, numeric(n), n = n)
+  covariance <- function(x) plan_covariance(plan, bt_covariance_at(plan, x)$weights)
+  drawn <- covariance(sample(plan$laws, n))
+  quantities <- bt_random_coefficients(original$design, basis = original$basis, fitted = list(design))
+  names(quantities) <- quantity_names(quantities)
+  free <- vapply(quantities, function(quantity) !is.null(bt_random_law(quantity, plan)), NA)
+  expect_identical(names(quantities)[free & grepl("intercept|sd", names(quantities))],
+                   c("sd(x)", "sd(f:x)", "cor(intercept,f[dif: a])", "cor(intercept,f[dif: b])", "cor(intercept,f[dif: c])", "total(intercept,f)",
+                     "cor(intercept,f[dif: a]:x)", "cor(intercept,f[dif: b]:x)", "cor(intercept,f[dif: c]:x)", "total(intercept,f:x)"))
+  check <- function(below, values, at) expect_lt(max(abs(below - vapply(at, function(t) mean(values < t), 0))), 4.5 * sqrt(.25 / n) + .002)
+  for (name in c("cor(intercept,f[dif: b])", "total(intercept,f)", "cor(x,f[dif: c])")) {
+    prior <- bt_random_law(quantities[[name]], plan)
+    at <- c(.2, .5)
+    check(if (prior$root) bt_law_probability(prior$law, at^2)$below else bt_law_probability(prior$law, at, prior$slope, prior$shift)$below,
+          bt_random_values(quantities[[name]], drawn), at)
+  }
+  for (name in c("sd(intercept)", "sd(f[dif: a])", "cor(intercept,x)", "cor(f[dif: a],f[dif: b])", "cor(f[dif: a],f[dif: a]:x)")) {
+    law <- bt_derived_law(function(x) bt_random_values(quantities[[name]], covariance(x)), plan$laws, draws = 4096)
+    values <- bt_random_values(quantities[[name]], drawn)
+    check(law(stats::quantile(values, c(.2, .5, .8)))$below, values, stats::quantile(values, c(.2, .5, .8)))
+  }
+})
+
+test_that("total and shares follow the reported SDs", {
+  d <- coding_data()
+  design <- bt_design(~ x, d, random = TRUE, scale = TRUE)
+  original <- bt_original_design(design, d)
+  G <- matrix(c(.4, .1, .1, .2), 2)
+  quantities <- bt_random_coefficients(original$design, basis = original$basis, fitted = list(design))
+  out <- bt_random_shares(quantities[1:2], function(x, y) rep(drop(x %*% G %*% y), 3))
+  V <- unname(diag(original$basis %*% G %*% t(original$basis)))
+  expect_equal(out$total, rep(sqrt(mean(V)), 3))
+  expect_equal(unname(out$shares[2, ]), V / sum(V))
+  expect_error(bt_random_shares(quantities, identity), class = "bt_invalid_model")
 })
 
 test_that("the priors of several centered factors in one block match draws of their covariance", {

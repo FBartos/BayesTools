@@ -196,7 +196,11 @@ bt_program_code <- function(program) {
 # The derived quantities in every row of 'draws', as an environment
 # See bt_program() for the model and derivation.
 #' @rdname bt_program
-bt_program_values <- function(program, draws, design = NULL) {
+bt_program_values <- function(program, draws, design = NULL) .program_env(program, draws, design)
+
+# Without `check`, a transform can overflow or be undefined.
+# See bt_program() for the model and derivation.
+.program_env <- function(program, draws, design = NULL, check = TRUE) {
   columns <- lapply(seq_len(ncol(draws)), function(i) draws[, i])
   names(columns) <- colnames(draws)
   for (j in seq_along(design$ids)) columns[[paste0("coefficient", j)]] <- columns[[design$ids[j]]]
@@ -205,7 +209,7 @@ bt_program_values <- function(program, draws, design = NULL) {
   env <- list2env(columns, parent = functions)
   for (key in names(program$expressions)) {
     value <- eval(program$expressions[[key]], env)
-    if (!is.numeric(value) || any(!is.finite(value))) {
+    if (!is.numeric(value) || check && any(!is.finite(value))) {
       .program_stop("Nonfinite transform at ", key, ". Check units, supports and scales.")
     }
     env[[key]] <- if (length(value) == 1L) rep(value, nrow(draws)) else value

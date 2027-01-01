@@ -296,3 +296,33 @@ test_that("the effects that a formula fixes at zero are listed with a message", 
     "If you wish them to be uncorrelated at x = 0, as in lme4 with unscaled predictors, specify standardize_continuous_predictors = FALSE.",
     "The intercept and its prior then also refer to x = 0."))
 })
+
+test_that("designs of effects that add up share a basis in original units if a shift needs it", {
+  set.seed(1)
+  data <- data.frame(x = rnorm(24, 3), z = rnorm(24, -1), f = factor(rep(c("a", "b", "c"), 8)))
+  block <- function(formula, ...) bt_design(formula, data, random = TRUE, scale = TRUE, ...)
+  check <- function(designs, expected, ids = NULL) {
+    out <- bt_original_designs(designs, data)
+    expect_identical(lapply(out, `[[`, "blocks"), expected)
+    for (own in out) {
+      fitted <- do.call(cbind, lapply(designs[own$blocks], `[[`, "matrix"))
+      expect_equal(unname(own$design$matrix %*% own$basis), unname(fitted))
+      expect_equal(own$design$columns, bt_original_design(own$design, data)$design$columns)
+    }
+    if (!is.null(ids)) expect_setequal(unique(out[[1L]]$design$terms), ids)
+    invisible(out)
+  }
+  # The same coefficients as in one term
+  apart <- check(list(block(~ 1), block(~ 0 + x)), list(1:2), c("intercept", "x"))
+  one <- bt_original_design(block(~ x), data)
+  expect_equal(unname(apart[[1L]]$basis), unname(one$basis))
+  check(list(block(~ 1), block(~ 0 + f, contrast = "independent")), list(1L, 2L))
+  check(list(block(~ 1), block(~ 0 + f:x, contrast = "independent")), list(1:2))
+  check(list(block(~ 0 + f, contrast = "meandif"), block(~ 0 + f:x, contrast = "meandif"), block(~ 1)), list(1:2, 3L), c("f", "f:x"))
+  check(list(block(~ 0 + x:z), block(~ 1), block(~ 0 + f, contrast = "meandif")), list(1:2, 3L), c("intercept", "x", "z", "x:z"))
+  expect_error(bt_original_designs(block(~ x), data), class = "BayesTools_design_error")
+  other <- bt_design(~ 0 + x, data, random = TRUE, scale = FALSE)
+  expect_length(bt_original_designs(list(block(~ 1), other), data), 2L)
+  expect_error(bt_original_designs(list(block(~ x), bt_design(~ 0 + x:z, data, random = TRUE, scale = c(x = FALSE, z = TRUE))), data),
+               class = "BayesTools_design_basis_unavailable")
+})

@@ -792,8 +792,10 @@ NULL
 #' labels in `known` that name the same term up to spaces and the order of
 #' an interaction, and other labels unchanged.
 #'
-#' `bt_expand_smooths()` returns a
-#' formula. `bt_term_id()` replaces colons by `__xXx__` and optionally
+#' `bt_original_designs()` returns a list with a record for each set of designs
+#' that have one basis: their positions in `blocks`, and the `design` and the `basis`
+#' of `bt_original_design()`, whose columns are the coefficients of these designs in turn.
+#' `bt_expand_smooths()` returns a formula. `bt_term_id()` replaces colons by `__xXx__` and optionally
 #' prepends the prefix and an underscore. `bt_term_label()` reverses the
 #' separator substitution and keeps any prefix and index.
 #'
@@ -1425,17 +1427,20 @@ bt_restrictions <- function(design, group = NULL, correlated = TRUE, parsing = T
 #'
 #' @section What must not change:
 #' Preserve the trained transformations, levels and coefficient order.
-#' Completion introduces no new parameters or priors.
+#' Completion introduces no new parameters or priors. Designs of independent
+#' random effects of the same groups add up. They need a common reporting basis
+#' only if the shift of one of them changes a coefficient of another one. For
+#' example, `(1 | g) + (0 + x | g)` has the coefficients of `(1 + x || g)`.
 #'
 #' @section Decisions:
 #' * `2026-10-26-one-predictor-scale-per-summary`
-#' * `2026-10-26-unavailable-original-units-are-missing`
+#' * `2027-01-01-formula-parsing-changes-treatment-factors-only`
 #'
 #' @section Checks:
 #' `tests/testthat/test-design.R` and `tests/testthat/test-maths-factor-maps.R`.
 #'
-#' @param design Fitted design.
-#' @param data Its training rows.
+#' @param design,designs Fitted design, or those of effects that add up.
+#' @param data Training rows.
 #' @return The original-unit design and coefficient map.
 #' @name bt_original_design
 #' @noRd
@@ -1446,48 +1451,120 @@ bt_original_design <- function(design, data) {
 
   .design_check(design)
   .design_single(design)
+  .complete_designs(list(design), data)
+}
+
+# The products of the predictors in a design, with those that a shift by the
+# centers adds, and the products that receive a shift
+# See `bt_original_design()` for the completed basis.
+.design_products <- function(design) {
+  columns <- design$columns[, design$variables, drop = FALSE]
+  fitted <- parts <- unique(lapply(seq_len(nrow(columns)), function(j) design$variables[columns[j, ] != 0L]))
+  shifted <- list()
+  for (v in names(Filter(function(own) any(design$center[own] != 0), design$numeric))) {
+    less <- lapply(Filter(function(part) v %in% part, parts), setdiff, v)
+    shifted <- unique(c(shifted, less))
+    parts <- unique(c(parts, less))
+  }
+  list(all = parts, shifted = shifted)
+}
+
+# The designs with one reporting basis, whose columns are those of all designs in
+# turn. One design without missing products keeps its formula.
+# See `bt_original_design()` for the model and derivation.
+.complete_designs <- function(designs, data) {
+  design <- designs[[1L]]
   # Numbers as text have the format of the session that built the design.
-  old <- options(if (length(design$transforms)) design$transforms[[1L]]$text)
+  transforms <- do.call(c, lapply(designs, `[[`, "transforms"))
+  old <- options(if (length(transforms)) transforms[[1L]]$text)
   on.exit(options(old))
-  contrast <- if (length(design$contrast)) design$contrast else "meandif"
-  column <- function(v) if (is.null(design$transforms[[v]])) as.name(v) else design$transforms[[v]]$call
+  # The settings of each predictor, which all designs share
+  merged <- function(field) {
+    values <- do.call(c, unname(lapply(designs, `[[`, field)))
+    first <- values[!duplicated(names(values))]
+    if (!identical(unname(values), unname(first[names(values)]))) {
+      .design_stop(paste("The designs have different settings of", paste(names(first), collapse = ", ")), "BayesTools_design_basis_unavailable")
+    }
+    first
+  }
+  contrast <- merged("contrast")
+  scaled <- merged("scaled")
+  centered <- merged("centered")
+  calls <- transforms[!duplicated(names(transforms))]
+  column <- function(v) if (is.null(calls[[v]])) as.name(v) else calls[[v]]$call
   build <- function(formula, scale, center) {
-    bt_design(formula, data, design$prefix, scale = scale, contrast = contrast, formula_parsing = design$coding,
+    bt_design(formula, data, design$prefix, scale = scale, contrast = if (length(contrast)) contrast else "meandif", formula_parsing = design$coding,
               random = design$random, weights = design$weights, center = center)
   }
   settings <- function(x) if (length(x)) x else FALSE
   source <- design
-  basis <- tryCatch(bt_basis(design), BayesTools_design_basis_unavailable = function(e) NULL)
+  basis <- if (length(designs) == 1L) tryCatch(bt_basis(design), BayesTools_design_basis_unavailable = function(e) NULL)
   if (is.null(basis) || nrow(basis) > ncol(basis)) {
-    columns <- design$columns[, design$variables, drop = FALSE]
-    parts <- unique(lapply(seq_len(nrow(columns)), function(j) design$variables[columns[j, ] != 0L]))
-    for (v in names(Filter(function(own) any(design$center[own] != 0), design$numeric))) {
-      parts <- unique(c(parts, lapply(Filter(function(part) v %in% part, parts), setdiff, v)))
-    }
+    parts <- unique(unlist(lapply(designs, function(own) lapply(.design_products(own)$all, sort)), recursive = FALSE))
+    variables <- unique(unlist(lapply(designs, `[[`, "variables")))
+    parts <- lapply(parts, function(part) variables[variables %in% part])
+    parts <- parts[do.call(order, c(list(lengths(parts)), lapply(seq_along(variables), function(k) {
+      vapply(parts, function(part) match(part[k], variables, nomatch = 0L), 0L)
+    })))]
     terms <- lapply(parts[lengths(parts) > 0L], function(part) Reduce(function(a, b) call(":", a, b), lapply(part, column)))
     formula <- Reduce(function(a, b) call("+", a, b), terms, as.numeric(any(lengths(parts) == 0L)))
-    source <- build(stats::as.formula(call("~", formula)), settings(design$scaled), settings(design$centered))
-    if (design$coding == "R") {
-      # A term can have other contrasts once its lower-order terms are there.
-      express <- vapply(seq_len(nrow(columns)), function(j) {
-        expansion <- .r_shift(source, stats::setNames(columns[j, ], design$variables), design$contrasts)
-        replace(numeric(length(source$ids)), expansion$rows, expansion$weights)
-      }, numeric(length(source$ids)))
-      basis <- bt_basis(source) %*% matrix(express, length(source$ids))
-    } else {
-      keys <- function(x) apply(x[, design$variables, drop = FALSE], 1L, paste, collapse = ",")
-      basis <- bt_basis(source)[, match(keys(columns), keys(source$columns)), drop = FALSE]
-    }
-    basis <- .design_unshift(design, basis)
-    colnames(basis) <- design$ids
+    source <- build(stats::as.formula(call("~", formula)), settings(scaled), settings(centered))
+    basis <- do.call(cbind, lapply(designs, function(own) {
+      columns <- matrix(0L, nrow(own$columns), length(source$variables), dimnames = list(NULL, source$variables))
+      columns[, own$variables] <- own$columns[, own$variables]
+      if (own$coding == "R") {
+        # A term can have other contrasts once its lower-order terms are there.
+        express <- vapply(seq_len(nrow(columns)), function(j) {
+          expansion <- .r_shift(source, columns[j, ], own$contrasts)
+          replace(numeric(length(source$ids)), expansion$rows, expansion$weights)
+        }, numeric(length(source$ids)))
+        map <- bt_basis(source) %*% matrix(express, length(source$ids))
+      } else {
+        keys <- function(x) apply(x, 1L, paste, collapse = ",")
+        map <- bt_basis(source)[, match(keys(columns), keys(source$columns[, source$variables, drop = FALSE])), drop = FALSE]
+      }
+      colnames(map) <- own$ids
+      .design_unshift(own, map)
+    }))
   }
   original <- build(source$formula, FALSE, FALSE)
   # A completed basis is a new one of these data, with their centers and levels.
-  same <- function(field, built) isTRUE(all.equal(design[[field]], built[[field]][names(design[[field]])], tolerance = 1e-8))
+  same <- function(field, built) all(vapply(designs, function(own) {
+    !length(own[[field]]) || isTRUE(all.equal(own[[field]], built[[field]][names(own[[field]])], tolerance = 1e-8))
+  }, NA))
   if (nrow(original$matrix) != nrow(design$matrix) ||
       !same("levels", original) || !same("center", source) || !same("scale", source) ||
-      !isTRUE(all.equal(unname(original$matrix %*% basis), unname(design$matrix), tolerance = 1e-8))) {
+      !isTRUE(all.equal(unname(original$matrix %*% basis), unname(do.call(cbind, lapply(designs, `[[`, "matrix"))), tolerance = 1e-8))) {
     .design_stop("Supply the training data of the design.")
   }
   list(design = original, basis = basis)
+}
+
+#' @rdname design
+#' @order 6
+bt_original_designs <- function(designs, data) {
+
+  if (!is.list(designs) || inherits(designs, "bt_design") || !length(designs)) .design_stop("Supply a list of designs.")
+  for (design in designs) {
+    .design_check(design)
+    .design_single(design)
+  }
+  products <- lapply(designs, .design_products)
+  key <- function(parts) vapply(parts, function(part) paste(sort(part), collapse = ":"), "")
+  # A shift of levels that are coded by indicators also moves the products without this factor.
+  reached <- lapply(seq_along(designs), function(i) {
+    design <- designs[[i]]
+    independent <- names(design$contrast)[design$contrast == "independent" | design$contrast == "treatment" & design$coding == "R"]
+    parts <- products[[i]]$shifted
+    for (v in independent) parts <- unique(c(parts, lapply(Filter(function(part) v %in% part, parts), setdiff, v)))
+    key(parts)
+  })
+  owned <- lapply(products, function(own) key(own$all))
+  group <- seq_along(designs)
+  for (i in seq_along(designs)) for (j in seq_along(designs)) {
+    if (i != j && any(reached[[i]] %in% c(owned[[j]], reached[[j]]))) group[group == group[j]] <- group[i]
+  }
+  lapply(unname(split(seq_along(designs), factor(group, unique(group)))), function(own) {
+    c(list(blocks = own), .complete_designs(unname(designs[own]), data))
+  })
 }

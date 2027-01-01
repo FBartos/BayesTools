@@ -387,12 +387,7 @@ bt_program_law <- function(model, program, node, source, open = character(), sca
     unavailable("The coordinate '", source, "' needs a continuous prior on positive values.")
   }
   # The expressions and coordinates behind the node
-  used <- node
-  repeat {
-    more <- unlist(lapply(program$expressions[intersect(used, names(program$expressions))], all.vars), use.names = FALSE)
-    if (all(more %in% used)) break
-    used <- union(used, more)
-  }
+  used <- .program_inputs(program, node)
   program <- list(expressions = program$expressions[names(program$expressions) %in% used])
   others <- setdiff(used, c(names(program$expressions), source))
   if (!source %in% used || !all(others %in% names(model$priors))) unavailable("The quantity is not a multiple of '", source, "'.")

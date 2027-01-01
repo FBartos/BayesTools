@@ -225,30 +225,44 @@ bt_coefficients <- function(design, coding = c("effects", "raw"), units = NULL, 
   unname(unlist(out, recursive = FALSE))
 }
 
-# Whether all rows of weights have the same variance under every covariance of the
-# structure, and with `directions` whether they are also uncorrelated. `groups`
-# are the columns with one SD and no correlations.
-# See `bt_random_coefficients()` for the quantities that need this.
-.same_variance <- function(rows, groups, structure, directions = FALSE) {
-  close <- function(x, y) all(abs(x - y) <= 1e-10 * max(1, abs(y)))
-  if (nrow(rows) < 2L) return(TRUE)
-  used <- vapply(groups, function(own) any(rows[, own] != 0), NA)
-  if (structure == "us" && sum(used) > 1L) {
-    return(!directions && all(vapply(seq_len(nrow(rows)), function(k) {
-      close(rows[k, ], rows[1L, ]) || close(rows[k, ], -rows[1L, ])
-    }, NA)))
+# The SD unit of each coefficient of some random blocks, and the block of each
+# unit in which it is correlated with others. Other units have a block of their own.
+# See `bt_random_coefficients()` for the covariances of these units.
+.random_units <- function(designs, structures) {
+  unit <- block <- integer()
+  for (i in seq_along(designs)) {
+    own <- integer(length(designs[[i]]$ids))
+    if (structures[i] == "id") own[] <- 1L else {
+      elements <- .random_elements(designs[[i]])
+      for (k in seq_along(elements)) own[elements[[k]]$columns] <- k
+    }
+    blocks <- length(block) + if (structures[i] == "us") rep(1L, max(own)) else seq_len(max(own))
+    unit <- c(unit, length(block) + own)
+    block <- c(block, blocks)
   }
-  all(vapply(groups[used], function(own) {
-    products <- tcrossprod(rows[, own, drop = FALSE])
-    close(diag(products), products[1L, 1L]) && (!directions || close(products, diag(diag(products))))
-  }, NA))
+  list(unit = unit, block = block)
 }
 
-# Whether the structure sets the covariance of two rows of weights to zero
-.zero_covariance <- function(x, y, groups, structure) {
-  used <- function(weights) which(vapply(groups, function(own) any(weights[own] != 0), NA))
-  if (structure == "us" && length(unique(c(used(x), used(y)))) > 1L) return(FALSE)
-  all(vapply(groups, function(own) abs(sum(x[own] * y[own])) <= 1e-12 * sqrt(sum(x[own]^2) * sum(y[own]^2)), NA))
+# The covariance of two rows of weights as a linear form of the free parameters:
+# the variance of each unit and the covariances of the columns of two units.
+# See `bt_random_coefficients()` for the covariances of these units.
+.covariance_form <- function(x, y, units) {
+  columns <- split(seq_along(units$unit), units$unit)
+  variance <- vapply(columns, function(own) sum(x[own] * y[own]), 0)
+  size <- vapply(columns, function(own) sqrt(sum(x[own]^2) * sum(y[own]^2)), 0)
+  variance[abs(variance) <= 1e-12 * size] <- 0
+  used <- which(vapply(columns, function(own) any(x[own] != 0 | y[own] != 0), NA))
+  cross <- lapply(used, function(v) lapply(used[used < v & units$block[used] == units$block[v]], function(w) {
+    outer(x[columns[[w]]], y[columns[[v]]]) + outer(y[columns[[w]]], x[columns[[v]]])
+  }))
+  c(variance, unlist(cross))
+}
+
+# Whether all rows of weights have one variance under every covariance
+# See `bt_random_coefficients()` for the quantities that need this.
+.same_variance <- function(rows, units) {
+  forms <- lapply(seq_len(nrow(rows)), function(k) .covariance_form(rows[k, ], rows[k, ], units))
+  all(vapply(forms, function(form) length(form) == length(forms[[1L]]) && all(abs(form - forms[[1L]]) <= 1e-10 * max(abs(forms[[1L]]))), NA))
 }
 
 # See `bt_random_coefficients()` for the quantities of these units.
@@ -266,41 +280,48 @@ bt_random_units <- function(design) {
 #' Lists the contrasts whose covariances the packages report, test and plot.
 #'
 #' @section Model and estimand of reported random coefficients:
-#' The coefficients of a group are \eqn{u\sim N(0,G)}. The columns of a centered
+#' The fitted coefficients of a group are \eqn{u\sim N(0,G)}. The columns of a centered
 #' factor have covariance \eqn{\sigma^2 I} for one combination of the other
-#' predictors of its term. With `"effects"` report the SD of the deviation
-#' \eqn{w_l^\top u} of a level from the average of the levels, the correlation of
-#' each deviation with the other coefficients, and the multiple correlation of a
-#' coefficient with all deviations. With `"raw"` report the SDs and correlations of
-#' the coefficients \eqn{u_j}.
+#' predictors of its term. The reported coefficients are \eqn{v=Bu} with the
+#' `basis` \eqn{B}, which can have more rows than columns. With `"effects"` report
+#' the SD of the deviation \eqn{w_l^\top v} of a level from the average of the
+#' levels, the correlation of each deviation with the other coefficients, and the
+#' multiple correlation of a coefficient with all deviations. With `"raw"` report
+#' the SDs and correlations of the coefficients \eqn{v_j}.
 #'
 #' @section Derivation:
 #' 1. `.random_elements()` groups the columns. The rows \eqn{w_l} of
 #'    `bt_term_cells()` have the same length within a group because the rows of a
 #'    centered contrast matrix have one length, and a Kronecker product
-#'    multiplies lengths. Hence \eqn{\mathrm{SD}(w_l^\top u)=\sigma\|w_l\|} is the
-#'    same for all levels. It is \eqn{\sigma} for mean differences and
+#'    multiplies lengths. In the fitted units \eqn{\mathrm{SD}(w_l^\top u)=\sigma\|w_l\|}
+#'    is then the same for all levels. It is \eqn{\sigma} for mean differences and
 #'    \eqn{\sigma\sqrt{(K-1)/K}} for an orthonormal contrast of \eqn{K} levels.
 #' 2. Rows `left` and `right` multiply `basis`, so that they apply to the fitted
 #'    coefficients. `bt_random_values()` evaluates
 #'    \eqn{\mathrm{Cor}(xu,yu)=xGy^\top/\sqrt{xGx^\top yGy^\top}}.
-#' 3. The multiple correlation is \eqn{\sqrt{\sum_k r_k^2}}, with \eqn{r_k} the
-#'    correlations with the uncorrelated columns of the factor. This is the
-#'    square root of the explained variance and does not depend on the contrast.
-#' 4. Correlations within a centered factor are fixed by the contrast,
-#'    \eqn{-1/(K-1)} for two of \eqn{K} levels. They are not listed, and neither
-#'    are correlations that the structure sets to zero.
-#' 5. A change of the origin adds the coefficients of other terms to a level. In
-#'    `.same_variance()` the levels keep one SD if their weights have equal
-#'    lengths in every group of columns with a common SD and no covariances
-#'    between these groups enter. Otherwise the SD and the multiple correlation are
-#'    in `omitted`.
+#' 3. `.covariance_form()` writes \eqn{xGy^\top} as a linear form of the free
+#'    parameters of \eqn{G}, the variances of the units and the covariances
+#'    between two units of a correlated block. A zero form is a correlation that the
+#'    structure sets to zero. Levels with equal forms of their variances have one SD.
+#'    Their correlations are then fixed by the contrast at \eqn{-1/(K-1)}. Both are
+#'    left out.
+#' 4. In other units the slope deviations of `f:x` add to those of `f`. With a
+#'    correlation between the two, the SDs differ between the levels, and each
+#'    level has a row. The correlation of two levels is then estimated and listed.
+#' 5. The multiple correlation \eqn{R} of \eqn{x^\top u} with the columns \eqn{Yu} of a factor is
+#'    \deqn{R^2=\frac{c^\top V^+c}{x^\top Gx},\quad c=YGx,\quad V=YGY^\top.}
+#'    It does not depend on the contrast. Gaussian elimination of \eqn{V} adds the squared
+#'    covariance with each new direction over its variance and skips directions
+#'    without variance.
 #'
 #' @section What must not change:
-#' The prior of \eqn{\sigma} belongs to the contrast columns in both codings.
+#' The prior of \eqn{\sigma} belongs to the contrast columns in both codings. The root
+#' of the sum of squared correlations is the multiple correlation only for
+#' uncorrelated columns.
 #'
 #' @section Decisions:
 #' `2027-01-01-two-modes-of-factor-summaries`,
+#' `2027-01-01-formula-parsing-changes-treatment-factors-only`,
 #' `2026-10-30-centered-factors-are-exchangeable-units`
 #'
 #' @section Checks:
@@ -313,13 +334,18 @@ NULL
 #' List the quantities that summaries report for the random coefficients of a
 #' design, evaluate them in posterior draws and obtain their priors.
 #'
-#' @param design A design from [bt_design()] of the random coefficients.
+#' @param design A design from [bt_design()] of the reported random coefficients.
 #' @param structure Use `"us"` for correlated coefficients, `"diag"` for
-#'   uncorrelated ones and `"id"` for uncorrelated ones with one SD.
+#'   uncorrelated ones and `"id"` for uncorrelated ones with one SD, one value
+#'   for each design in `fitted`.
 #' @param coding Use `"effects"` for the deviations of factor levels or `"raw"`
 #'   for the coefficients of the design columns.
-#' @param basis Matrix that maps the fitted coefficients to the reported units,
-#'   such as [bt_basis()]. The default keeps the fitted coefficients.
+#' @param basis Matrix that maps the fitted coefficients, its columns, to those of
+#'   `design`, its rows, such as the basis of [bt_original_design()]. By default
+#'   `design` is the fitted one.
+#' @param fitted List of the designs of the fitted random effects, whose
+#'   coefficients are the columns of `basis` in turn. Effects of different designs are
+#'   independent.
 #'
 #' @details
 #' The levels of a centered factor have one standard deviation `f` of their
@@ -330,78 +356,103 @@ NULL
 #' `-1/(K-1)` for `K` levels and are not listed. The raw coding has the standard
 #' deviation and the correlations of each design column, `f{1}`.
 #'
-#' In other units the levels of a factor can have different standard deviations,
-#' because a change of the origin adds the coefficients of an interaction to them.
-#' The factor then has no standard deviation or multiple correlation of its own.
+#' In original units of centered predictors, a coefficient is its value where the predictors
+#' are zero. This adds the fitted coefficients of interactions to those of lower-order
+#' terms. The levels of a factor can then have different standard deviations. Each level has
+#' its own, `f[dif: a]`, and the correlations between the levels are listed.
+#' Uncorrelated effects can be correlated in these units.
 #'
 #' @returns `bt_random_coefficients()` returns a list with a record for each
 #'   quantity: its type (`"sd"`, `"cor"` or `"total"`), the names of the
 #'   coefficients in `term`, the weights `left` and `right` of the fitted
-#'   coefficients, and the fitted columns `own` of each coefficient in `term`. Its
-#'   attribute `omitted` has the type and the names of the standard deviations and
-#'   multiple correlations that have no single value in these units. `bt_random_units()` returns the units of centered factors for
+#'   coefficients, and for each name in `term` the fitted coefficients `own` of this name, or
+#'   those that contribute to it if it was `added` by a change of units.
+#'   `bt_random_units()` returns the units of centered factors for
 #'   the argument `units` of [bt_covariance()].
-#' @seealso [bt_coefficients()], [bt_covariance()]
+#' @seealso [bt_coefficients()], [bt_covariance()], [bt_derived_law()]
 #' @examples
 #' data <- expand.grid(f = factor(c("a", "b", "c")), x = 1:4)
 #' design <- bt_design(~ f, data, contrast = "meandif", random = TRUE)
 #' quantities <- bt_random_coefficients(design)
 #' vapply(quantities, function(q) paste0(q$type, "(", toString(q$term), ")"), "")
+#' # In original units with independent intercepts and slopes
+#' fitted <- list(bt_design(~ 1, data, random = TRUE), bt_design(~ 0 + x, data, random = TRUE))
+#' original <- bt_original_designs(fitted, data)[[1]]
+#' quantities <- bt_random_coefficients(original$design, c("us", "us"), basis = original$basis,
+#'   fitted = fitted)
+#' vapply(quantities, function(q) paste0(q$type, "(", toString(q$term), ")"), "")
 #' @rdname bt_random_coefficients
 #' @order 1
-bt_random_coefficients <- function(design, structure = c("us", "diag", "id"), coding = c("effects", "raw"),
-                                   basis = diag(length(design$ids))) {
+bt_random_coefficients <- function(design, structure = "us", coding = c("effects", "raw"), basis = NULL, fitted = list(design)) {
   .design_check(design)
-  structure <- match.arg(structure)
   coding <- match.arg(coding)
-  p <- length(design$ids)
-  if (!is.matrix(basis) || !is.numeric(basis) || ncol(basis) != p || nrow(basis) < p || any(!is.finite(basis))) {
-    .model_stop("Supply one finite row of 'basis' per random coefficient.")
+  if (!is.list(fitted) || inherits(fitted, "bt_design") || !length(fitted)) .model_stop("Supply a list of the fitted designs.")
+  for (own in fitted) .design_check(own)
+  if (!is.character(structure) || length(structure) != length(fitted) || !all(structure %in% c("us", "diag", "id"))) {
+    .model_stop("Use the structure 'us', 'diag' or 'id' for each fitted design.")
   }
-  basis <- unname(basis[seq_len(p), , drop = FALSE])
+  size <- sum(lengths(lapply(fitted, `[[`, "ids")))
+  if (is.null(basis)) basis <- diag(size)
+  if (!is.matrix(basis) || !is.numeric(basis) || ncol(basis) != size || nrow(basis) != length(design$ids) || any(!is.finite(basis))) {
+    .model_stop("Supply a finite 'basis' with a row for each coefficient of 'design' and a column for each fitted coefficient.")
+  }
+  basis <- unname(basis)
+  units <- .random_units(fitted, structure)
+  zero <- function(x, y) all(.covariance_form(x, y, units) == 0)
+  # The fitted coefficients with the predictors and levels of a reported one
+  keys <- function(design) {
+    cells <- bt_coefficients(design, "raw")$cells
+    unname(vapply(split(paste(cells$predictor, cells$level), cells$row), function(axes) paste(sort(axes), collapse = ":"), ""))
+  }
+  names <- keys(design)
+  known <- unlist(lapply(fitted, keys))
   elements <- .random_elements(design)
-  groups <- if (structure == "id") list(seq_len(p)) else lapply(elements, `[[`, "columns")
   if (coding == "raw") {
     labels <- bt_coefficients(design, "raw")$labels
-    elements <- lapply(seq_len(p), function(j) {
+    elements <- lapply(seq_along(design$ids), function(j) {
       list(columns = j, label = labels[j], cells = labels[j], weights = matrix(1), centered = FALSE)
     })
   }
   elements <- lapply(elements, function(own) {
     own$rows <- own$weights %*% basis[own$columns, , drop = FALSE]
+    own$single <- .same_variance(own$rows, units)
+    own$fitted <- which(known %in% names[own$columns])
+    own$added <- !length(own$fitted)
+    if (own$added) own$fitted <- which(colSums(basis[own$columns, , drop = FALSE] != 0) > 0)
     own
   })
-  single <- vapply(elements, function(own) .same_variance(own$rows, groups, structure), NA)
-  sds <- lapply(elements[single], function(own) {
-    list(type = "sd", term = own$label, left = own$rows[1L, , drop = FALSE], own = list(own$columns))
-  })
-  omitted <- lapply(elements[!single], function(own) list(type = "sd", term = own$label))
+  sds <- do.call(c, lapply(elements, function(own) {
+    lapply(if (own$single) 1L else seq_along(own$cells), function(k) {
+      list(type = "sd", term = if (own$single) own$label else own$cells[k], left = own$rows[k, , drop = FALSE],
+           own = list(own$fitted), added = own$added)
+    })
+  }))
   pairs <- list()
-  for (j in seq_along(elements)) for (i in seq_len(j - 1L)) {
+  add <- function(type, term, left, right, sides) {
+    pairs[[length(pairs) + 1L]] <<- list(type = type, term = term, left = left, right = right,
+                                         own = lapply(sides, `[[`, "fitted"), added = any(vapply(sides, `[[`, NA, "added")))
+  }
+  for (j in seq_along(elements)) for (i in seq_len(j)) {
     left <- elements[[i]]
     right <- elements[[j]]
+    if (i == j && left$single) next
     # The factor with more columns comes second, as in the multiple correlation.
     if (left$centered && (!right$centered || length(left$columns) > length(right$columns))) {
       left <- elements[[j]]
       right <- elements[[i]]
     }
     for (a in seq_along(left$cells)) for (b in seq_along(right$cells)) {
-      if (.zero_covariance(left$rows[a, ], right$rows[b, ], groups, structure)) next
-      pairs[[length(pairs) + 1L]] <- list(type = "cor", term = c(left$cells[a], right$cells[b]),
-                                          left = left$rows[a, , drop = FALSE], right = right$rows[b, , drop = FALSE],
-                                          own = list(left$columns, right$columns))
+      if (i == j && a >= b || zero(left$rows[a, ], right$rows[b, ])) next
+      add("cor", c(left$cells[a], right$cells[b]), left$rows[a, , drop = FALSE], right$rows[b, , drop = FALSE], list(left, right))
     }
-    if (right$centered && length(left$columns) == 1L) {
+    if (i != j && right$centered && length(left$columns) == 1L) {
       x <- basis[left$columns, , drop = FALSE]
       directions <- basis[right$columns, , drop = FALSE]
-      if (all(apply(directions, 1L, .zero_covariance, y = x[1L, ], groups = groups, structure = structure))) next
-      total <- list(type = "total", term = c(left$label, right$label))
-      if (.same_variance(directions, groups, structure, TRUE)) {
-        pairs[[length(pairs) + 1L]] <- c(total, list(left = x, right = directions, own = list(left$columns, right$columns)))
-      } else omitted[[length(omitted) + 1L]] <- total
+      if (all(apply(directions, 1L, zero, y = x[1L, ]))) next
+      add("total", c(left$label, right$label), x, directions, list(left, right))
     }
   }
-  structure(c(sds, pairs), omitted = omitted)
+  c(sds, pairs)
 }
 
 #' @param quantity One record of `bt_random_coefficients()`.
@@ -410,24 +461,35 @@ bt_random_coefficients <- function(design, structure = c("us", "diag", "id"), co
 #' @rdname bt_random_coefficients
 #' @order 3
 bt_random_values <- function(quantity, covariance) {
-  correlation <- function(x, y) {
-    vx <- covariance(x, x)
-    vy <- covariance(y, y)
-    out <- rep(NA_real_, length(vx))
-    defined <- vx > 0 & vy > 0
-    out[defined] <- covariance(x, y)[defined] / (sqrt(vx[defined]) * sqrt(vy[defined]))
-    out
+  x <- quantity$left[1L, ]
+  variance <- covariance(x, x)
+  if (any(variance < 0, na.rm = TRUE)) .model_stop("Negative variance of a random coefficient.", "BayesTools_numerical_error")
+  if (quantity$type == "sd") return(sqrt(variance))
+  defined <- variance > 0
+  if (quantity$type == "cor") {
+    y <- quantity$right[1L, ]
+    other <- covariance(y, y)
+    value <- covariance(x, y) / (sqrt(variance) * sqrt(other))
+    # Rounding can move a correlation of one past it.
+    return(ifelse(defined & other > 0, pmin(1, pmax(-1, value)), NA_real_))
   }
-  switch(quantity$type,
-    sd = {
-      variance <- covariance(quantity$left[1L, ], quantity$left[1L, ])
-      if (any(variance < 0, na.rm = TRUE)) .model_stop("Negative variance of a random coefficient.", "BayesTools_numerical_error")
-      sqrt(variance)
-    },
-    cor = correlation(quantity$left[1L, ], quantity$right[1L, ]),
-    total = sqrt(Reduce(`+`, lapply(seq_len(nrow(quantity$right)), function(k) {
-      correlation(quantity$left[1L, ], quantity$right[k, ])^2
-    }))))
+  rows <- quantity$right
+  k <- nrow(rows)
+  cross <- lapply(seq_len(k), function(i) covariance(x, rows[i, ]))
+  V <- lapply(seq_len(k), function(i) lapply(seq_len(k), function(j) if (j >= i) covariance(rows[i, ], rows[j, ])))
+  size <- lapply(seq_len(k), function(i) V[[i]][[i]])
+  explained <- numeric(length(variance))
+  for (i in seq_len(k)) {
+    pivot <- V[[i]][[i]]
+    keep <- pivot > 1e-12 * size[[i]]
+    by <- ifelse(keep, 1 / ifelse(keep, pivot, 1), 0)
+    explained <- explained + cross[[i]]^2 * by
+    for (j in seq_len(k)[seq_len(k) > i]) {
+      cross[[j]] <- cross[[j]] - V[[i]][[j]] * cross[[i]] * by
+      for (m in j:k) V[[j]][[m]] <- V[[j]][[m]] - V[[i]][[j]] * V[[i]][[m]] * by
+    }
+  }
+  ifelse(defined & Reduce(`+`, size) > 0, sqrt(pmin(1, explained / variance)), NA_real_)
 }
 
 # MODEL AND ESTIMAND: ask the maintainer before changing them.
@@ -438,12 +500,12 @@ bt_random_values <- function(quantity, covariance) {
 #' `bt_random_coefficients()` for tests and prior plots.
 #'
 #' @section Model and estimand of projected priors:
-#' For an SD return the SD component \eqn{\sigma_j} of the plan and the factor
+#' For an SD of one unit return the SD component \eqn{\sigma_j} of the plan and the factor
 #' \eqn{\|w\|} of the reported SD \eqn{\sigma_j\|w\|}. For correlations consider a
-#' \eqn{p}-column LKJ law of shape \eqn{\eta} whose columns of a factor form an
-#' identity block of size \eqn{k}. The targets are the signed correlation of a
-#' coefficient with one direction of the factor and its multiple correlation
-#' \eqn{T=\|r\|} with the whole factor.
+#' \eqn{p}-column LKJ law of shape \eqn{\eta} in which the columns of each factor form an
+#' identity block. The targets are the signed correlation of two linear combinations
+#' without a common unit and the multiple correlation \eqn{T=\|r\|} of such a
+#' combination with \eqn{k} others.
 #'
 #' @section Derivation:
 #' 1. The joint density does not depend on the order of the columns. Put the
@@ -457,53 +519,64 @@ bt_random_values <- function(quantity, covariance) {
 #' 3. The density depends on the length of \eqn{r} only, so a projection on any
 #'    unit vector has the law of one coordinate, \eqn{2U-1} with
 #'    \eqn{U\sim\mathrm{Beta}(a,a)}, \eqn{a=\eta+(p-2)/2}.
-#' 4. Two coefficients without an LKJ law have a scalar correlation. The signs of
+#' 4. Integrating out a column of a unit adds 1/2 to the shape, as for other columns. The
+#'    directions of different units therefore act as independent uniform directions in
+#'    \eqn{p+2\eta-1} dimensions. A combination of some of them is again a uniform direction
+#'    that is independent of the others, whatever the SDs are. Steps 2 and 3
+#'    hold for it with \eqn{k} the rank of `right`.
+#' 5. Two coefficients without an LKJ law have a scalar correlation. The signs of
 #'    the weights reverse it. Its absolute value is uniform on \eqn{[0,1]} for a
 #'    uniform law on \eqn{[-1,1]}, and a point stays a point.
+#' 6. All other quantities depend on the ratio of SDs. Their laws come from
+#'    `bt_derived_law()` with the SDs of the package.
 #'
 #' @section What must not change:
 #' Use the coefficient dimension \eqn{p} for the LKJ law and \eqn{k} for the
-#' radial law. Refuse weights that mix SD components, because their prior depends
-#' on the ratio of the SDs.
+#' radial law. Two quantities with a common unit have no law that is free of the SDs.
 #'
 #' @section Decisions:
 #' `2026-10-30-centered-factors-are-exchangeable-units`,
-#' `2027-01-01-two-modes-of-factor-summaries`
+#' `2027-01-01-two-modes-of-factor-summaries`,
+#' `2027-01-01-formula-parsing-changes-treatment-factors-only`
 #'
 #' @section Checks:
-#' `tests/testthat/test-coefficient-coding.R`
+#' `tests/testthat/test-coefficient-coding.R`,
+#' `research/converted-random-effects` of BayesToolsVerse
 #' @name bt_random_law
 #' @noRd
 NULL
-#' @param plan A [bt_covariance()] plan of the same design.
+#' @param plans List with the [bt_covariance()] plan of each fitted design, or the plan
+#'   of a single one.
 #' @returns `bt_random_values()` returns a vector of draws. Undefined
-#'   correlations are missing. `bt_random_law()` returns for a standard deviation the `component`
-#'   of `plan$sd_labels` and its `multiplier`. For a correlation it returns a
+#'   correlations are missing. `bt_random_law()` returns for a standard deviation of one unit the
+#'   `plan` in `plans`, the `component` of its `sd_labels` and the `multiplier`. For a
+#'   correlation with a prior that does not depend on the standard deviations, it returns a
 #'   `law` with a `slope` and a `shift`, and `root = TRUE` if the quantity is the
-#'   square root of a variable with this law. It signals
-#'   `BayesTools_random_prior_unavailable` if the prior is not available.
+#'   square root of a variable with this law. It returns `NULL` for the other
+#'   quantities. [bt_derived_law()] computes their priors.
 #' @rdname bt_random_coefficients
 #' @order 4
-bt_random_law <- function(quantity, plan) {
-  refuse <- function(...) .model_stop(paste0(...), "BayesTools_random_prior_unavailable")
-  component <- function(weights) {
-    own <- unique(plan$sd_index[colSums(weights != 0) > 0])
-    if (length(own) != 1L) {
-      refuse("The quantity ", quantity$type, "(", toString(quantity$term),
-             ") combines coefficients with different standard deviations and has no prior of its own in these units.")
-    }
-    own
-  }
+bt_random_law <- function(quantity, plans) {
+  if (inherits(plans, "bt_covariance")) plans <- list(plans)
+  size <- vapply(plans, function(plan) length(plan$labels), 0L)
+  owner <- rep(seq_along(plans), size)
+  # A homogeneous block has one SD.
+  component <- unlist(lapply(plans, function(plan) if (plan$type == "id") rep(1L, length(plan$labels)) else plan$sd_index))
+  used <- function(weights) which(colSums(weights != 0) > 0)
+  units <- function(weights) unique(data.frame(plan = owner, component = component)[used(weights), ])
+  left <- units(quantity$left)
   if (quantity$type == "sd") {
-    return(list(component = component(quantity$left), multiplier = sqrt(sum(quantity$left^2))))
+    if (nrow(left) != 1L) return(NULL)
+    return(list(plan = left$plan, component = left$component, multiplier = sqrt(sum(quantity$left^2))))
   }
-  if (component(quantity$left) == component(quantity$right)) {
-    refuse("The correlation of ", toString(quantity$term), " is fixed by the contrast.")
-  }
+  right <- units(quantity$right)
+  if (length(unique(c(left$plan, right$plan))) != 1L || any(left$component %in% right$component)) return(NULL)
+  plan <- plans[[left$plan[1L]]]
+  inside <- owner == left$plan[1L]
+  p <- sum(inside)
   eta <- plan$lkj_eta
-  p <- length(plan$labels)
   if (is.null(eta)) {
-    if (is.null(plan$cor_id)) refuse("The coefficients ", toString(quantity$term), " have no correlation parameter.")
+    if (is.null(plan$cor_id) || p != 2L) return(NULL)
     law <- plan$laws[[plan$cor_id]]
     if (quantity$type == "cor") {
       return(list(law = law, slope = sign(sum(quantity$left) * sum(quantity$right)), shift = 0, root = FALSE))
@@ -512,12 +585,29 @@ bt_random_law <- function(quantity, plan) {
       law <- prior("point", list(abs(law$parameters$location)))
     } else if (identical(law$distribution, "uniform") && law$lower == -1 && law$upper == 1) {
       law <- prior("uniform", list(0, 1))
-    } else refuse("The multiple correlation has no simple prior for this law of the correlation.")
+    } else return(NULL)
     return(list(law = law, slope = 1, shift = 0, root = FALSE))
   }
   if (quantity$type == "total") {
-    k <- nrow(quantity$right)
+    k <- qr(quantity$right)$rank
     return(list(law = prior("beta", list(k / 2, eta + (p - k - 1) / 2)), slope = 1, shift = 0, root = TRUE))
   }
   list(law = prior("beta", as.list(rep(eta + (p - 2) / 2, 2L))), slope = 2, shift = -1, root = FALSE)
+}
+
+#' @param quantities Records of standard deviations from `bt_random_coefficients()`.
+#' @returns `bt_random_shares()` returns the `total` standard deviation of the
+#'   coefficients, the root of the average of their variances, and the matrix `shares` of
+#'   the part of each in the sum of the variances, with a row per draw.
+#' @rdname bt_random_coefficients
+#' @order 5
+bt_random_shares <- function(quantities, covariance) {
+  if (!length(quantities) || !all(vapply(quantities, function(quantity) identical(quantity$type, "sd"), NA))) {
+    .model_stop("Supply the records of standard deviations.")
+  }
+  variance <- vapply(quantities, function(quantity) bt_random_values(quantity, covariance)^2,
+                     numeric(length(covariance(quantities[[1L]]$left[1L, ], quantities[[1L]]$left[1L, ]))))
+  variance <- matrix(variance, ncol = length(quantities), dimnames = list(NULL, vapply(quantities, function(quantity) quantity$term, "")))
+  sum <- rowSums(variance)
+  list(total = sqrt(sum / ncol(variance)), shares = variance / ifelse(sum > 0, sum, NA_real_))
 }
