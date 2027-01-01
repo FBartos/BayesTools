@@ -26,7 +26,7 @@ return `score` $`S=\ell'(0)`$ and `information` $`I=-\ell''(0)`$.
 ```
 
 **Step 2.** For input $`x`$, stack `residual` and `mode` times `inverse` from
-`condition()` as $`T x=(W^{1/2}x-B\hat v_x,H^{-1}\hat v_x)`$.
+`gaussian_detail::condition()` as $`T x=(W^{1/2}x-B\hat v_x,H^{-1}\hat v_x)`$.
 The collapsed quadratic gives $`\|T x\|^2=x^\top C^{-1}x`$.
 
 **Step 3.** The solves are linear, so polarization gives $`S=(Tz)^\top Td`$

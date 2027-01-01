@@ -16,7 +16,7 @@ For fixed parameters outside a gate, take working residuals
 $`r=y-o-X\beta-u e`$ with independent blocks
 $`r_b\sim N(0,V_b)`$. The optional loading `extra_vec` multiplies one
 cluster innovation within each block. Preserve the quadratic form and the
-posterior odds between the transported states of `finite()`.
+posterior odds between the transported states of `Kernel::finite()`.
 
 ## Derivation
 
@@ -49,13 +49,14 @@ e_g^{(1)}=e_g^{(0)}+\Delta_g,\qquad \Delta_g=-h_g^{-1}\sum_{i\in g}w_i u_i X_i\b
 ```
 
 The closed slab does not enter the predictor, so only the open value
-$`\beta^{(1)}`$ counts. The map from $`(z,e^{(0)})`$ to
-$`(\beta^{(1)},e^{(1)})`$ is block triangular with an identity block
-for $`e`$, so its determinant is $`J`$.
+$`\beta^{(1)}`$ counts. With the closed slab $`\beta^{(0)}=m+Dz`$
+the map from $`(\beta^{(0)},e^{(0)})`$ to $`(\beta^{(1)},e^{(1)})`$
+is block triangular with an identity block for $`e`$, so its
+determinant is $`J`$.
 
 **Step 5.** The reverse map inverts the slab and then subtracts the same
 $`\Delta_g`$. Both directions need the same $`y-o`$, loading and
-$`V_b`$, so `finite()` removes the gated columns and the cluster
+$`V_b`$, so `Kernel::finite()` removes the gated columns and the cluster
 term from the predictor before the fit.
 
 **Step 6.** For full graph densities $`\pi_0,\pi_1`$ at the paired states the
