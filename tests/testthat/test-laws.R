@@ -10,7 +10,14 @@ test_that("a scalar law records canonical parameters and physical support", {
   expect_identical(prior("uniform", list(a = 0, b = 1)), prior("unif", list(lower = 0, upper = 1)))
   expect_equal(prior("beta", list(2, 1))$upper, 1)
   expect_identical(prior_factor("mnormal", list(0, 1))$contrast, "meandif")
-  expect_identical(prior_factor("mpoint", list(0), contrast = "dummy")$contrast, "treatment")
+  expect_identical(prior_factor("point", list(0), contrast = "dummy")$contrast, "treatment")
+  # The contrast decides between univariate and multivariate distributions.
+  for (contrast in c("meandif", "orthonormal")) for (case in list(list("normal", list(0, 1)), list("t", list(0, 1, 4)), list("cauchy", list(0, 1)), list("uniform", list(-1, 1)))) {
+    expect_error(prior_factor(case[[1L]], case[[2L]], contrast = contrast), "multivariate", class = "BayesTools_invalid_law")
+  }
+  for (contrast in c("treatment", "independent")) for (case in list(list("mnormal", list(0, 1)), list("mpoint", list(0)), list("mt", list(0, 1, 4)))) {
+    expect_error(prior_factor(case[[1L]], case[[2L]], contrast = contrast), class = "BayesTools_invalid_law")
+  }
   mt <- prior_factor("mt", list(0, 1, 4))
   expect_identical(mt$scale, prior("invchi", list(1, 4)))
   expect_identical(mt$factor_law, prior("t", list(0, 1, 4)))

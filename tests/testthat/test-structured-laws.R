@@ -181,21 +181,45 @@ test_that("interactions refuse priors that depend on the order of the levels of 
   expect_identical(expand(shifted, two), shifted)
   expect_error(expand(points(2), two), class = bad)
   expect_error(expand(mixture(prior("normal", list(-.3, .1)), prior("normal", list(.3, .2))), two), class = bad)
-  # A scalar prior of a main effect has the coordinates of the formula.
-  main <- function(law, term) bt_expand_priors(bt_design(~ f + h, d, contrast = "meandif"), stats::setNames(list(law), term))
-  expect_error(main(prior("cauchy", list(0, .5)), "f"), class = bad)
-  expect_named(main(prior("cauchy", list(0, .5)), "mu_f[1]"), "mu_f[1]")
-  expect_named(main(prior("normal", list(0, .5)), "f"), c("mu_f[1]", "mu_f[2]"))
-  expect_named(main(prior("normal", list(0, .5), list(0, Inf)), "h"), "mu_h")
-  expect_error(main(normals, "f"), class = bad)
-  # a flat prior is the same for every order
-  expect_named(main(prior_jeffreys("location"), "f"), c("mu_f[1]", "mu_f[2]"))
   # equal truncated uniform laws
   uniform <- function(...) prior("uniform", ...)
   halves <- bt_mixture(list(uniform(list(-1, 1), list(-1, 0)), uniform(list(-1, 1), list(0, 1))))
   for (law in list(uniform(list(-1, 1)), uniform(list(-1, 2), list(-1, 1)), halves)) expect_true(.symmetric_law(law))
   expect_false(.symmetric_law(uniform(list(-1, 1), list(-1, .5))))
   expect_named(bt_expand_priors(bt_design(~ f + h, d, contrast = three), list(h = positive)), "mu_h")
+})
+
+test_that("the contrasts of a term decide between univariate and multivariate priors", {
+  d <- expand.grid(f = factor(letters[1:3]), h = factor(c("u", "v")), x = 1:3)
+  expand <- function(law, term, contrast) {
+    bt_expand_priors(bt_design(~ f * h + f * x + h * x, d, contrast = contrast), stats::setNames(list(law), term))
+  }
+  bad <- "BayesTools_contrast_prior"
+  univariate <- list(prior("normal", list(0, .5)), prior("normal", list(.2, .5)), prior("normal", list(0, .5), list(0, Inf)),
+                     prior("t", list(0, .5, 4)), prior("cauchy", list(0, .5)), prior("laplace", list(0, .5)), prior("uniform", list(-1, 1)),
+                     bt_mixture(list(prior("normal", list(0, .1)), prior("normal", list(0, 1)))))
+  shared <- list(prior("point", list(0)), prior_jeffreys("location"), prior_regularized("lasso", 1))
+  terms <- c("f", "h", "f:h", "f:x", "h:x")   # 'h' has two levels
+  for (contrast in c("meandif", "orthonormal")) {
+    multivariate <- list(prior_factor("mnormal", list(0, .5), contrast = contrast), prior_factor("mt", list(0, .5, 4), contrast = contrast),
+                         prior_factor("mcauchy", list(0, .5), contrast = contrast))
+    for (term in terms) {
+      for (law in c(univariate, list(prior_factor("normal", list(0, .5), contrast = "treatment")))) {
+        expect_error(expand(law, term, contrast), "multivariate prior", class = bad)
+      }
+      for (law in c(multivariate, shared)) expect_identical(unique(unname(expand(law, term, contrast))), list(law))
+      for (other in c("treatment", "independent")) for (law in multivariate) {
+        expect_error(expand(law, term, other), "univariate prior", class = bad)
+      }
+    }
+  }
+  for (contrast in c("treatment", "independent")) for (term in terms) for (law in c(univariate, shared)) {
+    expect_identical(unique(unname(expand(law, term, contrast))), list(law))
+  }
+  # Numeric terms and coefficients named by their ID have no such rule.
+  expect_named(expand(univariate[[3L]], "x", "meandif"), "mu_x")
+  expect_named(expand(univariate[[5L]], "mu_f[1]", "meandif"), "mu_f[1]")
+  expect_error(expand(prior("laplace", list(0, 1)), "f", "meandif"), "prior_regularized", class = bad)
 })
 
 test_that("a mixture with a point at zero is a gate of its other components", {

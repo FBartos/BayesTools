@@ -148,18 +148,21 @@ NULL
 #' identical names. Allocation draws remain defined when
 #' the inclusion gate is closed.
 #'
-#' In an interaction of factors, the coordinates of a centered factor depend on
-#' the order of its levels. Treatment and independent priors of such a term need
-#' an untruncated normal law with mean zero or a point at zero. This also
-#' applies to a scalar [prior()] assigned to a term with a centered
-#' factor of more than two levels. When all centered factors have two
-#' levels, any law symmetric about zero is allowed. A single
-#' binary factor can have a directional prior on its contrast, including
-#' in an interaction with numeric predictors. Each coordinate of a
-#' [bt_mixture()] has its own component. For a term with centered factors
-#' a mixture therefore requires those factors to be binary. `bt_expand_priors()` refuses
-#' other laws and ordered priors with a `BayesTools_basis_dependent_prior`
-#' condition. A flat \code{\link{prior_jeffreys}} is the same in every basis and is accepted.
+#' The contrasts of a term decide which priors `bt_expand_priors()` accepts for it.
+#' Terms with mean-difference or orthonormal contrasts need [prior_factor()] with an
+#' `"mnormal"`, `"mt"` or `"mcauchy"` distribution, terms with treatment or
+#' independent contrasts a univariate prior. This includes factors with two
+#' levels and interactions with numeric predictors. Priors are never converted.
+#' A point at zero, a flat \code{\link{prior_jeffreys}} and [prior_regularized()]
+#' are defined for all of these contrasts. Other priors are refused with a
+#' `BayesTools_contrast_prior` condition.
+#'
+#' An interaction of factors with both kinds of contrasts also accepts a
+#' univariate normal prior with mean zero. If all its centered factors have two
+#' levels, any univariate prior that is symmetric about zero is accepted. Each
+#' coordinate of a [bt_mixture()] has its own component, so that a mixture needs
+#' centered factors with two levels. Other priors of these terms depend on the
+#' order of the levels and are refused with a `BayesTools_basis_dependent_prior` condition.
 #'
 #' Centered factors share a local scale across their exchangeable coordinates.
 #' Treatment and independent coding give one unit per coordinate, including
@@ -542,13 +545,15 @@ prior_g <- function(g = prior("invgamma", list(1/2, 1/16)), terms = NULL, sigma 
 # Record the decision in BayesToolsVerse (.agents/decisions/).
 #' Invariance of priors on centered factor coordinates
 #'
-#' `.check_basis_invariance()` screens term declarations in `bt_expand_priors()`.
+#' `.check_term_priors()` screens term declarations in `bt_expand_priors()`. It
+#' uses this rule for interactions of centered with treatment or independent
+#' factors. `.contrast_prior()` decides about all other terms.
 #'
 #' @section Model and estimand of basis invariance:
 #' Exchangeability means that permuting levels preserves the law of the
 #' effects \eqn{B\beta}. For a centered basis \eqn{B}, the package uses a
 #' stronger sufficient condition, invariance under every orthogonal change
-#' \eqn{B\mapsto BQ}. A lone binary factor may have a directional prior.
+#' \eqn{B\mapsto BQ}.
 #'
 #' @section Derivation:
 #' 1. In one dimension the only change is a sign. `.symmetric_law()` reflects
@@ -565,12 +570,14 @@ prior_g <- function(g = prior("invgamma", list(1/2, 1/16)), terms = NULL, sigma 
 #'
 #' @section What must not change:
 #' Independent component choices per coordinate do not give a common scale.
+#' A prior that does not fit the contrasts is refused and never converted.
 #' `bt_expand_priors()` checks scalar term assignments. Direct expansion in
 #' `bt_regression()` checks only laws with a declared contrast. Conditional
 #' laws of variance budgets follow their own contrast rules.
 #'
 #' @section Decisions:
-#' `2026-10-31-centered-contrasts-have-a-fixed-basis`
+#' `2026-10-31-centered-contrasts-have-a-fixed-basis`,
+#' `2027-01-01-contrasts-decide-the-prior-family`
 #'
 #' @section Checks:
 #' `tests/testthat/test-structured-laws.R`.
@@ -606,20 +613,47 @@ prior_g <- function(g = prior("invgamma", list(1/2, 1/16)), terms = NULL, sigma 
   isTRUE(all.equal(weigh(1), weigh(-1)))
 }
 
+# Centered contrasts need a law of the whole vector, other contrasts a law of
+# one coefficient. The declared contrast of a law tells them apart, because
+# prior_factor() accepts only joint laws for centered contrasts.
+.contrast_prior <- function(law, centered) {
+  if (law$distribution == "flat" || law$distribution == "point" && law$lower == 0) return(TRUE)
+  if (inherits(law, "structured_law") && is.null(law$factor_law)) return(!centered || law$distribution != "ordered")
+  joint <- !is.null(law$contrast) && law$contrast %in% c("meandif", "orthonormal")
+  joint == centered
+}
+
+.stop_contrast_prior <- function(term, law, axes, coding) {
+  contrast <- coding[[axes[1L]]]
+  label <- paste0("The ", paste(unique(coding[axes]), collapse = " and "), " contrasts of ", paste(axes, collapse = " and "))
+  text <- if (contrast %in% c("meandif", "orthonormal")) {
+    paste0(label, " need a multivariate prior of ", term, ". Use prior_factor() with an \"mnormal\", \"mt\" or \"mcauchy\" ",
+           "distribution and contrast = \"", contrast, "\"",
+           if (law$distribution == "laplace") ", or prior_regularized(\"lasso\")",
+           ". For a shifted, truncated or other univariate prior, use treatment contrasts.")
+  } else {
+    paste0(label, " need a univariate prior of ", term, ". Use prior() or prior_factor() with contrast = \"", contrast, "\".")
+  }
+  .model_stop(text, c("BayesTools_contrast_prior", "BayesTools_structured_law_error"))
+}
+
 # Scalar laws are checked for the terms in 'assigned' only. In a model they can
 # also be the conditional laws of a variance budget, which has its own contrasts.
-# See `.basis_invariant()` for the term-level check.
-.check_basis_invariance <- function(design, laws, assigned = character()) {
+# See `.basis_invariant()` for terms with both kinds of contrasts.
+.check_term_priors <- function(design, laws, assigned = character()) {
   laws <- laws[!vapply(laws, function(law) is.null(law$contrast), logical(1)) | names(laws) %in% assigned]
   for (term in unique(design$terms[design$ids %in% names(laws)])) {
     coding <- design$term_contrast[[term]]
     centered <- names(coding)[coding %in% c("meandif", "orthonormal")]
-    if (!length(centered)) next
+    other <- names(coding)[coding %in% c("treatment", "independent")]
+    if (!length(c(centered, other))) next
+    mixed <- length(centered) && length(coding) > length(centered)
     two_levels <- all(lengths(design$levels[centered]) == 2L)
-    # The difference between two levels, in means or in slopes of numeric
-    # predictors, has a direction that a prior can state.
-    if (length(coding) == 1L && two_levels) next
     for (law in unique(laws[intersect(design$ids[design$terms == term], names(laws))])) {
+      if (!mixed) {
+        if (.contrast_prior(law, length(centered) > 0L)) next
+        .stop_contrast_prior(term, law, if (length(centered)) centered else other, coding)
+      }
       if (.basis_invariant(law, two_levels)) next
       .model_stop(paste0("The prior of ", term, " depends on the order of the levels of ",
         paste(centered, collapse = " and "), ". Use ",
@@ -648,7 +682,7 @@ bt_expand_priors <- function(design, priors) .expand_priors(design, priors, stat
     for (key in names(priors)) {
       if (!inherits(priors[[key]], "bt_law")) .structured_stop(paste("Invalid prior for", key))
     }
-    .check_basis_invariance(design, priors)
+    .check_term_priors(design, priors)
     return(priors)
   }
   wanted <- unique(design$terms)
@@ -705,7 +739,7 @@ bt_expand_priors <- function(design, priors) .expand_priors(design, priors, stat
     default$terms <- unique(design$terms[design$ids %in% ids])
     out[ids] <- rep(list(default), length(ids))
   }
-  .check_basis_invariance(design, out, if (stated) assigned)
+  .check_term_priors(design, out, if (stated) assigned)
   out
 }
 

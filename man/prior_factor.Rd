@@ -13,9 +13,10 @@ prior_factor(
 )
 }
 \arguments{
-\item{distribution}{A scalar distribution from \code{\link[=prior]{prior()}} or one of
-\code{"mnormal"}, \code{"mpoint"}, \code{"mt"} or \code{"mcauchy"}. The first two are aliases
-for \code{"normal"} and \code{"point"}. See the restrictions below.}
+\item{distribution}{The distribution. Mean-difference and orthonormal contrasts need a
+multivariate one: \code{"mnormal"}, \code{"mt"}, \code{"mcauchy"} or \code{"point"} (also
+\code{"mpoint"}). Treatment and independent contrasts need a univariate one of
+\code{\link[=prior]{prior()}}. \code{"flat"} is available for all contrasts.}
 
 \item{parameters}{Parameters of the corresponding normal, point, Student
 or Cauchy distribution for the multivariate names. Otherwise use the
@@ -49,8 +50,7 @@ The design fixes the coding. Under declared coding removing the
 intercept leaves the contrasts unchanged. Use \code{"independent"} for
 one coefficient per level. A plain \code{prior("point", list(0))} fixes
 every coefficient of a term to zero without declaring its contrast.
-See \code{\link[=bt_expand_priors]{bt_expand_priors()}} for restrictions on interactions involving
-centered factors.
+See \code{\link[=bt_expand_priors]{bt_expand_priors()}} for the priors that the contrasts of a term allow.
 
 The centered contrasts (\code{"meandif"} and \code{"orthonormal"}) accept an
 untruncated normal with mean zero, a point at zero, a flat prior
@@ -72,7 +72,7 @@ Use \code{\link[=bt_structured_rng]{bt_structured_rng()}} for simulation on a de
 \examples{
 p1 <- prior_factor(distribution = "mnormal", contrast = "orthonormal",
                    parameters = list(mean = 0, sd = 1))
-prior_factor("normal", list(0, 0.25), contrast = "meandif")
+prior_factor("normal", list(0, 0.25), contrast = "treatment")
 }
 \seealso{
 \code{\link[=prior]{prior()}}, \code{\link[=bt_design]{bt_design()}}, \code{\link[=prior_ordered]{prior_ordered()}}

@@ -925,9 +925,10 @@ NULL
 #' Record how a factor is coded and which prior applies to the coefficients
 #' of its design columns.
 #'
-#' @param distribution A scalar distribution from [prior()] or one of
-#'   `"mnormal"`, `"mpoint"`, `"mt"` or `"mcauchy"`. The first two are aliases
-#'   for `"normal"` and `"point"`. See the restrictions below.
+#' @param distribution The distribution. Mean-difference and orthonormal contrasts need a
+#'   multivariate one: `"mnormal"`, `"mt"`, `"mcauchy"` or `"point"` (also
+#'   `"mpoint"`). Treatment and independent contrasts need a univariate one of
+#'   [prior()]. `"flat"` is available for all contrasts.
 #' @param parameters Parameters of the corresponding normal, point, Student
 #'   or Cauchy distribution for the multivariate names. Otherwise use the
 #'   parameters for [prior()].
@@ -942,8 +943,7 @@ NULL
 #' intercept leaves the contrasts unchanged. Use `"independent"` for
 #' one coefficient per level. A plain `prior("point", list(0))` fixes
 #' every coefficient of a term to zero without declaring its contrast.
-#' See [bt_expand_priors()] for restrictions on interactions involving
-#' centered factors.
+#' See [bt_expand_priors()] for the priors that the contrasts of a term allow.
 #'
 #' The centered contrasts (`"meandif"` and `"orthonormal"`) accept an
 #' untruncated normal with mean zero, a point at zero, a flat prior
@@ -968,7 +968,7 @@ NULL
 #' @examples
 #' p1 <- prior_factor(distribution = "mnormal", contrast = "orthonormal",
 #'                    parameters = list(mean = 0, sd = 1))
-#' prior_factor("normal", list(0, 0.25), contrast = "meandif")
+#' prior_factor("normal", list(0, 0.25), contrast = "treatment")
 prior_factor <- function(distribution, parameters, truncation = list(lower = -Inf, upper = Inf),
                          prior_weights = 1, contrast = "meandif") {
   # A centered Student vector is conditionally isotropic Gaussian.
@@ -992,10 +992,17 @@ prior_factor <- function(distribution, parameters, truncation = list(lower = -In
     factor$factor_law <- prior("t", list(0, p$scale, df), prior_weights = prior_weights)
     return(factor)
   }
-  if (key %in% c("mnorm", "mnormal", "multivariatenormal", "multivariatenorm")) key <- "normal"
-  if (key %in% c("mspike", "mpoint")) key <- "point"
-  law <- prior(key, parameters, truncation, prior_weights)
-  if (contrast %in% c("orthonormal", "meandif")) {
+  centered <- contrast %in% c("orthonormal", "meandif")
+  normal <- key %in% c("mnorm", "mnormal", "multivariatenormal", "multivariatenorm")
+  point <- key %in% c("mspike", "mpoint")
+  if (!centered && (normal || point)) {
+    .law_error(paste0("The ", contrast, " contrasts require a univariate prior distribution."))
+  }
+  law <- prior(if (normal) "normal" else if (point) "point" else key, parameters, truncation, prior_weights)
+  if (centered && !normal && !law$distribution %in% c("point", "flat")) {
+    .law_error(paste0("The ", contrast, " contrasts require a multivariate prior distribution: \"mnormal\", \"mt\" or \"mcauchy\"."))
+  }
+  if (centered) {
     if (law$distribution != "flat" && (!law$distribution %in% c("normal", "point") || law$parameters[[1L]] != 0) ||
         (law$distribution == "normal" && (law$lower != -Inf || law$upper != Inf))) {
       .law_error("Centered factors require an untruncated zero-centered joint law or a zero point.")

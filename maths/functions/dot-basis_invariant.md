@@ -1,21 +1,23 @@
 <!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
 # Invariance of priors on centered factor coordinates
 
-`.check_basis_invariance()` screens term declarations in `bt_expand_priors()`.
+`.check_term_priors()` screens term declarations in `bt_expand_priors()`. It
+uses this rule for interactions of centered with treatment or independent
+factors. `.contrast_prior()` decides about all other terms.
 
 | | |
 | --- | --- |
 | Function | `.basis_invariant()` in [R/structured-laws.R](../../R/structured-laws.R) |
 | Refers to | [`bt_regression()`](bt_regression.md) |
 | Referred to by | none |
-| Name also occurs in | `.check_basis_invariance()` |
+| Name also occurs in | `.check_term_priors()` |
 
 ## Model and estimand of basis invariance
 
 Exchangeability means that permuting levels preserves the law of the
 effects $`B\beta`$. For a centered basis $`B`$, the package uses a
 stronger sufficient condition, invariance under every orthogonal change
-$`B\mapsto BQ`$. A lone binary factor may have a directional prior.
+$`B\mapsto BQ`$.
 
 ## Derivation
 
@@ -34,13 +36,15 @@ $`B\mapsto BQ`$. A lone binary factor may have a directional prior.
 ## What must not change
 
 Independent component choices per coordinate do not give a common scale.
+A prior that does not fit the contrasts is refused and never converted.
 `bt_expand_priors()` checks scalar term assignments. Direct expansion in
 [`bt_regression()`](bt_regression.md) checks only laws with a declared contrast. Conditional
 laws of variance budgets follow their own contrast rules.
 
 ## Decisions
 
-`2026-10-31-centered-contrasts-have-a-fixed-basis`
+`2026-10-31-centered-contrasts-have-a-fixed-basis`,
+`2027-01-01-contrasts-decide-the-prior-family`
 
 ## Checks
 
