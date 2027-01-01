@@ -115,18 +115,23 @@ have separate scale and allocation owners even when their terms have
 identical names. Allocation draws remain defined when
 the inclusion gate is closed.
 
-In an interaction of factors, the coordinates of a centered factor depend on
-the order of its levels. Treatment and independent priors of such a term need
-an untruncated normal law with mean zero or a point at zero. This also
-applies to a scalar \code{\link[=prior]{prior()}} assigned to a term with a centered
-factor of more than two levels. When all centered factors have two
-levels, any law symmetric about zero is allowed. A single
-binary factor can have a directional prior on its contrast, including
-in an interaction with numeric predictors. Each coordinate of a
-\code{\link[=bt_mixture]{bt_mixture()}} has its own component. For a term with centered factors
-a mixture therefore requires those factors to be binary. \code{bt_expand_priors()} refuses
-other laws and ordered priors with a \code{BayesTools_basis_dependent_prior}
-condition. A flat \code{\link{prior_jeffreys}} is the same in every basis and is accepted.
+The contrasts of a term decide which priors \code{bt_expand_priors()} accepts for it.
+Terms with mean-difference or orthonormal contrasts need \code{\link[=prior_factor]{prior_factor()}} with an
+\code{"mnormal"}, \code{"mt"} or \code{"mcauchy"} distribution, terms with treatment or
+independent contrasts a univariate prior. This includes factors with two
+levels and interactions with numeric predictors. Priors are never converted.
+A point at zero, a flat \code{\link{prior_jeffreys}} and \code{\link[=prior_regularized]{prior_regularized()}}
+are defined for all of these contrasts. Other univariate and multivariate
+priors are refused with a \code{BayesTools_contrast_prior} condition. The model
+itself refuses \code{\link[=prior_ordered]{prior_ordered()}} without a cumulative contrast, \code{\link[=prior_g]{prior_g()}}
+for a factor, and a Dirichlet prior of coefficients.
+
+An interaction of factors with both kinds of contrasts also accepts a
+univariate normal prior with mean zero. If all its centered factors have two
+levels, any univariate prior that is symmetric about zero is accepted. Each
+coordinate of a \code{\link[=bt_mixture]{bt_mixture()}} has its own component, so that a mixture needs
+centered factors with two levels. Other priors of these terms depend on the
+order of the levels and are refused with a \code{BayesTools_basis_dependent_prior} condition.
 
 Centered factors share a local scale across their exchangeable coordinates.
 Treatment and independent coding give one unit per coordinate, including

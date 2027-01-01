@@ -793,8 +793,9 @@ bt_r2_coefficients <- function(program, budget, term, scale = 1) {
   if (!length(leaf)) .r2_stop("The budget has no fixed part of ", term, ".")
   probability <- budget$leaves$probability[leaf]
   kernel <- budget$kernels[[term]]
-  program$primitive(budget$leaves$id[leaf], if (kernel == "laplace") prior("laplace", list(0, 1 / sqrt(2))) else prior("normal", list(0, 1)),
-                    probability)
+  # The budget has its own contrasts, so that its conditional laws are not term priors.
+  law <- if (kernel == "laplace") prior("laplace", list(0, 1 / sqrt(2))) else prior("normal", list(0, 1))
+  program$primitive(budget$leaves$id[leaf], structure(law, conditional = TRUE), probability)
   amount <- budget$leaves$amount[leaf]
   # The joint sampler of a budget needs an effect of each of its coordinates
   # on the likelihood in the graph, also when their terms are excluded.

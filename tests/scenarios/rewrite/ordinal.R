@@ -22,6 +22,7 @@ fit_block <- function(dat, treatment, trend, group, type, mean_centered = FALSE)
   design <- bt_design(reformulate(terms, intercept = !mean_centered), dat, scale = TRUE, contrast = codes)
   laws <- c(setNames(rep(list(unit), 1 + length(terms)), c("intercept", terms)),
             list(sigma = half, tau = half))
+  laws[setdiff(terms, "temp")] <- list(prior_factor("mnormal", list(0, 1), contrast = "meandif"))
   if (type %in% c("ordered", "spike")) laws[[trend]] <- prior_ordered(unit)
   absent <- if (type == "spike") setNames(list(prior("point", list(0))), trend) else list()
   groups <- as.integer(group)
