@@ -1,6 +1,4 @@
-// Standalone chain of the updates in normal_sweep.h for a fixed Gaussian
-// likelihood. The package tests compare it with enumeration and numerical
-// integration.
+// Standalone test of `Sweep::run()`.
 #define R_NO_REMAP
 #include <R.h>
 #include <Rinternals.h>
@@ -12,8 +10,7 @@
 
 namespace {
 
-// Independent gates, and scales whose square is inverse gamma (a, b), or
-// fixed at one for a = 0.
+// See `bt_normal_chain()` for the test priors and their log densities.
 struct TestLaws {
   std::vector<double> log_odds, a, b;
   bt::r::RNative& rng;
@@ -28,9 +25,50 @@ struct TestLaws {
 
 }  // namespace
 
-// columns: list(at, base, mean, raw); units: list of 0-based columns;
-// scales: list of list(columns, df, a, b), with df = -1 for a Laplace prior; 'gram' has zero length for
-// independent coefficients.
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
+//' Standalone chain for a fixed Gaussian likelihood
+//'
+//' Exercises `Sweep::run()` with independent inclusion and scale priors.
+//'
+//' @section Model and estimand of the test chain:
+//' For fixed `P`, `g` and residual `sd`, preserve the posterior of
+//' `Sweep::run()`. Finite `odds` entries are independent Bernoulli log
+//' odds, and ungated units are always open. For positive shape and scale
+//' an explicit multiplier has \eqn{v=s^2\sim\mathrm{InvGamma}(a,b)}.
+//' The stated fixed case \eqn{a=0} would give a point mass at \eqn{s=1}.
+//' For latent scales `df` is positive for Student and negative for Laplace.
+//'
+//' @section Derivation:
+//' 1. `TestLaws` returns log odds for one gate. Exchanging two gates
+//'    subtracts the old log odds from the new ones.
+//' 2. With `at` \eqn{t=\log s}, \eqn{dv/dt=2v} gives
+//'    \deqn{p(t)=2 b^a\exp(-2at-b e^{-2t})/\Gamma(a).}
+//'    `prior` omits the constant. `draw` uses
+//'    \eqn{t=(\log b-\log X)/2} for \eqn{X\sim\mathrm{Gamma}(a,1)}.
+//' 3. Alternate sweep directions. Each output column holds unit flags,
+//'    log scales and standardized coefficients in that order.
+//'
+//' @section What must not change:
+//' `TestLaws` has no branch for that point mass. Omit a fixed multiplier
+//' of one from `scales`. Latent scales use `Scale::log_density()` and
+//' ignore `a` and `b`.
+//'
+//' @section Decisions:
+//' None recorded
+//'
+//' @section Checks:
+//' * `tests/testthat/test-normal-sweep.R`
+//' * `tests/testthat/test-maths-normal-scales.R`
+//' @param columns List of zero-based design indices `at`, `base`, `mean` and `raw`.
+//' @param units List of vectors of zero-based column indices.
+//' @param odds Log odds by unit, infinite for always open.
+//' @param scales One list of `columns`, `df`, `a` and `b` per multiplier.
+//' @param gram Prior Gram matrix in column order, empty for independence.
+//' @param P,g Likelihood precision and score.
+//' @param sd Residual standard deviation.
+//' @param n_ Number of sweeps.
+//' @noRd
 extern "C" SEXP bt_normal_chain(SEXP columns, SEXP units, SEXP odds, SEXP scales, SEXP gram, SEXP P, SEXP g, SEXP sd, SEXP n_) {
   using namespace bt::normal;
   using bt::r::field;

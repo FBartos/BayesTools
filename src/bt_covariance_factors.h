@@ -43,7 +43,52 @@ struct CovPlan {
   std::vector<int> cpc_col;
 };
 
-// See bt_covariance() for the model and derivation.
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
+//' Random coefficient covariance factors for one draw
+//'
+//' Evaluates the native plan of `bt_covariance_at()`.
+//'
+//' @section Model and estimand of the covariance factors:
+//' Given the primitives of `bt_covariance()`, the random coefficients
+//' have covariance \eqn{DRD} per unit of common variance. Return the
+//' diagonal `mult` of \eqn{D}, and for each stored pair the correlation
+//' \eqn{R_{ij}} and covariance weight \eqn{D_{ii}R_{ij}D_{jj}}.
+//'
+//' @section Derivation:
+//' 1. Use the allocation and correlation laws derived in `bt_covariance()`.
+//'    `share_cols` split the remaining stick into `prop`. Map distinct
+//'    SDs to columns by `sd_index`, taking the square root of each
+//'    proportion times `variance_multiplier`. Common multipliers are one.
+//'    Separate `axis_cols` instead use SDs divided by their RMS over
+//'    distinct axes, with denominator one when all vanish.
+//' 2. In vine order start `L` with a `leading` identity block. For each
+//'    remaining row start `rem` at one. Store `rem` times the partial
+//'    \eqn{c=2\,\mathrm{raw}-1}, multiply `rem` by \eqn{\sqrt{1-c^2}}
+//'    and finish with `rem` on the diagonal. For the permutation \eqn{U}
+//'    taking vine rows to design order, a covariance factor is \eqn{DUL}.
+//'    Row dot products scattered by `vine_order` give \eqn{R=ULL^\top U^\top}.
+//' 3. Without a vine, fill the off-diagonals directly with zero for
+//'    independence, \eqn{\rho} for compound symmetry or \eqn{\rho^h}
+//'    for autoregression. Use column distance for AR and absolute
+//'    `car_index` distance for CAR. `bt_correlation_factor()` supplies
+//'    the corresponding triangular factors separately.
+//' 4. Write `sd_out` in design order and `cor_out` and `weights_out`
+//'    in pair order. These are deterministic values. No density changes
+//'    variables here.
+//'
+//' @section What must not change:
+//' Leave the common variance outside. A shared SD enters the RMS once.
+//' The kernel already accounts for both orders of an off-diagonal pair.
+//'
+//' @section Decisions:
+//' `2026-10-30-centered-factors-are-exchangeable-units`
+//'
+//' @section Checks:
+//' * `tests/testthat/test-covariance.R`
+//' * `tests/testthat/test-maths-allocation.R`
+//' * `tests/testthat/test-maths-normal-scales.R`
+//' @noRd
 inline void evaluate_covariance_factors(
     const CovPlan& plan,
     const MatConst& draws,
