@@ -82,6 +82,235 @@ test_that("terms record the data columns that they come from", {
   expect_identical(bt_match_terms(c("poly(x,2)", "z:I(x^ 2)", "q"), c("I(x^2):z", "poly(x, 2)")), c("poly(x, 2)", "I(x^2):z", "q"))
 })
 
+test_that("a factor of several columns takes them from observed rows", {
+  d <- data.frame(age = rep(c(32, 48, 64), 4), onset = rep(c(30, 40, 45), 4), g = rep(c("a", "b"), 6))
+  term <- "cut(age - onset, c(0, 5, 10, 50))"
+  design <- bt_design(~ cut(age - onset, c(0, 5, 10, 50)) * g, d)
+  grid <- bt_grid(design, term)
+  expect_equal(grid[c("age", "onset")], d[1:3, c("age", "onset")])
+  expect_identical(names(grid), design$inputs)
+  X <- bt_design_at(design, bt_grid(design, paste0(term, ":g")))
+  expect_identical(nrow(unique(X)), 6L)
+  # No onset of the data gives age 32 the other levels of the first factor.
+  for (formula in list(~ cut(age - onset, c(0, 5, 10, 50)):factor(age), ~ cut(age - onset, c(0, 5, 10, 50)):age)) {
+    shared <- bt_design(formula, d)
+    expect_error(bt_grid(shared, shared$terms[2L]), "every combination", class = "BayesTools_design_input")
+  }
+})
+
+test_that("factors that share columns take every combination of their levels from the data", {
+  d <- expand.grid(age = c(44, 42), onset = c(32, 40), g = c("a", "b"), z = c(1, 5), u = c(0, 3))
+  design <- bt_design(~ cut(age - onset, c(0, 5, 15)) * factor(age) * g, d)
+  grid <- bt_grid(design, "cut(age - onset, c(0, 5, 15)):factor(age)")
+  expect_equal(grid[c("age", "onset")], data.frame(age = c(42, 42, 44, 44), onset = c(40, 32, 40, 32)))
+  X <- bt_design_at(design, bt_grid(design, "cut(age - onset, c(0, 5, 15)):factor(age):g"))
+  expect_identical(c(nrow(unique(X)), qr(X)$rank), c(8L, 8L))
+  # Factors that share no column are crossed, also if a third one connects them.
+  linked <- bt_design(~ cut(age - onset, c(0, 5, 15)):cut(z - u, c(-5, 0, 5)) + factor(onset + z), d)
+  expect_identical(nrow(unique(bt_grid(linked, "cut(age - onset, c(0, 5, 15)):cut(z - u, c(-5, 0, 5))"))), 4L)
+  restored <- unserialize(serialize(design, NULL))
+  expect_identical(bt_grid(restored, "cut(age - onset, c(0, 5, 15)):factor(age)"), grid)
+
+  # Values that were not observed together complete the combinations.
+  d <- data.frame(x = c(1, 1, 2, 3, 3, 1), z = c(0, 2, 5, 4, 2, 5))
+  design <- bt_design(~ factor(x > z) * factor(x), d, scale = FALSE)
+  grid <- bt_grid(design, "factor(x > z):factor(x)")
+  expect_equal(grid$x, c(1, 1, 2, 2, 3, 3))
+  expect_identical(grid$x > grid$z, rep(c(FALSE, TRUE), 3))
+  # Settings without a value of the function are left out.
+  d <- data.frame(age = rep(c(46, 42, 42, 44), 6), onset = rep(c(43, 35, 41, 35), 6))
+  design <- bt_design(~ I(log(age - onset) > 1.5) * factor(age), d)
+  expect_identical(qr(bt_design_at(design, bt_grid(design, utils::tail(design$terms, 1L))))$rank, 6L)
+  # So is a level without data, unless the settings give it in every combination.
+  d <- data.frame(x = rep(c(2, 9, 3, 7), 6), z = rep(c(1, 8, 4, 9), 6))
+  design <- bt_design(~ cut((x + z) / 2, c(0, 4, 5, 10)) * factor(z > x), d)
+  grid <- bt_grid(design, utils::tail(design$terms, 1L))
+  expect_identical(as.integer(cut((grid$x + grid$z) / 2, c(0, 4, 5, 10))), rep(1:3, 2))
+  expect_identical(grid$z > grid$x, rep(c(FALSE, TRUE), each = 3))
+  # They give the band from 5 to 6 only with z above x, and the last one never.
+  design <- bt_design(~ cut((x + z) / 2, c(0, 4, 5, 6, 10, 90)) * factor(z > x), d)
+  grid <- bt_grid(design, utils::tail(design$terms, 1L))
+  expect_identical(as.integer(cut((grid$x + grid$z) / 2, c(0, 4, 5, 6, 10, 90))), rep(c(1L, 2L, 4L), 2))
+  expect_identical(qr(bt_design_at(design, grid))$rank, 6L)
+  # A level without data of either factor lacks combinations. Only the one with fewer is left out.
+  d <- data.frame(a = c(8, 3, 3, 9, 7, 4), b = c(6, 4, 9, 6, 0, 5), z = c(1, 5, 10, 5, 6, 9))
+  design <- bt_design(~ cut(a + b, c(-1, 5, 10, 15, 20)) * cut(b + z, c(-1, 5, 10, 15, 20)), d)
+  expect_identical(nrow(bt_grid(design, utils::tail(design$terms, 1L))), 9L)
+})
+
+test_that("complete combinations of the data need no other settings", {
+  # The other settings would change the type of the function or be too many.
+  d <- data.frame(age = rep(c(32, 48, 64), 4), onset = rep(c(30, 40, 45), 4))
+  design <- bt_design(~ factor(ifelse(age >= onset, age - onset, "unknown")), d)
+  expect_equal(bt_grid(design, design$terms[2L]), d[1:3, ], ignore_attr = "row.names")
+  set.seed(1)
+  items <- as.data.frame(matrix(sample(1:10, 1700, TRUE), 100))
+  score <- paste0("cut((", paste(names(items), collapse = " + "), ") / 17, c(0, 5, 5.5, 6, 10))")
+  design <- bt_design(stats::as.formula(paste("~", score)), items)
+  expect_identical(nrow(bt_grid(design, design$terms[2L])), 4L)
+  # The levels from 0 to 3 have no data, and the items too many settings to look for them.
+  design <- bt_design(stats::as.formula(paste("~", sub("c(0, 5,", "c(0, 1, 2, 3, 5,", score, fixed = TRUE))), items)
+  expect_identical(nrow(bt_grid(design, design$terms[2L])), 4L)
+  design <- bt_design(stats::as.formula(paste("~ V1 *", score)), items)
+  expect_error(bt_grid(design, utils::tail(design$terms, 1L)), "combinations", class = "BayesTools_design_input")
+})
+
+test_that("new data have the number type of the training data", {
+  d <- expand.grid(platelets = c(100000L, 200000L), dose = c(1, 4), rep = 1:6)
+  for (type in c("integer", "double")) {
+    storage.mode(d$platelets) <- type
+    design <- bt_design(~ factor(platelets / dose > 90000) * factor(platelets), d)
+    expect_identical(nrow(bt_grid(design, utils::tail(design$terms, 1L))), 4L)
+    expect_identical(bt_design_at(design, data.frame(platelets = 100000, dose = 4)), bt_design_at(design, data.frame(platelets = 100000L, dose = 4)))
+    expect_identical(design$levels[["factor(platelets)"]], as.character(sort(unique(d$platelets))))
+    # in any rows
+    new <- bt_design_levels(design, data.frame(platelets = c(100000.5, 100000), dose = 4))
+    expect_identical(as.character(new[["factor(platelets)"]]), c(NA, as.character(d$platelets[1L])))
+    # .Machine$integer.max is about 2.1e9.
+    sizes <- data.frame(n1 = c(11, 25, 400, 150000), n2 = c(12, 20, 380, 120000))
+    storage.mode(sizes$n1) <- storage.mode(sizes$n2) <- type
+    design <- bt_design(~ sqrt((n1 + n2) / (n1 * n2)) + poly(n1, 2) + I(-n1), sizes[c(1:4, 1:4), ], scale = FALSE, center = FALSE)
+    new <- data.frame(n1 = c(1e6, 20.5, 3e9), n2 = c(1e6, 30, 2e9))
+    expected <- cbind(sqrt((new$n1 + new$n2) / (new$n1 * new$n2)), -new$n1)
+    expect_equal(bt_design_at(design, new)[, c(2L, 5L)], expected, ignore_attr = TRUE)
+    expect_identical(bt_design_at(design, new), do.call(rbind, lapply(1:3, function(i) bt_design_at(design, new[i, ]))))
+  }
+})
+
+test_that("numbers next to text are written as in R", {
+  numbers <- c(0, .0001, 100000, 200000)
+  formulas <- c("factor(x)", "as.factor(x)", "factor(x, levels = c(200000, 100000, .0001, 0))", "factor(x, levels = c('0', '1e-04', '1e+05', '2e+05'))",
+                "factor(x, labels = c('a', 'b', 'b', 'c'))", "factor(x, levels = c(0, .0001, 100000, 200000), labels = c('d', 'c', 'b', 'a'))",
+                "factor(x == '1e+05')", "factor(x != other)", "ifelse(x == 0, 'control', x)", "ifelse(x != 0, x, 'control')",
+                "factor(ifelse(x == 0, 'control', x), levels = c('control', .0001, 100000, 200000))", "factor(arm, levels = c('control', .0001, 100000, 200000))",
+                "factor(arm, levels = c('control', '1e-04', '1e+05', '2e+05'))", "factor(ifelse(text == '0', 'control', text), labels = c('high', 'high', 'low', 'control'))",
+                "ifelse(x > 1, text, x)", "factor(ifelse(x > 1, 'high', ifelse(x > 0, x, 'none')))")
+  check <- function(d, formulas) {
+    for (parsing in c("declared", "R")) for (formula in formulas) {
+      expected <- eval(str2lang(formula), d)
+      # factor() matches the numbers of an integer column since R 4.5.
+      if (anyNA(expected)) next
+      design <- bt_design(stats::as.formula(paste("~", formula)), d, contrast = "treatment", formula_parsing = parsing)
+      expect_identical(design$levels[[1L]], levels(factor(expected)), label = formula)
+      # with other options than in training, together and alone
+      old <- options(scipen = 999, OutDec = ",")
+      tryCatch({
+        together <- bt_design_levels(design, d)[[1L]]
+        alone <- vapply(seq_len(nrow(d)), function(i) as.character(bt_design_levels(design, d[i, ])[[1L]]), "")
+        original <- bt_original_design(design, d)
+        expect_identical(getOption("OutDec"), ",")
+      }, finally = options(old))
+      expect_equal(unname(original$design$matrix %*% original$basis), unname(design$matrix), label = formula)
+      expect_identical(as.character(together), as.character(expected), label = formula)
+      expect_identical(alone, as.character(expected), label = formula)
+    }
+  }
+  old <- options(scipen = 0, OutDec = ".")
+  tryCatch({
+    d <- data.frame(x = rep(numbers, 3))
+    d$text <- as.character(d$x)
+    d$other <- factor(d$text[c(1, 3, 2, 4)])
+    d$arm <- ifelse(d$x == 0, "control", d$x)
+    check(d, formulas)
+    d <- data.frame(x = rep(c(50000L, 100000L, 200000L), 4))
+    d$text <- as.character(d$x)
+    d$other <- factor(rep(c("50000", "200000", "100000"), 4))
+    check(d, c("factor(x)", "factor(x, levels = c(200000, 100000, 50000))", "factor(x, levels = c('200000', '100000', '50000'))", "factor(x == '100000')", "factor(x == other)",
+               "ifelse(x == 50000, 'control', x)", "factor(ifelse(x > 100000, x, 0L))", "factor(ifelse(x > 100000, x, 0))"))
+    # A repeated level is an error, as in R.
+    expect_error(bt_design(~ factor(x, levels = c(50000, 100000, 200000, 200000)), d), "duplicated", class = "BayesTools_design_error")
+    # A branch that no row selects is not evaluated.
+    d <- data.frame(active = c(FALSE, TRUE, TRUE, TRUE), dose = 1:4)
+    design <- bt_design(~ ifelse(active, ifelse(dose > 0, dose, "unknown"), 0), d, scale = FALSE, center = FALSE)
+    expect_identical(bt_design_at(design, data.frame(active = FALSE, dose = 0))[[2L]], 0)
+  }, finally = options(old))
+})
+
+test_that("the text of a number does not depend on the other rows", {
+  each <- function(design, new) {
+    together <- as.character(bt_design_levels(design, new)[[1L]])
+    expect_identical(together, vapply(seq_len(nrow(new)), function(i) as.character(bt_design_levels(design, new[i, , drop = FALSE])[[1L]]), ""))
+    together
+  }
+  d <- expand.grid(age = c(10L, 30L, 40L), dose = c(50000L, 100000L, 200000L), rep = 1:2)
+  for (parsing in c("declared", "R")) {
+    # Fractions in two integer columns
+    design <- bt_design(~ ifelse(age < 18, "child", ifelse(dose < 75000, "low", dose)), d, formula_parsing = parsing)
+    expect_identical(each(design, data.frame(age = c(30.5, 40, 30), dose = c(100000, 60000.5, 200000))), c("100000", "low", "200000"))
+    # A branch with a double that no training row selects
+    design <- bt_design(~ factor(ifelse(age == 0, 50000, dose)), d, formula_parsing = parsing)
+    expect_identical(each(design, data.frame(age = c(10, 0), dose = 100000)), c("100000", "50000"))
+  }
+  design <- bt_design(~ I(age + dose) + I(age - dose) + ifelse(age > 20, age, 0L), d, scale = FALSE, center = FALSE)
+  new <- data.frame(age = c(2e9, -2e9, 30.25), dose = c(2e9, 2e9, 1))
+  logical_branch <- bt_design(~ factor(ifelse(age > 10, age, FALSE)), d)
+  expect_identical(each(logical_branch, data.frame(age = c(10, 30))), c("0", "30"))
+  expect_equal(bt_design_at(design, new)[, -1L], cbind(new$age + new$dose, new$age - new$dose, c(2e9, 0, 30.25)), ignore_attr = TRUE)
+  expect_error(bt_design_at(bt_design(~ log(age), d), data.frame(age = c(1, 2.5, -1, -1.5))), "2 of 4 rows", class = "BayesTools_design_input")
+  expect_error(bt_design(~ factor(dose, levels = c("50000", "1e+05", "2e+05")), d), "\"100000\" for an integer", class = "BayesTools_design_level")
+  d$dose <- as.double(d$dose)
+  expect_error(bt_design(~ factor(dose, c("50000", "100000", "2e+05")), d), "\"1e+05\" for another number", fixed = TRUE, class = "BayesTools_design_level")
+  # Labels alone are not levels.
+  labelled <- bt_design(~ factor(dose, labels = c("low", "mid", "high")), d)
+  refusal <- expect_error(bt_design_at(labelled, data.frame(dose = 75000)), class = "BayesTools_design_level")
+  expect_no_match(conditionMessage(refusal), "spelling")
+  # Rows with and without fractions in an integer column
+  d$dose <- as.integer(d$dose)
+  design <- bt_design(~ factor(dose), d)
+  expect_error(bt_design_at(design, data.frame(dose = c(50000, 60000.5))), class = "BayesTools_design_level")
+})
+
+test_that("a design keeps the number format of its session", {
+  d <- data.frame(age = c(20, 30, 40, 50), site = c(100000, 1.5, 1.5, 5678), home = c("1,5", "100000", "1,5", "5678"))
+  new <- data.frame(age = 35, site = c(100000, 1.5), home = c("100000", "1,5"))
+  for (parsing in c("declared", "R")) {
+    old <- options(scipen = 999, OutDec = ",")
+    design <- tryCatch(bt_design(~ log(age) + factor(site == home), d, contrast = "treatment", formula_parsing = parsing), finally = options(old))
+    original <- bt_original_design(design, d)
+    expect_identical(options("scipen", "OutDec"), old)
+    for (rows in list(4:1, 2:4)) {
+      expect_error(bt_original_design(design, d[rows, ]), class = "BayesTools_design_input")
+      expect_identical(options("scipen", "OutDec"), old)
+    }
+    expect_equal(unname(bt_design_at(design, new)[, 3L]), c(1, 1))
+    expect_equal(unname(bt_design_at(original$design, new) %*% original$basis), unname(bt_design_at(design, new)))
+    expect_identical(options("scipen", "OutDec"), old)
+  }
+})
+
+test_that("a numeric predictor is crossed with the factor that reads its column", {
+  d <- data.frame(x = c(1, 2, 3, 4), z = c(0, 3, 2, 1))
+  design <- bt_design(~ x * factor(x > z), d, scale = FALSE)
+  expect_equal(bt_grid(design, "x:factor(x > z)"), expand.grid(x = c(1, 2), z = c(0, 3)), ignore_attr = TRUE)
+  # The settings give every combination that the data have.
+  set.seed(2)
+  d <- data.frame(age = round(runif(40, 20, 60)), onset = round(runif(40, 10, 50)))
+  design <- bt_design(~ age * factor(age > onset) * factor(onset > 35), d)
+  first <- d[!duplicated(bt_design_levels(design, d)), ]
+  expect_identical(nrow(first), 4L)
+  crossed <- expand.grid(lapply(first, function(x) sort(unique(x))))
+  term <- "age:factor(age > onset):factor(onset > 35)"
+  expect_equal(bt_grid(design, term), crossed, ignore_attr = TRUE)
+  # factor(onset) in another term keeps all of these settings.
+  design <- bt_design(~ age * factor(age > onset) * factor(onset > 35) + factor(onset), d)
+  expect_equal(bt_grid(design, term), crossed, ignore_attr = TRUE)
+})
+
+test_that("levels at new rows use the quantities of the training data", {
+  d <- data.frame(age = rep(c(42, 44), 6), onset = rep(c(32, 40), each = 6), g = rep(c("a", "b", "b"), 4))
+  design <- bt_design(~ cut(scale(age - onset), c(-5, 0, 5)) + factor(age > median(age)) + cut(age, c(0, 43, 45)) + g, d)
+  levels <- bt_design_levels(design, d)
+  expect_identical(names(levels), names(design$levels))
+  expect_identical(bt_design_levels(design, d[7L, ])[1L, ], levels[7L, ], ignore_attr = "row.names")
+  value <- (d$age - d$onset - mean(d$age - d$onset)) / stats::sd(d$age - d$onset)
+  expect_identical(as.character(levels[[1L]]), as.character(cut(value, c(-5, 0, 5))))
+  expect_identical(as.character(levels[[2L]]), as.character(d$age > 43))
+  new <- bt_design_levels(design, data.frame(age = c(42, 60), onset = 32, g = c("b", "c")))
+  expect_identical(is.na(new[[3L]]), c(FALSE, TRUE))
+  expect_identical(is.na(new$g), c(FALSE, TRUE))
+  expect_error(bt_design_levels(design, d["age"]), "Missing design columns", class = "BayesTools_design_input")
+})
+
 test_that("reference grids vary the data columns", {
   d <- transform_data()
   design <- bt_design(~ log(x) + factor(k) + cut(z, c(-Inf, 3, Inf)), d)

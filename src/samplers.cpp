@@ -618,7 +618,15 @@ struct Kernel final : jags::Sampler {
     auto propagate = [&](const Vec& at) { if (spread < 0) view->setValue(at, chain); };
     auto prior = [&](int j, const Vec& at) {
       entries[j].node->setValue(&at[j], 1, chain);
-      return entries[j].node->logDensity(chain, jags::PDF_FULL);
+      double value = entries[j].node->logDensity(chain, jags::PDF_FULL);
+      // An improper prior of the SD can depend on the share of the clusters,
+      // which its indicator changes
+      if (entries[j].role == SamplerRole::kParameter || entries[j].role == SamplerRole::kIndicator) {
+        for (int k = static_cast<int>(p + m); k < last; ++k) {
+          if (entries[k].role == SamplerRole::kSpread) value += entries[k].node->logDensity(chain, jags::PDF_FULL);
+        }
+      }
+      return value;
     };
     if ((spread >= 0 || slope >= 0) && !scratch.verified) {
       verify_gaussian(refresh_base(x), gates, x, static_cast<std::size_t>(last), chain);
@@ -2040,7 +2048,9 @@ std::vector<jags::Sampler*> ScopedPlanFactory::makeSamplers(
       built.emplace_back(make_reduced_sampler(new GraphView(block, graph, multilevel), std::move(grp), graph, collector_));
       continue;
     }
-    built.emplace_back(new Kernel(new GraphView(block, graph), std::move(grp), graph, collector_));
+    std::vector<StochasticNode*> spreads;
+    for (const auto& e : grp.entries) if (e.role == SamplerRole::kSpread) spreads.push_back(e.node);
+    built.emplace_back(new Kernel(group_view(block, spreads, graph), std::move(grp), graph, collector_));
   }
   if (plan_.effects) built.back().reset(follow_with_effect_moves(std::move(built.back()), *plan_.effects, graph));
   if (plan_.jumps) built.back().reset(follow_with_mode_jumps(std::move(built.back()), *plan_.jumps, graph));

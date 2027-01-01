@@ -63,13 +63,90 @@ test_that("the prior laws of a budget describe its compiled quantities", {
       close(draws$values[[case$sd[i]]], law(row(c("sd(1 | g)", "sd(x | g)", "sd(1 | h)")[i]), "sd", scale = 1 / sqrt(case$moment[i])))
     }
     if (leaves$probability[row("f")] > 0) {
-      contrast <- stats::setNames(c(.7, if (case$budget$kernel == "exact") -1.3 else 0), case$design$ids[3:4])
+      contrast <- stats::setNames(c(.7, -1.3), case$design$ids[3:4])
       b <- drop(vapply(case$coefficients[3:4], function(id) draws$values[[id]], numeric(n)) %*% contrast)
       close(b, law(quantity = "coefficient", weights = contrast))
       open <- b != 0
       at <- stats::quantile(b[open], c(.2, .8), names = FALSE)
       expect_equal(law(quantity = "coefficient", weights = contrast, conditional = TRUE)(at)$below, c(.2, .8), tolerance = .03)
     }
+  }
+})
+
+test_that("the variance of a factor with exchangeable contrasts counts all levels equally", {
+  set.seed(1)
+  d <- data.frame(g = factor(rep(c("a", "b", "c"), c(2, 4, 12))), h = factor(rep_len(c("u", "v"), 18)), t = factor(rep_len(c("p", "q", "p"), 18)),
+                  x = stats::rexp(18), z = stats::rnorm(18))
+  w <- stats::runif(18)
+  # The definition: every row of the data with every level of the factors
+  balanced <- function(design, term, weights) {
+    factors <- intersect(c("g", "h"), strsplit(term, ":", fixed = TRUE)[[1L]])
+    cells <- expand.grid(design$levels[factors], stringsAsFactors = FALSE)
+    rows <- do.call(rbind, lapply(seq_len(nrow(cells)), function(i) {
+      d[factors] <- lapply(stats::setNames(nm = factors), function(v) factor(cells[i, v], levels(d[[v]])))
+      bt_design_at(design, d)[, design$terms == term, drop = FALSE]
+    }))
+    stats::cov.wt(rows, rep(if (is.null(weights)) rep(1, 18) else weights, nrow(cells)), method = "ML")$cov
+  }
+  for (contrast in c("meandif", "orthonormal")) for (center in list(TRUE, FALSE, "columns")) for (weights in list(NULL, w)) {
+    design <- bt_design(~ poly(x, 2) * g + x:z:g + g:h + t:g:x, d, contrast = c(g = contrast, h = contrast, t = "treatment"), center = center, weights = weights)
+    for (term in c("g", "poly(x, 2):g", "x:z:g", "g:h", "g:t:x")) {
+      term <- intersect(design$terms, c(term, "t:g:x", "x:g:t", "x:t:g", "g:x:t"))[1L]
+      expect_equal(.r2_basis(design, term, weights, "exact")$moment, balanced(design, term, weights), ignore_attr = TRUE)
+    }
+  }
+  # The curves of a smooth for each level have one SD and its share on average.
+  design <- bt_design(~ s(x, k = 5) + g:smooth(s(x, k = 5)), d)
+  term <- setdiff(design$terms[grepl("g", design$terms)], "intercept")
+  basis <- .r2_basis(design, term, w, "smooth")
+  expect_equal(basis$moment, balanced(design, term, w), ignore_attr = TRUE)
+  expect_equal(basis$size, sum(diag(basis$moment)))
+  # Other factors count their rows, also in the levels of the data.
+  design <- bt_design(~ g, d, contrast = "treatment")
+  expect_equal(.r2_basis(design, "g", NULL, "exact")$moment, stats::cov.wt(design$matrix[, 2:3], method = "ML")$cov, ignore_attr = TRUE)
+  d$g <- factor(d$g, levels = c("a", "b", "c", "never"))
+  design <- bt_design(~ g, d)
+  expect_equal(.r2_basis(design, "g", NULL, "exact")$moment, diag(3) / 3, ignore_attr = TRUE)
+  d$g[] <- "a"
+  expect_error(.r2_basis(bt_design(~ g, d), "g", NULL, "exact"), "varying predictors", class = "BayesTools_r2_error")
+  # A level of another factor without rows has no variance.
+  d <- expand.grid(g = factor(c("a", "b", "c")), t = factor(c("p", "q"), levels = c("p", "q", "never")), rep = 1:3)
+  design <- bt_design(~ g:t, d, contrast = c(g = "meandif", t = "treatment"))
+  for (kernel in c("exact", "normal", "smooth")) {
+    expect_error(.r2_basis(design, "g:t", NULL, kernel), "every level of its other factors", class = "BayesTools_r2_error")
+  }
+})
+
+test_that("a factor with exchangeable contrasts has one exact share with every kernel", {
+  d <- data.frame(g = factor(rep(c("a", "b", "c", "d"), c(1, 2, 5, 12))), x = sin(1:20))
+  for (contrast in c("meandif", "orthonormal", "treatment")) for (kernel in c("exact", "normal", "laplace")) {
+    design <- bt_design(~ x + g, d, contrast = contrast)
+    p <- bt_program()
+    budget <- bt_r2_budget(p, prior_R2(kernel = kernel, concentration = .5), design, c(x = 1, g = 1))
+    one <- contrast != "treatment" || kernel == "exact"
+    expect_equal(unname(budget$alpha), c(.5, if (one) .5 else 1.5))
+    beta <- c(p$define("coefficient1"), bt_r2_coefficients(p, budget, "x"), bt_r2_coefficients(p, budget, "g"))
+    p$primitive("intercept", prior("normal", list(0, 1)))
+    model <- bt_regression(design, bt_program_code(p), list(), p$priors,
+                           gaussian = list(likelihood = bt_gaussian(design, cos(1:20)), sd = "1", coefficients = beta))
+    set.seed(1)
+    draws <- vapply(names(model$priors), function(id) bt_rng(model$priors[[id]], 50), numeric(50))
+    values <- bt_program_values(p, draws, design)
+    law <- function(w, at) unlist(bt_r2_law(model, budget, quantity = "coefficient", weights = w)(at)[c("density", "below")])
+    if (contrast == "treatment") {
+      # Each coefficient has a share for its own variance in the rows of the data.
+      if (kernel == "exact") next
+      size <- sqrt(diag(.r2_basis(design, "g", NULL, kernel)$moment))
+      each <- vapply(1:3, function(j) law(stats::setNames(1, design$ids[2 + j]), c(.2, 1) / size[j]) / rep(c(size[j], 1), each = 2L), numeric(4))
+      expect_equal(each, each[, c(1, 1, 1)])
+      next
+    }
+    levels <- vapply(beta[3:5], function(id) values[[id]], numeric(50)) %*% t(design$contrasts$g)
+    expect_equal(rowMeans(levels^2), values[[budget$leaves$amount[2L]]])
+    # All levels and all differences of two levels have the same prior.
+    laws <- function(weights) apply(weights, 1L, function(w) law(stats::setNames(w, design$ids[3:5]), c(.2, 1)))
+    C <- design$contrasts$g
+    for (law in list(laws(C), laws(C[c(1, 1, 2, 4), ] - C[c(2, 4, 3, 3), ]))) expect_equal(law, law[, c(1, 1, 1, 1)])
   }
 })
 
@@ -139,6 +216,48 @@ test_that("under redistribution every configuration has the prior of its own mod
     expected <- c(unit[1] * fixed, unit[2:3], unit[1] * (1 - fixed) * unname(slopes) / max(sum(slopes), 1e-9))
     expect_equal(unname(amount[c("x", "z", "sd(1 | g)", "sd(x | g)", "sd(x | h)")]), if (any(on > 0)) 1.5 * expected / sum(unit) else numeric(5))
   }
+})
+
+test_that("terms have their own fixed shares and blocks their own weights", {
+  expect_error(prior_R2(share = list(prior("beta", list(1, 1)))), "by its term", class = "BayesTools_law_error")
+  expect_error(prior_R2(weights = 0), "at least 0.01", class = "BayesTools_law_error")
+  expect_error(prior_R2(weights = 2, kernel = "normal"), "instead of 'weights'", class = "BayesTools_law_error")
+  compile <- function(...) {
+    set.seed(1)
+    design <- bt_design(~ x + z + w, data.frame(x = stats::rnorm(20), z = stats::rnorm(20), w = stats::rnorm(20)))
+    p <- bt_program()
+    list(budget = bt_r2_budget(p, prior_R2(...), design, c(x = 1, z = 1, w = 1), list(g = c("random_intercept", "x"), h = c("x", "z"))),
+         program = p, design = design)
+  }
+  expect_error(compile(share = list(w = prior("beta", list(2, 1)))), "both a fixed effect and random slopes", class = "BayesTools_r2_error")
+  expect_error(compile(weights = c(g = 2)), "every random-effect block: g, h", class = "BayesTools_r2_error")
+  # When a block closes, the other one has the whole random part of its term.
+  slope <- bt_design(~ x, data.frame(x = c(-1, 0, 1)))
+  for (closed in c("sd(x | g)", "x")) {
+    budget <- bt_r2_budget(bt_program(), prior_R2(share = list(x = prior("beta", list(6, 2))), weights = c(g = 5, h = 1), gate_action = "redistribute",
+                                                  inclusion = stats::setNames(list(0), closed)),
+                           slope, c(x = as.numeric(closed != "x")), list(g = "x", h = "x"))
+    shares <- bt_with_seed(1, colMeans(.r2_share_draws(budget, NULL, 1e5)))
+    expect_lt(max(abs(shares - if (closed == "x") c(0, 5, 1) / 6 else c(3, 0, 1) / 4)), .004)
+  }
+  # A uniform share is a Beta(1, 1) share, also for the random part.
+  for (law in list(prior("uniform", list(.2, .7)), prior("normal", list(.3, .2), list(0, 1)))) {
+    expect_equal(bt_law_probability(.complement_law(law), c(.4, .6))$below, bt_law_probability(law, c(.6, .4))$above)
+  }
+  case <- compile(share = list(x = prior("beta", list(6, 2))), weights = c(h = 1, g = 4))
+  leaves <- case$budget$leaves
+  # x has a quarter of the variance, 6/8 of it in the fixed effect. The blocks
+  # divide the remainder 4:1. The uniform prior of z stays.
+  expected <- c(x = 6/8, z = 1/2, w = 1, "sd(1 | g)" = 1, "sd(x | g)" = 2/8 * 4/5, "sd(x | h)" = 2/8 / 5, "sd(z | h)" = 1/2) / 4
+  n <- 1e5
+  draws <- vapply(case$program$priors, bt_rng, numeric(n), n = n)
+  draws <- cbind(draws, matrix(1, n, length(case$design$ids), dimnames = list(NULL, case$design$ids)))
+  values <- bt_program_values(case$program, draws, case$design)
+  shares <- list(program = vapply(leaves$share, function(id) rep_len(values[[id]], n), numeric(n)), draws = .r2_share_draws(case$budget, NULL, n))
+  for (x in shares) expect_lt(max(abs(colMeans(x) - expected[leaves$label]) / apply(x, 2, stats::sd)) * sqrt(n), 4.5)
+  # The independent Beta laws of the leaf sd(x | g)
+  own <- case$budget$shares[[which(leaves$label == "sd(x | g)")]]
+  expect_equal(lapply(own, function(law) unname(unlist(law$parameters))), list(c(2, 6), c(4, 1)))
 })
 
 test_that("a coordinate that never moves is found on its sampling scale", {
@@ -383,4 +502,90 @@ test_that("the SDs of a block share the variance of its leaf", {
   }
   expect_error(compile("normal", 2, c("a", "b", "c")), "has 2 SDs", class = "BayesTools_r2_error")
   expect_error(compile("normal", 3, c("a", NA, "c")), "mean square", class = "BayesTools_r2_error")
+  # A contrast can be zero in the data, but not all contrasts of an SD.
+  moments <- c(0, .3, .5)
+  expect_equal(compile("exact", 2, c("a", "a", "b"))$sds$scale, 1 / sqrt(c(.3, .3, .5)))
+  expect_error(compile("exact", 3, c("a", "b", "c")), "only columns of zeros", class = "BayesTools_r2_error")
+})
+
+test_that("a lower bound of R-squared can leave a gap in the values of a coefficient", {
+  bounded <- prior("uniform", list(.2, .25))
+  half    <- prior("point", list(.5))
+  gap <- function(inclusion, total = bounded, share = half, action = "redistribute", ...) {
+    inclusion <- utils::modifyList(list("sd(x | g)" = 0, "sd(1 | g)" = 0, "sd(1 | h)" = 0), inclusion)
+    case <- budget_model(prior_R2(total = total, share = share, gate_action = action, inclusion = inclusion, concentration = 1, ...), terms = c(x = .5, f = 0))
+    law  <- bt_with_seed(1, bt_r2_law(case$model, case$budget, quantity = "coefficient", conditional = TRUE,
+                                      weights = stats::setNames(1, case$design$ids[2L]), draws = 5000L))
+    # Simulated coefficients of a law without a gap are close to zero.
+    set.seed(1)
+    values <- budget_draws(case, 2e4)$values[[case$coefficients[2L]]]
+    expect_identical(min(abs(values[values != 0])) > .1, attr(law, "gap"))
+    attr(law, "gap")
+  }
+  expect_true(gap(list()))
+  expect_true(gap(list("sd(x | g)" = 1)))
+  expect_true(gap(list("sd(x | g)" = .5)))
+  # Another term or the random slope always has a share that can be close to one.
+  expect_false(gap(list("sd(1 | g)" = 1)))
+  expect_false(gap(list("sd(1 | h)" = 1)))
+  expect_false(gap(list("sd(x | g)" = 1), share = prior("beta", list(1, 1))))
+  expect_false(gap(list(), action = "remove"))
+  expect_false(gap(list(), total = prior("beta", list(1, 2))))
+  # A total concentration that is not exact in binary leaves no share to other terms.
+  p      <- bt_program()
+  design <- bt_design(~ x, data.frame(x = c(-1, 0, 1, 2)))
+  budget <- bt_r2_budget(p, prior_R2(total = bounded, concentration = 2/3), design, c(x = 1))
+  law    <- bt_r2_law(list(priors = p$priors), budget, quantity = "coefficient", weights = stats::setNames(1, design$ids[2L]))
+  expect_true(attr(law, "gap"))
+  size   <- .55 / sqrt(budget$basis$x$moment[1L])
+  expect_equal(law(size)$density, bt_r2_probability(bounded, .55, quantity = "coefficient")$density * .55 / size)
+})
+
+test_that("the open random parts of a term divide their share", {
+  # One of two random slopes is closed, and the other one has all of their share.
+  data   <- data.frame(x = c(-1, 0, 1, 2, 0, 1))
+  p      <- bt_program()
+  budget <- bt_r2_budget(p, prior_R2(share = prior("point", list(.5)), gate_action = "redistribute", inclusion = list("sd(x | g)" = 0)),
+                         bt_design(~ x, data), c(x = 1), list(g = "x", h = "x"))
+  set.seed(1)
+  share <- .r2_share_draws(budget, NULL, 10L)
+  expect_equal(unname(share[, ]), matrix(rep(c(.5, 0, .5), each = 10), 10))
+})
+
+test_that("a frozen coordinate with a mixture prior is found", {
+  skip_if_not_installed("rjags")
+  mixture <- function(...) bt_mixture(list(...))
+  model <- bt_model("model { y ~ dnorm(a + b, 1) }", list(y = 1),
+                    list(a = mixture(prior("normal", list(0, 1)), prior("normal", list(1, 1))),
+                         b = mixture(prior("normal", list(0, 1)), prior("point", list(.4)))))
+  fit <- bt_fit(model, chains = 2, sample = 200, burnin = 100, adapt = 100, seed = 1, silent = TRUE)
+  expect_length(bt_frozen(fit), 0)
+  frozen <- function(id, value, component = NULL) {
+    execution <- fit$execution
+    execution$chains <- lapply(execution$chains, function(chain) {
+      chain[, model$bindings[[id]]] <- value
+      if (length(component)) chain[, model$mixtures[[id]]$on] <- component
+      chain
+    })
+    bt_frozen(.bind_fit(fit$model, execution, 1L))
+  }
+  expect_identical(frozen("a", .4), "a")
+  # All draws at the point component are possible, but not those of the other one.
+  expect_length(frozen("b", .4, 2L), 0)
+  expect_identical(frozen("b", .4), "b")
+  expect_identical(frozen("b", .3), "b")
+})
+
+test_that("the laws of a budget are marked only until they are bound to a model", {
+  case <- budget_model(prior_R2(), random = FALSE)
+  marked <- function(laws) vapply(laws, function(law) isTRUE(attr(law, "conditional", exact = TRUE)), NA)
+  expect_true(any(marked(case$program$priors)))
+  expect_false(any(marked(case$model$priors)))
+  # laws under the IDs of coefficients
+  design <- bt_design(~ x, data.frame(x = c(-1, 0, 1, 2)))
+  laws <- list(mu_intercept = prior("normal", list(0, 1)), mu_x = structure(prior("normal", list(0, 1)), conditional = TRUE))
+  for (expanded in c(TRUE, FALSE)) {
+    model <- bt_regression(design, "for(i in 1:N){ y[i] ~ dnorm(eta[i], 1) }", list(y = 1:4), laws, expanded = expanded)
+    expect_false(any(marked(model$priors)))
+  }
 })

@@ -4,9 +4,12 @@ Use this guide when changing `JAGS_fit()`, generated JAGS syntax, formulas,
 scaling, contrasts, random effects, posterior extraction, parameter metadata,
 or marginal likelihoods.
 
-For the rationale and superseded alternatives behind random-summary scaling,
-unavailable table values, and parameter-map 17, see
-[maintainer decisions](decision-rationale.md).
+The maintainer's private records `2026-10-26-one-predictor-scale-per-summary`,
+`2026-10-26-unavailable-original-units-are-missing`,
+`2026-10-26-rescaled-sd-keeps-its-exact-prior`,
+`2026-10-30-centered-factors-are-exchangeable-units` and
+`2026-10-31-centered-contrasts-have-a-fixed-basis` have the reasons for
+the units of summaries, parameter map 17 and the coding of factors.
 
 ## Keep the Fitting Paths Synchronized
 

@@ -24,10 +24,12 @@ test_that("the importance-weighted identity uses a fitted proposal and no mass c
   proposal <- stats::dnorm(x, mean(x), stats::sd(x))
   reference <- mean(proposal * stats::dnorm(0) / stats::dnorm(x))
   expect_equal(result$values, reference, tolerance = 1e-10)
-  expect_equal(result$normalization_relative_error, abs(reference / stats::dnorm(0) - 1), tolerance = 1e-10)
+  # The error is about 2e-7, so a relative tolerance would compare rounding of the mean.
+  expect_lt(abs(result$normalization_relative_error - abs(reference / stats::dnorm(0) - 1)), 1e-12)
   expect_equal(result$sampling_relative_mcse, 0)
   compact <- bt_ordinate(abs(x), 0, gaussian = rows, lower = 0, method = "IWMDE")
   expect_lt(compact$finite_terms, length(x))
+  expect_lt(compact$normalization_relative_error, 1e-3)
   expect_length(compact$ids, length(x))
 })
 
@@ -997,6 +999,53 @@ test_that("priors of effects average over the parameter that multiplies them", {
   expect_equal(bt_effect_probability(model, last, 1)$below, stats::pnorm(1, 0, 1.4))
   expect_error(bt_effect_probability(model, 1, 0), class = "bt_ordinate_error")
   expect_error(bt_effect_probability(1, slope, 0), "compiled model", class = "bt_error")
+  # The ends of a sum are those at the bounds of the multiplier.
+  laws[["sigma"]] <- prior("uniform", list(.5, 2))
+  laws[design$ids[1:2]] <- list(normal(1), unit(prior("uniform", list(.2, 1)), "sigma"))
+  bounded <- bt_regression(design, "for (i in 1:N) { y[i] ~ dnorm(eta[i], pow(sigma, -2)) }", list(y = c(0, 1, 0, 1)), laws,
+                           stats::setNames(list(prior("point", list(0))), design$ids[2]))
+  ends <- function(weights, ...) bt_continuous_support(bounded, weights, at = weights[[1L]] / 2, effects = TRUE, ...)
+  expect_equal(ends(slope, conditional = TRUE), c(.1, 2))
+  expect_equal(ends(-slope, conditional = TRUE), c(-2, -.1))
+  expect_equal(ends(c(slope, sigma = 1), conditional = TRUE), c(.5, 4))
+  expect_equal(ends(stats::setNames(c(1, 1), design$ids[1:2])), c(-Inf, Inf))
+  laws[["sigma"]] <- prior("normal", list(0, 1), list(0, Inf))
+  bounded <- bt_regression(design, "for (i in 1:N) { y[i] ~ dnorm(eta[i], pow(sigma, -2)) }", list(y = c(0, 1, 0, 1)), laws)
+  expect_equal(ends(stats::setNames(c(1, 1), design$ids[1:2])), c(-Inf, Inf))
+  expect_equal(ends(slope), c(0, Inf))
+  # A multiplier with a negative part
+  laws[[design$ids[2]]] <- unit(prior("uniform", list(0, 1)), "sigma")
+  signs <- list(list(prior("uniform", list(-2, 1)), c(-2, 1)), list(prior("uniform", list(-2, -1)), c(-2, 0)), list(normal(1), c(-Inf, Inf)))
+  for (case in signs) {
+    laws[["sigma"]] <- case[[1L]]
+    bounded <- bt_regression(design, "for (i in 1:N) { y[i] ~ dnorm(eta[i], pow(sigma, -2)) }", list(y = c(0, 1, 0, 1)), laws)
+    expect_equal(bt_continuous_support(bounded, slope, at = -.5, effects = TRUE), case[[2L]])
+  }
+  # Parts that meet at zero by rounding are connected at every scale.
+  laws[["sigma"]] <- prior("normal", list(0, 1), list(.6, Inf))
+  laws[design$ids[2:3]] <- list(unit(prior("point", list(.1)), "sigma"), unit(prior("uniform", list(0, .5)), "sigma"))
+  bounded <- bt_regression(design, "for (i in 1:N) { y[i] ~ dnorm(eta[i], pow(sigma, -2)) }", list(y = c(0, 1, 0, 1)), laws,
+                           stats::setNames(list(prior("point", list(0))), design$ids[2]))
+  for (scale in c(1, 10)) {
+    expect_equal(bt_continuous_support(bounded, stats::setNames(scale * c(5, -1), design$ids[2:3]), at = -.01, effects = TRUE), c(-Inf, Inf))
+  }
+  # The same for the last levels of ordered factors, with a true gap and a crossing as well
+  levels <- bt_design(~ x + z, expand.grid(x = ordered(1:3), z = ordered(1:3)), contrast = "cumulative")
+  ends <- function(x, z, least, multiple, scale) {
+    laws <- list(intercept = prior("point", list(0)), x = unit(prior_ordered(x), "sigma"), z = unit(prior_ordered(z), "sigma"),
+                 sigma = prior("normal", list(0, 1), list(least, Inf)))
+    model <- bt_regression(levels, "for (i in 1:N) { y[i] ~ dnorm(eta[i], pow(sigma, -2)) }", list(y = 1:9), laws,
+                           if (x$distribution == "point") list(x = prior("point", list(0))) else list())
+    bt_continuous_support(model, stats::setNames(scale * rep(c(multiple, -1), each = 2L), levels$ids[-1L]), at = -.01, effects = TRUE)
+  }
+  point <- function(x) prior("point", list(x))
+  range <- function(a, b) prior("uniform", list(a, b))
+  for (scale in c(1, 10)) {
+    expect_equal(ends(point(.1), range(0, .5), .6, 5, scale), c(-Inf, Inf))
+    expect_equal(ends(point(.101), range(0, .5), .6, 5, scale), c(-Inf, 0))
+    expect_equal(ends(range(0, .1), range(.3, .6), 0, 3, scale), c(-Inf, 0))
+    expect_equal(ends(range(0, .1), range(.299, .6), 0, 3, scale), c(-Inf, Inf))
+  }
   # An unused coefficient has no influence.
   expect_equal(bt_effect_probability(model, c(slope, stats::setNames(0, design$ids[1])), .3), out)
 })
@@ -1106,8 +1155,6 @@ test_that("priors of effects do not depend on the units and have moving points",
                          stats::setNames(list(point(0)), design$ids[1]))
   expect_equal(unlist(bt_effect_probability(model, stats::setNames(c(1, 1, -3), design$ids), 0, conditional = FALSE)),
                c(density = stats::dnorm(0) / 2, below = .25, above = .25, atom = .5))
-  # The bounds of a constant and of a bounded slope at those of the multiplier
-  expect_equal(sort(attr(bt_effect_probability(model, stats::setNames(1, design$ids[2]), 1), "breaks")), c(.3, .9))
 })
 
 test_that("ordered effects in units of a parameter have their atoms", {
@@ -1127,4 +1174,134 @@ test_that("ordered effects in units of a parameter have their atoms", {
   expect_equal(probability(normal, .3, conditional = FALSE, nulls = list(g = zero))[1:2], (exact + 0:1) / 2, tolerance = 1e-5)
   expect_equal(probability(normal, 0, conditional = FALSE, nulls = list(g = zero))[["atom"]], .5)
   expect_equal(probability(prior("point", list(1)), .5), c(density = 2, below = .5, above = .5, atom = 0))
+})
+
+test_that("a sample of the rows has its share of every stratum", {
+  set.seed(4L)
+  n <- 2000L
+  rare <- rbinom(n, 1, .001)
+  mean <- 3 * rare
+  sd <- ifelse(rare == 1, .1, 1)
+  x <- rnorm(n, mean, sd)
+  exact <- mean(dnorm(3, mean, sd))
+  for (method in c("qCMDE", "IWMDE")) {
+    result <- bt_ordinate(x, 3, gaussian = cbind(mean, sd), stratum = rare, method = method)
+    expect_true(all(which(rare == 1) %in% result$ids))
+    expect_equal(result$values, exact, tolerance = .005)
+  }
+
+  # The reported error is the one over samples of the rows.
+  group <- rep(1:2, c(1800L, 200L))
+  mean <- rnorm(n, c(0, 2)[group], .5)
+  x <- rnorm(n, mean)
+  results <- vapply(1:200, function(i) {
+    result <- bt_ordinate(x, 2, gaussian = cbind(mean, 1), stratum = group, control = list(samples = 100L), ids = seq_len(n) + 7L * i)
+    c(result$values, result$sampling_relative_mcse)
+  }, numeric(2L))
+  exact <- mean(dnorm(2, mean))
+  expect_equal(mean(results[1L, ]), exact, tolerance = .01)
+  expect_equal(mean(results[2L, ]), stats::sd(results[1L, ]) / exact, tolerance = .15)
+
+  # The error includes the frequency of a persistent rare stratum, 7.65% here.
+  n <- 10000L
+  chain <- rep(1:4, each = n / 4L)
+  results <- vapply(1:100, function(i) {
+    set.seed(i)
+    new <- runif(n) >= .95 | !duplicated(chain)
+    rare <- rbinom(sum(new), 1, .005)[cumsum(new)]
+    mean <- 2.45 * rare + .03 * rnorm(n)
+    sd <- sqrt(1 - .03^2)
+    result <- bt_ordinate(rnorm(n, mean, sd), 2.45, gaussian = cbind(mean, sd), stratum = rare, chain = chain, control = list(samples = 200L))
+    c(result$values, result$values * result$relative_mcse)
+  }, numeric(2L))
+  expect_equal(sqrt(mean(results[2L, ]^2)) / mean(results[1L, ]), .0765, tolerance = .2)
+
+  # Strata with the same density add no error.
+  result <- bt_ordinate(rnorm(n), 0, gaussian = cbind(rep(0, n), 1), stratum = rep(0:1, c(n - 40L, 40L)), chain = chain)
+  expect_equal(c(result$values, result$relative_mcse, result$ess), c(dnorm(0), 0, length(result$ids)))
+  set.seed(42)
+  group <- sample(rep(1:2, c(3000L, 1000L)))
+  result <- bt_ordinate(rnorm(4000), 0, gaussian = cbind(rep(0, 4000), 1), stratum = group, chain = rep(1:2, each = 2000L), control = list(samples = 2000L))
+  expect_equal(result$ess, 2000)
+})
+
+test_that("a small stratum with a proposal uses the conditional density beside rows without one", {
+  set.seed(259)
+  st <- rep(1:2, c(2, 998))
+  plan <- bt_ordinate_plan(rnorm(1000), gaussian = cbind(rep(0, 1000), 1), stratum = st, proposal = st == 1)
+  value <- bt_ordinate(plan, 0, method = "IWMDE", control = list(samples = Inf))
+  expect_equal(value$values, dnorm(0), tolerance = 1e-7)
+  expect_identical(value$n_proposals, 0L)
+})
+
+test_that("IWMDE uses the conditional density of rows without a proposal", {
+  # Conditional scales that differ too much for a proposal with one spread
+  set.seed(1)
+  scale <- exp(rnorm(2000, 0, 1.5))
+  x <- scale * rnorm(2000)
+  plan <- function(proposal) bt_ordinate_plan(x, function(i, value) dnorm(value, 0, scale[i], log = TRUE), proposal = proposal)
+  value <- function(proposal, ...) bt_ordinate(plan(proposal), .1, ..., control = list(samples = Inf))
+  expect_equal(value(FALSE, method = "IWMDE")$values, mean(dnorm(.1, 0, scale)), tolerance = 1e-4)
+  expect_identical(value(FALSE, method = "IWMDE")$values, value(TRUE)$values)
+  some <- seq_along(x) <= 1000
+  weight <- dnorm(x, mean(x[some]), sd(x[some])) / dnorm(x, 0, scale)
+  expect_equal(value(some, method = "IWMDE")$values, mean(ifelse(some, weight, 1) * dnorm(.1, 0, scale)), tolerance = 1e-4)
+  for (wrong in list(NA, 1, c(TRUE, FALSE), cbind(some))) expect_error(plan(wrong), class = "bt_ordinate_error")
+})
+
+test_that("three weights with small concentrations keep their whole probability", {
+  n <- 2e5
+  for (alpha in list(c(1, .01, .01), c(.01, .01, .01), c(1, .1, .1), c(.5, .02, .05))) for (weights in list(c(1, 2, 4), c(-1, 2, 4))) {
+    # Gamma variables on the log scale do not underflow.
+    draws <- bt_with_seed(1, vapply(alpha, function(a) log(stats::rgamma(n, a + 1)) + log(stats::runif(n)) / a, numeric(n)))
+    draws <- exp(draws - apply(draws, 1, max))
+    share <- drop(draws %*% weights) / rowSums(draws)
+    for (total in list(prior("uniform", list(1, 2)), prior("normal", list(0, 1)))) {
+      at <- c(-.7, 1.5)
+      own <- .ordered_dirichlet3_product_prob(total, weights, alpha, at)
+      expect_equal(own$below + own$above, c(1, 1), tolerance = 1e-6)
+      for (i in seq_along(at)) {
+        t <- at[i] / share
+        probability <- bt_law_probability(total, t)
+        below <- ifelse(share > 0, probability$below, probability$above)
+        density <- probability$density / abs(share)
+        expect_lt(abs(mean(below) - own$below[i]), 4.5 * stats::sd(below) / sqrt(n) + 1e-5)
+        expect_lt(abs(mean(density) - own$density[i]), 4.5 * stats::sd(density) / sqrt(n) + 1e-3 * own$density[i] + 1e-12)
+      }
+    }
+  }
+})
+
+test_that("three weights keep their density where the first weight reaches a bound of the total", {
+  # For a uniform total on [0, 1] the density at y in (0, 1] is E(1 / S), S = 1 + R (1 + 2 Z), with
+  # Beta variables R and Z of shapes (.02, 1) and (.01, .01). Substitute R = x^50.
+  z <- function(r) vapply(r, function(r) {
+    side <- function(f) stats::integrate(function(t) f(t^100) * 100 * exp(-lbeta(.01, .01)) * (1 - t^100)^(-.99), 0, .5^(1/100), rel.tol = 1e-10)$value
+    side(function(u) 1 / (1 + r * (1 + 2 * u))) + side(function(u) 1 / (1 + r * (3 - 2 * u)))
+  }, 0)
+  exact <- stats::integrate(function(x) z(x^50), 0, 1, rel.tol = 1e-9)$value
+  at <- c(.5, 1 - 1e-7, 1 - 1e-12, 1)
+  own <- .ordered_dirichlet3_product_prob(prior("uniform", list(0, 1)), c(1, 2, 4), c(1, .01, .01), at)
+  expect_equal(own$density, rep(exact, 4), tolerance = 1e-6)
+  # Just beyond it S has to exceed the threshold, P(R > r) = 1 - r^.02.
+  own <- .ordered_dirichlet3_product_prob(prior("uniform", list(0, 1)), c(1, 2, 4), c(1, .01, .01), 1 + 2e-6)
+  expect_equal(own$density, exact - mean(c(1e-6, 2e-6, 2e-6/3)^.02), tolerance = .02)
+
+  # Laws that jump, vanish or have a pole at the bound
+  n <- 4e5
+  alpha <- c(.5, .1, .2)
+  draws <- bt_with_seed(1, vapply(alpha, function(a) log(stats::rgamma(n, a + 1)) + log(stats::runif(n)) / a, numeric(n)))
+  draws <- exp(draws - apply(draws, 1, max))
+  share <- drop(draws %*% c(.3, 1, 2)) / rowSums(draws)
+  rest <- drop(draws %*% c(0, .7, 1.7)) / rowSums(draws)
+  for (total in list(prior("uniform", list(.1, .7)), prior("beta", list(2, 1.5)), prior("beta", list(2, .9)))) {
+    y <- .3 * total$upper
+    density <- if (total$distribution == "uniform") (y / share >= .1) / .6 else {
+      shape <- total$parameters
+      y / share * (rest / share)^(shape$beta - 1) / beta(shape$alpha, shape$beta)
+    }
+    density <- density / share
+    own <- .ordered_dirichlet3_product_prob(total, c(.3, 1, 2), alpha, y)$density
+    expect_lt(abs(mean(density) - own), 4.5 * stats::sd(density) / sqrt(n) + 1e-3 * own)
+  }
 })

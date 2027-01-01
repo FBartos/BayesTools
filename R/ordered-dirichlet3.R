@@ -1,6 +1,114 @@
 # Exact density & tails of L = offset + S * T for 3-distinct-value Dirichlet(A1, A2, A3),
 # S = v1 * pi1 + v2 * pi2 + v3 * pi3 (v1 < v2 < v3), partitioning exactly at moving
 # support boundaries [s_L, s_U] so bounded totals (e.g. Uniform(1, 1.05)) are smooth.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' A total times a Dirichlet contrast with three distinct weights
+#'
+#' `.ordered_eval_component()` uses this integral for unequal spacings
+#' or nonuniform allocations.
+#'
+#' @section Model and estimand of a three-weight product:
+#' Let \eqn{W\sim\mathrm{Dirichlet}(A_1,A_2,A_3)} after grouping equal
+#' weights, \eqn{v_1<v_2<v_3}, \eqn{S=\sum_j v_j W_j}, and let \eqn{T}
+#' be an independent continuous total. For \eqn{L=b+TS} with fixed offset,
+#' find the density and strict tails at \eqn{x}. In particular for
+#' \eqn{y=x-b\ne0} the density is \eqn{E[f_T(y/S)/|S|]}.
+#'
+#' @section Derivation:
+#' 1. Reflect the weights, offset and observation together when needed,
+#'    reversing the sorted concentrations and exchanging tails. With
+#'    \eqn{U=W_1} and \eqn{Z=W_2/(1-U)} the Jacobian in
+#'    `.ordered_simplex_nodes()` gives independent Beta laws with shapes
+#'    \eqn{(A_1,A_2+A_3)} and \eqn{(A_2,A_3)}. Given `u1` \eqn{=u},
+#'    \deqn{l=v_2-(v_2-v_1)u,\qquad h=v_3-(v_3-v_1)u,\qquad S=h-(h-l)Z.}
+#'    Thus `f_s_u` is \eqn{f_Z((h-s)/(h-l))/(h-l)}.
+#' 2. For each active interval \eqn{[s_L,s_U]} from
+#'    `.ordered_active_s_intervals()` require \eqn{l<s_U,h>s_L}.
+#'    `eval_2d_density` clips the following range to the unit interval,
+#'    \deqn{\frac{v_2-s_U}{v_2-v_1}<u<\frac{v_3-s_L}{v_3-v_1}.}
+#'    Split also where \eqn{l=s_L} or \eqn{h=s_U}. Integrate over
+#'    \eqn{[\max(l,s_L),\min(h,s_U)]} by `.ordered_product_s_density()`,
+#'    reversing the Beta limits. For the lower tail integrate over both
+#'    full sticks, using \eqn{F_T(y/s)} for positive \eqn{s} and the upper
+#'    tail of \eqn{T} for negative \eqn{s}. Small
+#'    \eqn{A_2+A_3} give much mass to \eqn{u} near one. The tails use the
+#'    complement \eqn{1-u}, and the density uses its limit
+#'    \eqn{f_T(y/v_1)/|v_1|} for \eqn{1-u<10^{-10}}. Close to a bound \eqn{e} of
+#'    \eqn{T}, that limit instead averages over \eqn{Z'=W_3/(W_2+W_3)} the density at
+#'    \deqn{T=\frac y{v_1}-\frac y{v_1^2}(1-u)\{(v_2-v_1)+(v_3-v_2)Z'\},}
+#'    zero outside the bounds and by its power of \eqn{|T-e|} inside. For a density
+#'    of order \eqn{q} at the bound, the limit at \eqn{y=v_1e} is infinite when
+#'    \eqn{A_2+A_3+q\le1}.
+#' 3. For \eqn{v_1<0<v_2}, aggregate the positive shares instead. Put
+#'    \eqn{P=W_2+W_3}, \eqn{V=W_3/P}. These are independent with Beta
+#'    shapes \eqn{(A_2+A_3,A_1)} and \eqn{(A_3,A_2)}. Then
+#'    \deqn{H(v)=v_2+(v_3-v_2)v,\qquad S=v_1+[H(V)-v_1]P.}
+#'    Use `nw` for \eqn{V} with knots where \eqn{H(v)=y/t}. At each
+#'    node `a_k` is \eqn{H(v)-v_1}. The inner density uses
+#'    \eqn{f_P((s-v_1)/a_k)/a_k} and the sign changes at `p_zero_k`.
+#' 4. For \eqn{v_1=0<v_2} the same decomposition gives \eqn{S=P H(V)}.
+#'    At the far total bound \eqn{e} in the direction of \eqn{y},
+#'    density starts at `v_cut` \eqn{=\max(0,(y/e-v_2)/(v_3-v_2))}
+#'    for a finite bound. Add the excluded Beta mass to the appropriate
+#'    tail. Integrate `.ordered_scaled_beta_prob()` over the rest.
+#' 5. For total order \eqn{q} at \eqn{e}, the conditional outer corner
+#'    in step 4 contributes a power \eqn{A_1+q-1} of distance from the
+#'    cut since \eqn{H(v)-H(v_c)=(v_3-v_2)(v-v_c)}. At \eqn{y=v_2e}
+#'    the outer Beta density adds power \eqn{A_3-1}. Thus `p_cut` is
+#'    \eqn{A_1+q} at an interior cut and `p_v` is \eqn{A_1+A_3+q-1}
+#'    at the middle knot. For a positive order \eqn{p<1} use
+#'    \eqn{v-v_c=\Delta z^{1/p}}, giving the multiplier \eqn{\Delta^p/p}
+#'    on the leading coefficient from step 4 of `.ordered_scaled_beta_prob()`
+#'    times the outer Beta coefficient.
+#' 6. More generally near vertex two write \eqn{W_1=r z,W_3=r(1-z)}.
+#'    The Jacobian \eqn{r} gives radial power \eqn{A_1+A_3-1}.
+#'    At \eqn{y=v_2 e\ne0}, \eqn{|y/S-e|=|e|\,|v_2-S|/|S|}
+#'    adds power \eqn{q-1} on the active side. The integral diverges
+#'    when \eqn{A_1+A_3+q\le1}, including logarithmic equality.
+#'    At an interior contact with vertex one the corresponding condition
+#'    is \eqn{A_2+A_3+q\le1}. Step 2 checks it only if a quadrature node is
+#'    close to that vertex, and step 3 bypasses the middle-knot check, so both
+#'    can give finite sums at a divergent knot.
+#'    When replacing the outer shapes \eqn{a,b} by `a_use` and `b_use`
+#'    denoted \eqn{a',b'}, `w1_vec` restores the original law by
+#'    \deqn{\frac{B(a',b')}{B(a,b)}u^{a-a'}(1-u)^{b-b'}.}
+#' 7. At an outer vertex \eqn{j=1,3}, set \eqn{p=\sum_{i\ne j}A_i}.
+#'    The distance from \eqn{v_j} is a \eqn{\mathrm{Beta}(p,A_j)}
+#'    mass times an independent average `h_z` of the other two distances,
+#'    weighted by their normalized shares. Hence its leading coefficient
+#'    is \eqn{E[h_z^{-p}]/B(p,A_j)}. As in `.ordered_affine_beta_prob()`,
+#'    for inward product distance \eqn{D} and total coefficient \eqn{C_t}
+#'    each attaining nonzero corner contributes the limit of
+#'    \deqn{\frac{C_t B(p,q) E[h_z^{-p}]}{B(p,A_j)|e|^p |v_j|^q}D^{p+q-1}.}
+#' 8. At \eqn{y=0}, use `.ordered_zero_density_onesign()` for one sign,
+#'    separating the nonzero mass as in step 4 if necessary. For a crossing,
+#'    opposite signs give the lower tail and the density is
+#'    \eqn{f_S(0)E[1/|T|]}. Step 3 gives \eqn{f_S(0)} by averaging
+#'    at `p_zero_k`. If \eqn{v_2=0}, instead factor out
+#'    \eqn{W_1+W_3\sim\mathrm{Beta}(A_1+A_3,A_2)}. Multiply the
+#'    affine Beta density at zero by its mean reciprocal, infinite for
+#'    \eqn{A_1+A_3\le1}.
+#'
+#' @section What must not change:
+#' A knot may lie inside the support. Its divergence criterion differs
+#' from the inward limit at an outer corner. Retain the joint simplex
+#' law in all decompositions.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `maths/checks/ordered-contrast.wl`, `tests/testthat/test-maths-contrasts.R`
+#' and `tests/testthat/test-ordinates.R`.
+#'
+#' @param law_T Continuous total law.
+#' @param vals,A_vals Sorted weights and corresponding concentrations.
+#' @param at Evaluation points.
+#' @param fixed_w,fixed_x Factors in the offset dot product.
+#' @param need Select density, probability or all fields.
+#' @return Density, strict tails and zero atom.
+#' @noRd
 .ordered_dirichlet3_product_prob <- function(law_T, vals, A_vals, at, fixed_w = numeric(0),
                                              fixed_x = numeric(0), need = "all") {
   v1 <- vals[1L]; v2 <- vals[2L]; v3 <- vals[3L]
@@ -49,6 +157,7 @@
       u1_cut_hi <- (v3 - s_U) / (v3 - v1)
       u1_lo <- max(0, (v2 - s_U) / (v2 - v1))
       u1_hi <- min(1, (v3 - s_L) / (v3 - v1))
+      if (abs(s_L - v1) <= 1e-12 * max(1, abs(v1))) u1_hi <- 1
       if (!(u1_hi > u1_lo)) next
       u1_breaks <- c(u1_cut_lo, (v2 - s_U) / (v2 - v1),
                      (v3 - s_L) / (v3 - v1), u1_cut_hi)
@@ -77,9 +186,40 @@
       } else {
         w1_vec <- n1$w
       }
-      for (k in seq_along(n1$u)) {
+      # The whole share goes to the first weight when the rest of the stick is
+      # negligible. Near an endpoint of T, its distance to T depends on the rest.
+      t_v1 <- if (v1 != 0) y_raw / v1 else Inf
+      clear <- function(bound) !is.finite(bound) || abs(t_v1 - bound) > 1e-6 * max(abs(t_v1), abs(bound))
+      far <- if (is.finite(t_v1)) n1$log_1mu < log(1e-10) else n1$u >= 1
+      if (is.finite(t_v1) && any(far)) {
+        if (clear(t_lo) && clear(t_hi)) {
+          at_v1 <- .law_log_density(ctx, t_v1)
+          if (is.finite(at_v1)) acc <- acc + sum(w1_vec[far]) * exp(at_v1) / abs(v1)
+        } else {
+          # T = y / S with S = v1 + (1 - u1) * (v2 - v1 + (v3 - v2) * share)
+          share <- .beta_quad_nodes(A3, A2, n_gl = n_gl)
+          step <- outer(-t_v1 / v1 * exp(n1$log_1mu[far]), (v2 - v1) + (v3 - v2) * share$u)
+          log_f <- .law_log_density(ctx, t_v1 + step)
+          dim(log_f) <- dim(step)
+          for (side in c("lower", "upper")) {
+            end <- if (side == "lower") t_lo else t_hi
+            if (!is.finite(end)) next
+            towards <- if (side == "lower") step else -step
+            gap <- if (side == "lower") t_v1 - end else end - t_v1
+            if (abs(gap) <= 1e-12 * max(1, abs(end))) gap <- 0
+            distance <- gap + towards
+            if (!clear(end)) {
+              own <- if (side == "lower") a_lo else a_hi
+              if (gap == 0 && y_raw * (if (side == "upper") 1 else -1) > 0 && A2 + A3 + own$order <= 1 + 1e-12) return(Inf)
+              log_f <- own$log_c + if (own$order == 1) 0 * distance else (own$order - 1) * log(pmax(distance, 0))
+            }
+            log_f[distance <= 0] <- -Inf
+          }
+          acc <- acc + sum(w1_vec[far] * drop(exp(log_f) %*% share$w)) / abs(v1)
+        }
+      }
+      for (k in which(!far)) {
         u1 <- n1$u[k]
-        if (u1 >= 1) next
         om_u1 <- exp(n1$log_1mu[k])
         s_lo_u <- v1 + (v2 - v1) * om_u1
         s_hi_u <- v1 + (v3 - v1) * om_u1
@@ -127,7 +267,8 @@
         s_knots_u <- sort(unique(c(s_t_qs, s_hi_u - span_u * u2_qs_ab)))
         mid_fn <- function(sa, sb) {
           u2_l <- max(0, (s_hi_u - sb) / span_u)
-          u2_h <- min(1, (s_hi_u - sa) / span_u)
+          # A rounded end of the stick would lose mass for small concentrations.
+          u2_h <- if (sa <= s_lo_u) 1 else min(1, (s_hi_u - sa) / span_u)
           if (!(u2_h > u2_l)) return(0)
           u2_q <- (s_hi_u - s_t_qs) / span_u
           u2_q <- u2_q[is.finite(u2_q) & u2_q > u2_l & u2_q < u2_h]
@@ -650,11 +791,10 @@
       n1 <- .beta_quad_nodes(A1, A2 + A3, extra = u1_b, lo = 0, hi = 1, n_gl = 24L)
       p_l <- p_r <- 0
       for (k in seq_along(n1$u)) {
-        u1 <- n1$u[k]
-        if (u1 >= 1) next
-        s_hi_u <- v3 - (v3 - v1) * u1
-        span_u <- (v3 - v2) * (1 - u1)
-        if (!(span_u > 0)) next
+        # The complement stays positive where u rounds to one.
+        om_u1 <- max(exp(n1$log_1mu[k]), 1e-300)
+        s_hi_u <- v1 + (v3 - v1) * om_u1
+        span_u <- (v3 - v2) * om_u1
         u2_b <- (s_hi_u - c(s_crit, y_raw / t_qs)) / span_u
         u2_b <- u2_b[is.finite(u2_b) & u2_b > 0 & u2_b < 1]
         n2 <- .beta_quad_nodes(A2, A3, extra = u2_b, lo = 0, hi = 1, n_gl = 24L)

@@ -1,6 +1,53 @@
 # R assigns factor coding to factor-by-term incidences. In particular a
 # lower-order omission can give the same axis contrasts in one column
 # block and level indicators in another. Store both bases once per axis.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Term-specific factor columns in R formulas
+#'
+#' `bt_design()` uses this layout to reproduce the training model matrix.
+#'
+#' @section Model and estimand of R factor coding:
+#' In R mode the product columns for a term must equal those assigned by
+#' `model.matrix()` under its requested contrasts and indicator promotions.
+#' The same factor can therefore encode differences in one term and separate
+#' level coefficients in another.
+#'
+#' @section Derivation:
+#' 1. For axis \eqn{v} and term \eqn{t}, `incidence` zero omits the axis,
+#'    one requests contrasts and two requests all indicators. Without an
+#'    intercept promote the first factor occurrence in term order.
+#' 2. With the term override or default matrix \eqn{C_v} from `.design_codes()`,
+#'    the corresponding entry at level \eqn{\ell} is
+#'    \deqn{a_{vtj}(\ell)=C_v[\ell,j]\quad\text{for code 1},\qquad a_{vtj}(\ell)=1[\ell=j]\quad\text{for code 2}.}
+#'    Thus in a formula with only a factor main effect and its interaction
+#'    with a numeric predictor, each promoted interaction coefficient is the
+#'    slope for that level. Promotion of a fixed logical axis requires
+#'    conversion to a factor or standardized numeric predictor. Random logical
+#'    axes keep just TRUE even after overrides and promotion.
+#' 3. Append each required matrix once to `codes`. `positions` selects its
+#'    columns per term. `.check_r_matrix()` compares products to `model.matrix()`
+#'    after numeric axis transformations and before column shifts, dropping
+#'    promoted random FALSE cells.
+#'
+#' @section What must not change:
+#' Promotion takes precedence over term overrides. Prediction must retain
+#' the selected positions even when a level disappears.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-design-R.R`.
+#'
+#' @param spec Parsed formula.
+#' @param levels Factor levels by axis.
+#' @param coding Default contrasts.
+#' @param term_contrasts Optional term overrides.
+#' @param logical_axes Logical input names.
+#' @param random Whether constructing random coefficients.
+#' @return Matrices, term positions, promoted axes and effective codings.
+#' @noRd
 .r_coding <- function(spec, levels, coding, term_contrasts, logical_axes, random) {
   factors <- names(levels)
   incidence <- spec$factors
@@ -53,6 +100,7 @@
 # Check the authoritative model.matrix result once, at binding. Term-local
 # overrides may require different contrast matrices for the same factor.
 # For those terms evaluate R with the corresponding named contrast list.
+# See `.r_coding()` for the model matrix used as the reference.
 .check_r_matrix <- function(fields, data, spec, random) {
   # A model frame has a column for each variable as the formula writes it, such
   # as poly(x, 2L), also for a variable that no term uses.
@@ -128,6 +176,51 @@
 # which cells happened to be observed. Inner products separate by axis,
 # so a Cartesian row grid is unnecessary. 'contrasts' are the codes that the
 # factor coordinates of the target refer to.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Expressing a lower product across R contrast bases
+#'
+#' `bt_basis()` and `bt_original_design()` use these weights to carry
+#' centering shifts between terms with different columns.
+#'
+#' @section Model and estimand of a factor expansion:
+#' After matching numeric positions, write \eqn{t(\ell)} for the target
+#' factor product and \eqn{A_j(\ell)} for a candidate product at joint level
+#' \eqn{\ell}. Seek weights \eqn{w} satisfying \eqn{Aw=t} on every declared
+#' cell, including cells absent from training.
+#'
+#' @section Derivation:
+#' 1. Use uniform mass on each factor grid. For product columns \eqn{f,g}
+#'    (one on absent axes) the inner product separates:
+#'    \deqn{\langle f,g\rangle=\prod_v\left[\frac1{k_v}\sum_{\ell=1}^{k_v} f_v(\ell)g_v(\ell)\right].}
+#'    Multiply the axis cross-products to form `metric` for \eqn{[A,t]}.
+#' 2. Write its blocks as `gram` \eqn{G}, `rhs` \eqn{r} and
+#'    \eqn{q=\langle t,t\rangle}. An exact match has
+#'    \eqn{G_{jj}=r_j=q}. Accept a single column if
+#'    \eqn{|r_j-q|+|G_{jj}-q|\le 10^{-12}q}. Otherwise minimizing
+#'    \eqn{q-2r^\top w+w^\top G w} gives \eqn{Gw=r}. The remaining squared
+#'    error is \eqn{q-r^\top w}. Accept a solve only within \eqn{10^{-10}q}
+#'    of zero. Every cell has positive weight, so exact zero means equality
+#'    throughout the grid.
+#' 3. Prefer a single matching column, then the target axes alone, then
+#'    their margins, then all eligible columns. This permits an exact local
+#'    representation even when unrelated terms duplicate columns.
+#'
+#' @section What must not change:
+#' Training-row agreement alone cannot establish this identity. Only an
+#' unrepresented constant may fall back to a derived intercept.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-design-R.R` and `tests/testthat/test-maths-factor-maps.R`.
+#'
+#' @param design Destination design.
+#' @param target Named positions of the product to express.
+#' @param contrasts Factor matrices indexed by the target.
+#' @return Destination rows and expansion weights.
+#' @noRd
 .r_shift <- function(design, target, contrasts = design$contrasts) {
   numeric <- names(design$numeric)
   rows <- seq_along(design$ids)
