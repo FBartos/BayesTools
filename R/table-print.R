@@ -11,6 +11,8 @@
   vis
 }
 
+#' @rdname bt_table
+#' @order 9
 bt_format_table <- function(x, digits = NULL, scientific = TRUE, na = "-",
                             big.mark = "", decimal.mark = getOption("OutDec"),
                             include_hidden_parameter = FALSE) {
@@ -149,6 +151,8 @@ bt_format_table <- function(x, digits = NULL, scientific = TRUE, na = "-",
   invisible(NULL)
 }
 
+#' @rdname bt_table
+#' @order 17
 print.bt_table <- function(x, digits = NULL, scientific = TRUE, na.print = "-",
                            big.mark = "", decimal.mark = getOption("OutDec"),
                            row.names = NULL, quote = FALSE, right = NULL,
@@ -244,6 +248,8 @@ print.bt_table <- function(x, digits = NULL, scientific = TRUE, na.print = "-",
   invisible(x)
 }
 
+#' @rdname bt_table
+#' @order 18
 print.bt_table_set <- function(x, digits = NULL, scientific = TRUE, na.print = "-",
                                big.mark = "", decimal.mark = getOption("OutDec"), ...) {
   x_title    <- .subset2(x, "title")

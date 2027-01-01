@@ -1,18 +1,83 @@
 # Keep domain dispatch in the paired packages. A bridge record contains
 # all repetitions, while a scalar log evidence uses their median.
+#' Report bridge estimates and compare log marginal likelihoods
+#'
+#' Use fitted models, completed bridge results or natural log marginal likelihoods. Compare models on the same response and reference measure.
+#'
+#' @param samples A BayesTools fit with an automatic or supplied joint likelihood, a domain analysis or a completed bridge.
+#' @param bridge_object A completed bridge record.
+#' @param x,x1,x2 Completed bridge, finite numeric log evidence or a supported domain analysis.
+#'   For `post_prob()`, each element of a numeric vector represents a distinct
+#'   model. A completed bridge record represents one model across repetitions. For uncertainty measures use a sampled bridge.
+#' @param values Numeric vector of Bayes factor or log Bayes factor values to format.
+#' @param digits Number of decimal places for printed values (integer from 0 to 50), or `NULL` (default) for adaptive linear Bayes factor formatting (3 decimals in `[1, 10)`, 2 in `[10, 100)`, 1 in `[100, 1000)`, integer in `[1000, 100000)`, reciprocal `1/m` below `1`, and 3 decimals on the log scale).
+#' @param scientific Use `1.234 x 10^6` notation for linear magnitudes at least `1e5` and `1/(1.234 x 10^6)` for nonzero linear values at most `1e-5`.
+#' @param log Report or format on the natural log Bayes factor scale.
+#' @param bound One entry per value. Use `">"` or `"<"` for an outward-rounded
+#'   bound and `""` or `NA` for an ordinary value.
+#' @param na Replacement string for missing values.
+#' @param big.mark Optional thousands separator for fixed-decimal formatting.
+#' @param decimal.mark Decimal separator character (defaults to `getOption("OutDec")`).
+#' @param bound_provenance Optional data frame with positive numeric `num` and `den` columns recording exact rational provenance (`values = num / den`) so outward bound rounding avoids floating-point jitter.
+#' @param prior_prob One nonnegative weight per model. The default assigns equal mass.
+#' @param model_names Optional names in comparison order.
+#' @param ... Arguments to \code{\link{bt_bridge}} for a BayesTools fit, additional models for posterior probabilities, or arguments of a domain method.
+#' @param row.names Optional row names for the data frame.
+#' @param optional Unused.
+#' @param stringsAsFactors Convert character columns to factors.
+#'
+#' @returns `bridge_sampler()` returns the sampled `bt_bridge_result`,
+#' the `bridge` element of [bt_bridge()]. For an exact calculation use
+#' [bt_bridge()] directly. `logml()` returns the median log evidence.
+#' `bf()` and `bayes_factor()` compare the first model to the second.
+#' They return a `bt_bf` with `bf` and `log` or, for repeated estimates,
+#' a `bt_bf_repetitions` with an additional `bf_median_based` calculated
+#' from the difference of the two median log evidences.
+#' `post_prob()` normalizes prior mass times evidence across at least
+#' two models. It returns a named vector or a matrix with repetitions in
+#' rows and models in columns. Unusable bridge estimates raise
+#' `BayesTools_marglik_unusable` when extracting or comparing evidence. Repeated comparisons pair the repetitions in order. A shorter sequence is recycled with a warning. The error measures return per-repetition estimates of the coefficient of variation, squared relative error, percentage, log evidence Monte Carlo error and overlap.
+#' The fields are `cv`, `re2`, `percentage`, `mcse_logml` and `overlap`.
+#' The first three are missing for Warp-III.
+#'
+#' `bt_format_bf()` returns formatted strings. The data frame methods
+#' return `component`, `parameter` and `value` columns.
+#' For repeated estimates, the individual values precede the median-based
+#' comparison, minimum, maximum and interquartile range.
+#'
+#' @examples
+#' post_prob(-10001,-10000,model_names=c("first","second"))
+#' bf(-8,-10,log=TRUE)
+#' @aliases evidence
+#' @rdname evidence
+#' @order 1
 bridge_sampler <- function(samples, ...) UseMethod("bridge_sampler")
+#' @rdname evidence
+#' @order 5
 logml <- function(x, ...) UseMethod("logml")
+#' @rdname evidence
+#' @order 2
 bf <- function(x1, x2, log = FALSE, ...) UseMethod("bf")
+#' @rdname evidence
+#' @order 3
 bayes_factor <- function(x1, x2, log = FALSE, ...) UseMethod("bayes_factor")
+#' @rdname evidence
+#' @order 4
 post_prob <- function(x, ..., prior_prob = NULL, model_names = NULL) UseMethod("post_prob")
+#' @rdname evidence
+#' @order 6
 error_measures <- function(bridge_object, ...) UseMethod("error_measures")
 
+#' @rdname evidence
+#' @order 13
 bridge_sampler.bt_fit <- function(samples, ...) {
   result <- bt_bridge(samples, ...)
   if (is.null(result$bridge)) .bridge_error("A fixed model has no sampled bridge. Use bt_bridge() for its exact evidence.")
   result$bridge
 }
 
+#' @rdname evidence
+#' @order 14
 bridge_sampler.bt_bridge_result <- function(samples, ...) {
   if (...length()) .bridge_error("A completed bridge cannot take new settings.")
   samples
@@ -42,22 +107,97 @@ bridge_sampler.bt_bridge_result <- function(samples, ...) {
   as.numeric(x)
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Scalar log evidence across repetitions
+#'
+#' Reduces one model's estimates for `bf.bt_bridge_result()`.
+#'
+#' @section Model and estimand of repeated log evidence:
+#' With marginal likelihood \eqn{Z=\int p(y\mid x)\pi(x)\,dx}, each
+#' proposal set yields one estimate \eqn{b_r} of \eqn{\log Z} using the
+#' same held-out posterior. The scalar estimate is their median.
+#'
+#' @section Derivation:
+#' 1. `.log_values()` checks all repetitions. Sort their logs and take the
+#'    middle value or the arithmetic mean of the two middle logs.
+#'
+#' @section What must not change:
+#' Do not discard failed repetitions. The repeated estimates share posterior draws.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-evidence-api.R`
+#' * `tests/testthat/test-maths-evidence.R`
+#'
+#' @param x Bridge record or vector of natural log evidences.
+#' @param ... No extra arguments.
+#' @return One median on the log scale.
+#' @name logml.bt_bridge_result
+#' @noRd
+NULL
+
+#' @rdname evidence
+#' @order 15
 logml.bt_bridge_result <- function(x, ...) {
   if (...length()) .bridge_error("Unexpected arguments to logml().")
   stats::median(.log_values(x))
 }
+#' @rdname evidence
+#' @order 16
 logml.numeric <- logml.bt_bridge_result
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Precision of individual bridge estimates
+#'
+#' Collects the per-repetition diagnostics of `.bridge_solve()`.
+#'
+#' @section Model and estimand of relative squared error:
+#' For evidence \eqn{Z} and estimate \eqn{\widehat Z}, the relative mean
+#' squared error is \eqn{E[(\widehat Z/Z-1)^2]} under repeated sampling
+#' with a fixed proposal law.
+#'
+#' @section Derivation:
+#' 1. Ignoring squared relative bias gives \eqn{\mathrm{Var}(\widehat Z)/Z^2}.
+#'    Estimate it by `re2` \eqn{=\mathrm{cv}^2} using the first-order
+#'    log error. Retain the percentage, log error and overlap unchanged.
+#'
+#' @section What must not change:
+#' No pooling across repetitions. Warp-III has no reported relative measures.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-maths-evidence.R`
+#' * `tests/testthat/test-bridge-native.R`
+#'
+#' @param x Completed bridge record.
+#' @return Vectors of estimates in repetition order.
+#' @name bt_bridge_error_measures
+#' @noRd
+NULL
+
+#' @rdname evidence
+#' @order 7
 bt_bridge_error_measures <- function(x) {
   if (!inherits(x,"bt_bridge_result")) .bridge_error("Use a completed bridge record.")
   list(cv=x$cv, re2=x$cv^2, percentage=x$percentage, mcse_logml=x$mcse_logml, overlap=x$overlap)
 }
 
+# See `bt_bridge_error_measures()` for the model and derivation.
+#' @rdname evidence
+#' @order 12
 error_measures.bt_bridge_result <- function(bridge_object, ...) {
   if (...length()) .bridge_error("Unexpected arguments to error_measures().")
   bt_bridge_error_measures(bridge_object)
 }
 
+#' @rdname evidence
+#' @order 9
 print.bt_bridge_result <- function(x, digits = NULL, ...) {
   dots <- list(...)
   if (is.null(dots$row.names)) dots$row.names <- FALSE
@@ -84,6 +224,7 @@ print.bt_bridge_result <- function(x, digits = NULL, ...) {
   invisible(x)
 }
 
+# See `bf.bt_bridge_result()` for the model and derivation.
 .evidence_rows <- function(inputs) {
   improper <- lapply(inputs, function(x) if (inherits(x, "bt_bridge_result")) x$improper_priors)
   # The units of flat priors can differ by rounding errors.
@@ -100,6 +241,49 @@ print.bt_bridge_result <- function(x, digits = NULL, ...) {
   matrix(unlist(lapply(values,rep_len,length.out=n),use.names=FALSE),nrow=n)
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Bayes factors from paired evidence estimates
+#'
+#' Compares two models for `bf()` and `bayes_factor()`.
+#'
+#' @section Model and estimand of the Bayes factor:
+#' For the same observations and measure, model \eqn{j} has marginal
+#' likelihood \eqn{Z_j=\int p(y\mid x_j,M_j)\pi_j(x_j)\,dx_j}.
+#' The evidence ratio in favor of the first model is \eqn{Z_1/Z_2}.
+#'
+#' @section Derivation:
+#' 1. `.evidence_rows()` compares stored improper priors, then pairs log
+#'    estimates in order, recycling shorter sequences with a warning.
+#'    Numeric inputs carry no prior information, so an undefined ratio can pass.
+#' 2. With entries \eqn{b_{rj}} in `rows`, the log ratio is
+#'    \eqn{b_{r1}-b_{r2}}. Exponentiate for a linear ratio.
+#' 3. For `bf_median_based` subtract the two original log medians computed
+#'    by `logml.bt_bridge_result()`, then apply the same reporting scale.
+#'
+#' @section What must not change:
+#' Arbitrary prior constants must cancel for the same parameters on the
+#' same scales. Prior odds do not enter. Pairing before taking medians
+#' can change the result.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-evidence-api.R`
+#' * `tests/testthat/test-jeffreys.R`
+#' * `tests/testthat/test-maths-evidence.R`
+#'
+#' @param x1,x2 Bridge records or numeric log estimates in numerator, denominator order.
+#' @param log Whether to return natural logarithms.
+#' @param ... No extra arguments.
+#' @return A Bayes factor or paired factors with a median-based comparison.
+#' @name bf.bt_bridge_result
+#' @noRd
+NULL
+
+#' @rdname evidence
+#' @order 17
 bf.bt_bridge_result <- function(x1, x2, log = FALSE, ...) {
   if (...length() || (!isTRUE(log) && !isFALSE(log))) .bridge_error("Only log = TRUE or FALSE is supported.")
   rows <- .evidence_rows(list(x1,x2))
@@ -108,8 +292,14 @@ bf.bt_bridge_result <- function(x1, x2, log = FALSE, ...) {
   if (length(value)==1L) return(structure(list(bf=value,log=log),class=c("bt_bf","bf_default")))
   structure(list(bf=value,bf_median_based=report(logml(x1)-logml(x2)),log=log),class=c("bt_bf_repetitions","bf_bridge_list"))
 }
+#' @rdname evidence
+#' @order 18
 bf.numeric <- bf.bt_bridge_result
+#' @rdname evidence
+#' @order 19
 bayes_factor.bt_bridge_result <- bf.bt_bridge_result
+#' @rdname evidence
+#' @order 20
 bayes_factor.numeric <- bf.bt_bridge_result
 
 .bt_bf_print_dots <- function(dots) {
@@ -173,6 +363,8 @@ bayes_factor.numeric <- bf.bt_bridge_result
   paste0(s_mant, " x 10^", as.integer(expo))
 }
 
+#' @rdname evidence
+#' @order 8
 bt_format_bf <- function(values, digits = NULL, scientific = TRUE, log = FALSE,
                          bound = NULL, na = "-", big.mark = "",
                          decimal.mark = getOption("OutDec"),
@@ -318,6 +510,8 @@ bt_format_bf <- function(values, digits = NULL, scientific = TRUE, log = FALSE,
   }, "")
 }
 
+#' @rdname evidence
+#' @order 10
 print.bt_bf <- function(x, digits = NULL, scientific = TRUE, ...) {
   dots <- .bt_bf_print_dots(list(...))
   na_str <- if (is.null(dots$na.print)) "-" else dots$na.print
@@ -334,6 +528,8 @@ print.bt_bf <- function(x, digits = NULL, scientific = TRUE, ...) {
   cat(lbl, ctx, " = ", val, "\n", sep = "")
   invisible(x)
 }
+#' @rdname evidence
+#' @order 11
 print.bt_bf_repetitions <- function(x, digits = NULL, scientific = TRUE, ...) {
   dots <- .bt_bf_print_dots(list(...))
   na_str <- if (is.null(dots$na.print)) "-" else dots$na.print
@@ -360,6 +556,47 @@ print.bt_bf_repetitions <- function(x, digits = NULL, scientific = TRUE, ...) {
   invisible(x)
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Posterior model probabilities by repetition
+#'
+#' Normalizes comparable evidence records for `post_prob()`.
+#'
+#' @section Model and estimand of model probabilities across repetitions:
+#' Let \eqn{a_j} be prior weights and \eqn{Z_j} marginal likelihoods for
+#' the same data. The target for each proposal repetition is
+#' \deqn{P(M_j\mid y)=a_j Z_j/\sum_k a_k Z_k.}
+#'
+#' @section Derivation:
+#' 1. Each numeric entry denotes a model. Each bridge record denotes one
+#'    model across repetitions. `.evidence_rows()` aligns their log estimates
+#'    with the same limits on improper priors as `bf.bt_bridge_result()`.
+#' 2. For each row of `ll` subtract the largest active log evidence, then
+#'    add log prior weights. Subtract the largest resulting `z` before
+#'    exponentiating into `mass`. Both common factors cancel on division
+#'    by the row sum.
+#'
+#' @section What must not change:
+#' Keep zero prior probabilities zero. Average neither the evidence nor
+#' the probabilities across proposal sets.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-evidence-api.R`
+#' * `tests/testthat/test-maths-evidence.R`
+#'
+#' @param x,... Records or numeric log evidences.
+#' @param prior_prob Prior weights, equal by default.
+#' @param model_names Optional labels in model order.
+#' @return A probability vector or a matrix with a row per repetition.
+#' @name post_prob.bt_bridge_result
+#' @noRd
+NULL
+
+#' @rdname evidence
+#' @order 21
 post_prob.bt_bridge_result <- function(x, ..., prior_prob = NULL, model_names = NULL) {
   inputs <- list(x,...)
   # An unclassed vector is a collection of distinct model evidences.
@@ -391,13 +628,53 @@ post_prob.bt_bridge_result <- function(x, ..., prior_prob = NULL, model_names = 
   colnames(ll) <- make.unique(model_names)
   if (nrow(ll)==1L) ll[1L,] else ll
 }
+#' @rdname evidence
+#' @order 22
 post_prob.numeric <- post_prob.bt_bridge_result
 
+#' @rdname evidence
+#' @order 23
 as.data.frame.bt_bf <- function(x, row.names=NULL, optional=FALSE, stringsAsFactors=FALSE, ...) {
   if (...length()) .bridge_error("Unexpected Bayes factor conversion arguments.")
   data.frame(component="summary",parameter=if (x$log) "log_BF" else "BF",value=x$bf,
              row.names=row.names,stringsAsFactors=stringsAsFactors)
 }
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Spread of repeated Bayes factors
+#'
+#' Adds descriptive statistics when converting `bf.bt_bridge_result()` to a table.
+#'
+#' @section Model and estimand of the range and interquartile range:
+#' For paired estimates \eqn{v_r} on the requested scale, report the minimum,
+#' maximum and \eqn{Q(0.75)-Q(0.25)} across repetitions. A population
+#' uncertainty interpretation of this spread is Not stated.
+#'
+#' @section Derivation:
+#' 1. Apply `range` and `IQR` directly to `x$bf` using the default type 7
+#'    quartiles described in `bt_quantiles()`. Copy the median-based ratio separately.
+#'
+#' @section What must not change:
+#' The interquartile range is on the reported scale. It does not estimate
+#' the Monte Carlo error from the shared posterior draws.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-evidence-api.R`
+#' * `tests/testthat/test-maths-evidence.R`
+#'
+#' @param x Repeated comparison.
+#' @param row.names,optional,stringsAsFactors Data frame conversion options.
+#' @param ... No extra arguments.
+#' @return Rows for individual estimates, median-based result, endpoints and spread.
+#' @name as.data.frame.bt_bf_repetitions
+#' @noRd
+NULL
+
+#' @rdname evidence
+#' @order 24
 as.data.frame.bt_bf_repetitions <- function(x, row.names=NULL, optional=FALSE, stringsAsFactors=FALSE, ...) {
   if (...length()) .bridge_error("Unexpected Bayes factor conversion arguments.")
   n <- length(x$bf)

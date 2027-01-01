@@ -39,6 +39,89 @@
   invisible(TRUE)
 }
 
+#' Declarative plain-data statistical tables and table sets
+#'
+#' Construct, inspect, subset, combine, format, and coerce declarative plain-data
+#' `bt_table` and `bt_table_set` objects. Values are stored at full
+#' numeric precision with typed column specifications, sparse cell-level bounds
+#' and provenance, structured axis metadata, and anchored footnotes and warnings.
+#'
+#' @param name,title,export_name Internal column name, display title, and exported long-frame column name.
+#' @param type Declared column type: one of `"string"`, `"logical"`, `"integer"`, `"number"`, `"prob"`, `"pvalue"`, `"bf"`, `"mcse"`, `"ess"`, `"rhat"`, or `"percent"`.
+#' @param overtitle Optional grouping header above the column title.
+#' @param digits Integer decimal precision from 0 to 50. Use `NA` in a column
+#'   specification to inherit the formatting setting. In printing and
+#'   formatting, `NULL` gives adaptive Bayes factor formatting, three
+#'   decimals for ordinary numbers and five for Monte Carlo errors.
+#'   Integer and effective sample size columns have no decimals.
+#' @param scientific Logical controlling scientific notation for extreme
+#'   Bayes factors. Use `NA` in a column specification to inherit it.
+#' @param align Optional column alignment (`"left"` or `"right"`).
+#' @param interval Optional list with `kind` (`"CI"` or `"PI"`), `probability`
+#'   in `[0, 1]` and optional `group` and `endpoint`.
+#' @param bf Optional list with `kind`, `direction` (`"10"` or `"01"`)
+#'   and `scale` (`"linear"` or `"log"`). Defaults are `"bf"`,
+#'   `"10"` and `"linear"`. Supply values already on that scale and
+#'   in that direction.
+#' @param visible Logical flag indicating whether the column is printed to the console.
+#' @param id,component,subtitle Table or table-set identifier, component label, and optional subtitle.
+#' @param data Data frame of unformatted values with the same column names
+#'   and order as `columns`. Use character vectors for strings. Enter
+#'   percentages in percent units and probabilities in the unit interval.
+#' @param columns List of `bt_column_spec()` objects or an equivalent column specification data frame.
+#' @param rows Plain `data.frame` of row metadata aligned to `data`, including `parameter` and optional `id`, `component`, `label`, and `role`.
+#' @param axes Optional plain `data.frame` of structured predictor-axis metadata linked by `row_id` or `row`.
+#' @param cells Optional data frame keyed by unique pairs of `row_id` and
+#'   `column`. Set `bound_operator` to `"<"`, `">"` or `NA`. Allowed
+#'   `status` values are `"ok"`, `"bounded"`, `"undefined"`,
+#'   `"unavailable"` and `"not_applicable"`. Other fields record
+#'   `log_bf10` and exact rational provenance (`prov_num`, `prov_den`).
+#' @param footnotes,warnings Optional character vectors or lists of anchored note records (`text`, optional `row_ids`, `columns`, `symbol`, `code`).
+#' @param metadata Optional plain serializable list of supplementary table or report metadata.
+#' @param tables List of `bt_table` objects with distinct `id` values.
+#' @param x A `bt_table` or `bt_table_set` object.
+#' @param i,j Integer positions, full-length logical masks or names.
+#'   `bt_table_subset()` matches rows by ID, then label, then parameter.
+#'   It matches columns by internal name before export name. Select at
+#'   least one column without duplicates.
+#' @param na,na.print Replacement string for missing values during console formatting.
+#' @param big.mark,decimal.mark Formatting separators for fixed-decimal output.
+#' @param include_hidden_parameter Logical; include a hidden `parameter` column when formatting without row names.
+#' @param row.names,quote,right,print.gap,max,optional,stringsAsFactors,deparse.level,... Printing,
+#'   coercion and combining arguments. For ordinary tables and sets,
+#'   coercion accepts `row.names` and ignores `optional` and
+#'   `stringsAsFactors`. It rejects extra arguments.
+#' @param drop Whether to simplify a one-column selection when indexing the data frame.
+#'
+#' @returns `bt_column_spec()` returns a normalized column specification list.
+#' `bt_table()` and `bt_table_subset()` return a `bt_table` object.
+#' `bt_table_set()` returns a `bt_table_set` object.
+#' `bt_table_columns()`, `bt_table_rows()`, `bt_table_cells()`, and
+#' `bt_table_axes()` return the corresponding normalized table metadata.
+#' `bt_format_table()` returns a character data frame of formatted cells.
+#' `as.data.frame()` returns a full-precision long `data.frame` with
+#' leading `component` and `parameter` columns and companion
+#' `*_bound_operator` columns whenever bounds are present. A column exported as
+#' `component` or `parameter` replaces that leading column without its bounds. Hidden
+#' columns are exported too. Table sets stack the member tables, filling
+#' missing columns with typed missing values.
+#' `rbind.bt_table()` binds tables with identical statistical column schemas;
+#' `rbind.bt_table_set()` raises a classed error.
+#'
+#' `dim()` and `dimnames()` describe the table data. Single brackets
+#' select data frame columns or rows and columns. Use `bt_table_subset()`
+#' to retain table metadata. Dollar and double brackets can retrieve a
+#' column or field by name, or a member of a table set.
+#' @examples
+#' tab <- bt_table("estimates", data.frame(mean = c(.2, .8)),
+#'                 list(bt_column_spec("mean", title = "Mean")),
+#'                 data.frame(parameter = c("a", "b")))
+#' bt_format_table(tab)
+#' as.data.frame(bt_table_subset(tab, i = "b"))
+#' @name bt_table
+#' @aliases bt_column_spec
+#' @rdname bt_table
+#' @order 1
 bt_column_spec <- function(name, title = name, type = "number",
                            overtitle = NULL, digits = NA_integer_,
                            scientific = NA, align = NULL,
@@ -413,6 +496,8 @@ bt_column_spec <- function(name, title = name, type = "number",
   clean
 }
 
+#' @rdname bt_table
+#' @order 2
 bt_table <- function(id, data, columns, rows, title = NULL, component = id,
                      axes = NULL, cells = NULL, footnotes = list(),
                      warnings = list(), metadata = list()) {
@@ -481,6 +566,8 @@ bt_table <- function(id, data, columns, rows, title = NULL, component = id,
   ), class = "bt_table")
 }
 
+#' @rdname bt_table
+#' @order 3
 bt_table_set <- function(tables, id = "report", title = NULL, subtitle = NULL,
                          footnotes = list(), warnings = list(), metadata = list()) {
   if (!is.list(tables)) {
@@ -533,26 +620,36 @@ bt_table_set <- function(tables, id = "report", title = NULL, subtitle = NULL,
   ), class = "bt_table_set")
 }
 
+#' @rdname bt_table
+#' @order 4
 bt_table_columns <- function(x) {
   if (!inherits(x, "bt_table")) .bt_table_error("Expected a 'bt_table' object.")
   .subset2(x, "columns")
 }
 
+#' @rdname bt_table
+#' @order 5
 bt_table_rows <- function(x) {
   if (!inherits(x, "bt_table")) .bt_table_error("Expected a 'bt_table' object.")
   .subset2(x, "rows")
 }
 
+#' @rdname bt_table
+#' @order 6
 bt_table_cells <- function(x) {
   if (!inherits(x, "bt_table")) .bt_table_error("Expected a 'bt_table' object.")
   .subset2(x, "cells")
 }
 
+#' @rdname bt_table
+#' @order 7
 bt_table_axes <- function(x) {
   if (!inherits(x, "bt_table")) .bt_table_error("Expected a 'bt_table' object.")
   .subset2(x, "axes")
 }
 
+#' @rdname bt_table
+#' @order 8
 bt_table_subset <- function(x, i = NULL, j = NULL) {
   if (!inherits(x, "bt_table")) .bt_table_error("Expected a 'bt_table' object.")
   x_data  <- .subset2(x, "data")
@@ -716,9 +813,15 @@ bt_table_subset <- function(x, i = NULL, j = NULL) {
 .bt_table_set_fields <- c("schema", "version", "id", "title", "subtitle",
                           "tables", "footnotes", "warnings", "metadata")
 
+#' @rdname bt_table
+#' @order 10
 dim.bt_table <- function(x) dim(.subset2(x, "data"))
+#' @rdname bt_table
+#' @order 11
 dimnames.bt_table <- function(x) list(.subset2(x, "rows")$label, names(.subset2(x, "data")))
 
+#' @rdname bt_table
+#' @order 12
 `[.bt_table` <- function(x, i, j, drop = TRUE) {
   df <- .subset2(x, "data")
   rownames(df) <- make.unique(.subset2(x, "rows")$label)
@@ -738,6 +841,8 @@ dimnames.bt_table <- function(x) list(.subset2(x, "rows")$label, names(.subset2(
   df[i, j, drop = drop]
 }
 
+#' @rdname bt_table
+#' @order 13
 `$.bt_table` <- function(x, name) {
   d <- .subset2(x, "data")
   if (is.data.frame(d) && name %in% names(d)) return(.subset2(d, name))
@@ -753,6 +858,8 @@ dimnames.bt_table <- function(x) list(.subset2(x, "rows")$label, names(.subset2(
   .subset2(x, name)
 }
 
+#' @rdname bt_table
+#' @order 14
 `[[.bt_table` <- function(x, i, ...) {
   if (...length() == 0L && is.character(i) && length(i) == 1L) {
     d <- .subset2(x, "data")
@@ -776,6 +883,8 @@ dimnames.bt_table <- function(x) list(.subset2(x, "rows")$label, names(.subset2(
   .subset2(x, i)
 }
 
+#' @rdname bt_table
+#' @order 15
 `$.bt_table_set` <- function(x, name) {
   if (name %in% .bt_table_set_fields) return(.subset2(x, name))
   tbls <- .subset2(x, "tables")
@@ -783,6 +892,8 @@ dimnames.bt_table <- function(x) list(.subset2(x, "rows")$label, names(.subset2(
   .subset2(x, name)
 }
 
+#' @rdname bt_table
+#' @order 16
 `[[.bt_table_set` <- function(x, i, ...) {
   if (...length() == 0L && is.character(i) && length(i) == 1L) {
     if (i %in% .bt_table_set_fields) return(.subset2(x, i))
@@ -809,6 +920,8 @@ dimnames.bt_table <- function(x) list(.subset2(x, "rows")$label, names(.subset2(
   )
 }
 
+#' @rdname bt_table
+#' @order 19
 rbind.bt_table <- function(..., deparse.level = 1) {
   items <- Filter(Negate(is.null), list(...))
   if (!length(items)) return(NULL)
@@ -943,6 +1056,8 @@ rbind.bt_table <- function(..., deparse.level = 1) {
   out
 }
 
+#' @rdname bt_table
+#' @order 20
 rbind.bt_table_set <- function(..., deparse.level = 1) {
   .bt_table_error(
     "Cannot rbind 'bt_table_set' objects directly; bind individual tables (for example, x$hypothesis) or coerce with as.data.frame() first.",

@@ -162,8 +162,6 @@ test_that("the prior of a share knows its limit at zero and its atoms", {
   # The mean of the inverse root of a share is infinite.
   expect_identical(law(half, c(.5, 1))(0)$density, NA_real_)
   expect_equal(law(half, c(2, 1))(0)$density, 4 / 3 * stats::dnorm(0) * 2, tolerance = .01)
-  # Shares that round to one are no constant multiples.
-  expect_identical(attr(law(prior("uniform", list(.5, 2)), c(.05, .05)), "breaks"), 0)
   expect_equal(law(half, c(1, 1), list(tau = prior("point", list(0), prior_weights = .5)))(0)$atom, .5, tolerance = .01)
   expect_error(law(half, c(1, 1), list(tau = prior("point", list(.5), prior_weights = .5))), "null of zero", class = "BayesTools_linear_target_unavailable")
   # A multiple can be zero without a gate, and its constant values move the bounds.
@@ -175,7 +173,7 @@ test_that("the prior of a share knows its limit at zero and its atoms", {
                     list(y = 1), program$priors)
   product <- bt_with_seed(1, bt_program_law(model, program, node, "tau"))
   expect_equal(unlist(product(0)[1:4]), c(density = 0, below = 0, above = .5, atom = .5), tolerance = .02)
-  expect_identical(attr(product, "breaks"), c(0, 3, 6))
+  expect_identical(product(c(2.9, 4, 6.1))$density > 0, c(FALSE, TRUE, FALSE))
   # Shares of open terms that all round to zero
   program <- bt_program()
   program$primitive("tau", half)
@@ -196,4 +194,72 @@ test_that("an alias of the coordinate is a part of the quantity", {
   program <- bt_program(model$priors)
   square <- program$define("mu_intercept * k")
   expect_error(bt_program_law(model, program, square, "mu_intercept"), "not a multiple", class = "BayesTools_linear_target_unavailable")
+})
+
+test_that("prior draws of coefficients with a joint prior keep their gates and shared scales", {
+  data <- expand.grid(f = factor(1:3), g = factor(1:3))
+  data$x <- seq_len(9)
+  design <- bt_design(~ f + g + x, data, contrast = c(f = "orthonormal", g = "cumulative"))
+  zero <- prior("point", list(0))
+  laws <- list(intercept = prior("normal", list(0, 1)), f = prior_factor("mcauchy", list(0, 1), contrast = "orthonormal"),
+               g = prior_ordered(prior("normal", list(0, 1))), x = prior("normal", list(0, 1)))
+  model <- bt_regression(design, "y ~ dnorm(eta[1], 1)", list(y = 0), laws, list(f = zero, g = zero),
+                         gate_prior = bt_gate_prior(c(f = .5, g = .5), rate = prior("beta", list(1, 3))))
+  n <- 40000
+  out <- bt_with_seed(1, bt_prior_draws(model, n))
+  expect_false(anyNA(out$values))
+  expect_false(anyNA(out$points))
+  f <- design$ids[design$terms == "f"]
+  g <- design$ids[design$terms == "g"]
+  expect_identical(unname(out$points[, c(f, g)]), unname(!out$gates[, c("f", "f", "g", "g")]))
+  expect_true(all(out$values[!out$gates[, "f"], f] == 0))
+  close <- function(x, p) expect_lt(abs(mean(x) - p), 4.5 * sqrt(p * (1 - p) / length(x)))
+  # The shared rate of inclusion, a Cauchy coordinate, and both increments of the ordered factor
+  close(out$gates[, "f"] & out$gates[, "g"], .1)
+  close(abs(out$values[out$gates[, "f"], f[1]]) < 1, .5)
+  own <- out$values[out$gates[, "g"], g]
+  expect_true(all(sign(own[, 1]) == sign(own[, 2])))
+  close(own[, 1] / rowSums(own) < .3, .3)
+})
+
+test_that("the law of a multiple refuses a joint prior on either side of a gate", {
+  design <- bt_design(~ x + z, data.frame(x = c(-1, 0, 1), z = c(1, 0, 1)), scale = FALSE)
+  zero <- prior("point", list(0))
+  ridge <- prior_regularized("ridge", .1)
+  for (sides in list(list(prior("normal", list(0, 1)), ridge), list(ridge, zero))) {
+    model <- bt_regression(design, "y ~ dnorm(eta[1], 1)", list(y = 0),
+                           list(intercept = zero, x = sides[[1]], z = prior("normal", list(0, 1)), tau = prior("exponential", list(1))),
+                           nulls = list(x = sides[[2]]))
+    program <- bt_program(model$priors)
+    node <- program$define("tau * abs(mu_x)")
+    expect_error(bt_program_law(model, program, node, "tau"), "joint prior", class = "BayesTools_linear_target_unavailable")
+  }
+})
+
+test_that("the law of a multiple uses the prior of each gate state", {
+  design <- bt_design(~ x, data.frame(x = c(-1, 0, 1)), scale = FALSE)
+  zero <- prior("point", list(0))
+  law <- function(alternative, null, expression, ...) {
+    model <- bt_regression(design, "y ~ dnorm(eta[1], 1)", list(y = 0),
+                           list(intercept = zero, x = alternative, tau = prior("exponential", list(1))), nulls = list(x = null))
+    program <- bt_program(model$priors)
+    bt_with_seed(1, bt_program_law(model, program, program$define(expression), "tau", ...))
+  }
+  share <- prior("beta", list(2, 1))
+  above <- stats::integrate(function(x) 2 * x * exp(-.1 / x), 0, 1)$value
+  for (sides in list(list(zero, share), list(share, zero))) {
+    out <- law(sides[[1]], sides[[2]], "tau * mu_x")(c(0, .1))
+    expect_equal(out$below + out$above + out$atom, c(1, 1))
+    expect_lt(abs(out$atom[1] - .5), .01)
+    expect_lt(abs(out$above[2] - above / 2), .01)
+  }
+  # The null does not matter where the gate is open.
+  null <- prior("beta", list(.5, 1))
+  expect_identical(law(prior("beta", list(2, 2)), null, "tau * sqrt(mu_x)")(0)$density, NA_real_)
+  expect_lt(abs(law(prior("beta", list(2, 2)), null, "tau * sqrt(mu_x)", open = "x")(0)$density - 1.6), .05)
+  # A coordinate that is zero within its range or in a component is no share.
+  normal <- prior("normal", list(0, 1))
+  for (sides in list(list(normal, zero), list(zero, normal), list(bt_mixture(list(zero, share)), zero), list(share, bt_mixture(list(zero, share))))) {
+    expect_error(law(sides[[1]], sides[[2]], "tau * abs(mu_x)"), "continuous prior on positive values", class = "BayesTools_linear_target_unavailable")
+  }
 })

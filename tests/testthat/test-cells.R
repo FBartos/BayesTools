@@ -89,6 +89,13 @@ test_that("bt_grid_cells and bt_resolve_cell handle canonical, reversed, numeric
   gc_amb <- bt_grid_cells(d, "alloc:ablat", data = amb_grid)
   expect_error(bt_resolve_cell("alloc[random]:ablat[1.00]", gc_amb$cells), class = "BayesTools_cell_ambiguous")
 
+  # Different values have different labels, also those that round to zero
+  expect_identical(gc_amb$labels, paste0("alloc[random]:ablat[", c("1.001", "1.002", "1.003"), "]"))
+  expect_identical(vapply(gc_amb$labels, bt_resolve_cell, 0L, cells = gc_amb$cells, USE.NAMES = FALSE), 1:3)
+  small <- bt_design(~ x, data.frame(x = c(.0005, .001, .002, .0035)), prefix = "mu")
+  expect_identical(bt_grid_cells(small, "x", data = data.frame(x = c(0, .0005, .002, .0035)))$labels, paste0("x[", c("0", "0.0005", "0.002", "0.0035"), "]"))
+  expect_identical(bt_grid_cells(small, "x", data = data.frame(x = .0005))$labels, "x[0.0005]")
+
   # Locale independence under OutDec = ","
   old_dec <- options(OutDec = ",")
   on.exit(options(old_dec), add = TRUE)

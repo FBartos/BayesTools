@@ -1,5 +1,5 @@
 # Statements about a normal mean x and an independent z with known posteriors
-hypothesis_source <- function(n = 20000L, prior_atom = 0, unbounded = FALSE) {
+hypothesis_source <- function(n = 20000L, prior_atom = 0) {
   set.seed(1)
   posterior <- cbind(x = stats::rnorm(n, .4, .5), z = stats::rnorm(n, -.1, .3))
   zero <- rep(prior_atom > 0, n) & stats::runif(n) < .2
@@ -29,7 +29,7 @@ hypothesis_source <- function(n = 20000L, prior_atom = 0, unbounded = FALSE) {
     height <- c(stats::dnorm(at, 0, sqrt(sum(target$weights^2))), stats::dnorm(at, mean(values), stats::sd(values)))
     c(shared, list(log_bf = log(height[1L] / height[2L]), prior_density = height[1L], posterior_density = height[2L], method = "normal"))
   }
-  bt_hypothesis_source(contrast, prior, draws, point, rep(1:2, each = n / 2), unbounded = unbounded)
+  bt_hypothesis_source(contrast, prior, draws, point, rep(1:2, each = n / 2))
 }
 
 test_that("regions, intervals and logical regions compare posterior with prior odds", {
@@ -83,13 +83,15 @@ test_that("a value of whole models is compared by its probability", {
 })
 
 test_that("a point and its negation need support only where they are compared", {
-  source <- function(hit, unbounded = FALSE) {
-    base <- hypothesis_source(prior_atom = .5, unbounded = unbounded)
+  source <- function(hit) {
+    base <- hypothesis_source(prior_atom = .5)
     base$point <- function(target, at, label) list(indicator = rep(hit, 20000L), p = .5, event = rep(TRUE, 20000L), groups = "x")
     base
   }
   for (statement in c("x = 0", "x != 0", "x != 0 vs x = 0", "x = 0 vs x != 0")) for (hit in c(TRUE, FALSE)) {
-    expect_error(bt_hypothesis(statement, source(hit)), "support", class = "BayesTools_hypothesis_unavailable")
+    test <- bt_hypothesis(statement, source(hit))$tests[[1L]]
+    expect_identical(test$log_bf, if (hit == (statement == "x = 0 vs x != 0")) Inf else -Inf)
+    expect_match(test$warning, "No posterior draw supports one")
   }
   expect_equal(bt_hypothesis("x != 0 vs unconstrained", source(FALSE))$tests[[1L]]$log_bf, log(2))
   incomplete <- source(FALSE)
@@ -97,7 +99,7 @@ test_that("a point and its negation need support only where they are compared", 
   expect_error(bt_hypothesis("x != 0", incomplete), "prior probability", class = "BayesTools_hypothesis_unavailable")
   # Both sides use one evaluation, with one warning.
   calls <- 0
-  once  <- source(TRUE, TRUE)
+  once  <- source(TRUE)
   once$point <- function(target, at, label) {
     calls <<- calls + 1
     warning("imprecise")
@@ -106,7 +108,7 @@ test_that("a point and its negation need support only where they are compared", 
   expect_length(capture_warnings(bt_hypothesis("x != 0 vs x == 0", once)), 1L)
   expect_length(capture_warnings(bt_hypothesis("x = 0", once)), 1L)
   expect_identical(calls, 1)
-  expect_identical(bt_hypothesis("x != 0 vs x = 0", source(FALSE, TRUE))$tests[[1L]]$log_bf, Inf)
+  expect_identical(bt_hypothesis("x != 0 vs x = 0", source(FALSE))$tests[[1L]]$log_bf, Inf)
 })
 
 test_that("the statement does not depend on the order of the parameters", {
@@ -125,12 +127,35 @@ test_that("the statement does not depend on the order of the parameters", {
 })
 
 test_that("one hypothesis with all draws excludes the others", {
-  tests <- bt_hypothesis("x < -20 vs -20 <= x <= 20 vs x > 20", hypothesis_source(unbounded = TRUE))$tests
+  tests <- bt_hypothesis("x < -20 vs -20 <= x <= 20 vs x > 20", hypothesis_source())$tests
   expect_identical(vapply(tests, `[[`, 0, "log_bf"), c(-Inf, Inf, -Inf))
   # A hypothesis without draws adds no error to the others.
-  source <- hypothesis_source(unbounded = TRUE)
+  source <- hypothesis_source()
   tests <- bt_hypothesis("x < -20 vs -20 <= x <= .4 vs x > .4", source)$tests
   expect_equal(tests[[3L]]$error, bt_hypothesis("x > .4 vs -20 <= x <= .4", source)$tests[[1L]]$error)
+})
+
+test_that("a region of several contrasts uses joint prior draws", {
+  source <- hypothesis_source()
+  fails <- function(source, message) expect_error(bt_hypothesis("x > 0 & z > x", source), message, class = "BayesTools_hypothesis_statement")
+  fails(source, "coefficients of one term")
+  one_term <- source$draws
+  source$draws <- function(...) replace(one_term(...), "groups", "f")
+  fails(source, "joint prior")
+  n <- 1e5
+  set.seed(2)
+  prior <- cbind(x = stats::rnorm(n), z = stats::rnorm(n))
+  source$joint <- function(contrasts, groups) sapply(contrasts, function(target) drop(prior[, names(target$weights), drop = FALSE] %*% target$weights))
+  test <- function(statement) bt_hypothesis(statement, source)$tests[[1L]]
+  # P(0 < x < z) = 1 / 8 for independent standard normal parameters
+  posterior <- stats::integrate(function(x) stats::dnorm(x, .4, .5) * stats::pnorm(x, -.1, .3, lower.tail = FALSE), 0, Inf)$value
+  region <- test("(x > 0) & (z > x)")
+  expect_equal(c(region$prior_prob_alt, region$posterior_prob_alt), c(1 / 8, posterior), tolerance = .05)
+  expect_identical(region$parameter, "f")
+  expect_equal(test("!(x > 0 & z > x)")$log_bf, -region$log_bf)
+  expect_equal(test("x > 0 & z > x vs unconstrained")$log_bf, log(region$posterior_prob_alt / region$prior_prob_alt))
+  # Every order of three quantities has the same prior probability.
+  expect_equal(test("x > 0 & z > x vs z > 0 & x > z")$prior_prob_null, 1 / 8, tolerance = .05)
 })
 
 test_that("simulated prior probabilities add their error", {
@@ -166,10 +191,14 @@ test_that("unclear, overlapping and unsupported statements fail", {
   for (statement in c("x = 0 vs x > 0", "x != 0 vs x > 0", "x > 0 vs x != 0")) {
     expect_error(bt_hypothesis(statement, other), "inclusion event", class = "BayesTools_hypothesis_unavailable")
   }
-  fails("x > 100", "sampled posterior support")
+  fails("x > 100", "positive prior probability")
   fails("x > 0 & x = 1", "inequalities or intervals")
   expect_error(bt_hypothesis("x - x > 0", source), "nonconstant", class = "BayesTools_linear_target_unavailable")
-  expect_identical(bt_hypothesis("x > 5", hypothesis_source(unbounded = TRUE))$tests[[1L]]$log_bf, -Inf)
+  # Without draws on either side the Bayes factor is undefined.
+  expect_identical(bt_hypothesis("x > 5", source)$tests[[1L]]$log_bf, -Inf)
+  empty <- bt_hypothesis("x > 5 vs x < -5", source)$tests[[1L]]
+  expect_identical(empty$log_bf, NA_real_)
+  expect_match(empty$warning, "undefined")
 })
 
 test_that("a point that misses a decimal bound by rounding is on it", {
@@ -182,6 +211,14 @@ test_that("a point that misses a decimal bound by rounding is on it", {
   source <- hypothesis_source(prior_atom = .5)
   log_bf <- function(statement) bt_hypothesis(statement, source)$tests[[1L]]$log_bf
   expect_equal(log_bf("-1 < x < .3 | x > (.1 + .2)"), log_bf("-1 < x < .3 | x > .3"))
+})
+
+test_that("constants of a statement cancel", {
+  source <- hypothesis_source(prior_atom = .6)
+  bf <- function(statement) exp(bt_hypothesis(statement, source)$tests[[1L]]$log_bf)
+  for (statement in c(".3 < x + .1 + .2 < .5", "0 < x + .1 + .2 - .3 < .2", ".3 - .1 - .2 < x < .2", "(.3 < x + .1 + .2) & (x + .1 + .2 < .5)")) {
+    expect_equal(bf(statement), bf("0 < x < .2"))
+  }
 })
 
 test_that("a stalled chain is visible in the error of posterior odds", {
