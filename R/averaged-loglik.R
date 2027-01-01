@@ -157,7 +157,7 @@ bt_averaged_loglik <- function(log_lik, residual, loadings, weights = NULL) {
 }
 
 # See `bt_averaged_loglik()` for the model and derivation.
-.log_add <- function(x, y) {
+.log_pair <- function(x, y) {
   largest <- pmax(x, y)
   use <- is.finite(largest)
   largest[use] <- largest[use] + log1p(exp(-abs(x[use] - y[use])))
@@ -175,7 +175,7 @@ bt_averaged_loglik <- function(log_lik, residual, loadings, weights = NULL) {
       k <- k + 1
       if (k > 50000) .model_stop("The likelihood is too narrow for its average over an effect.", "bt_quadrature_unavailable")
       now <- term(center[draw] + side * k * step[draw], draw)
-      sum[draw, ] <- .log_add(sum[draw, , drop = FALSE], now)
+      sum[draw, ] <- .log_pair(sum[draw, , drop = FALSE], now)
       best[draw, ] <- pmax(best[draw, , drop = FALSE], now)
       more <- rowSums(now > best[draw, , drop = FALSE] - 20 | now > last) > 0
       last <- now[more, , drop = FALSE]
@@ -310,7 +310,7 @@ bt_averaged_loglik <- function(log_lik, residual, loadings, weights = NULL) {
       x <- shift + rep(t * slope[seq_len(r)], each = n)
       z <- law$center + .row_product(law$root, stats::qnorm(pmin(pmax(x - floor(x), 1e-12), 1 - 1e-12)))
       density <- lapply(mixture, function(law) -law$log_det - .5 * rowSums(.row_product(law$inverse, z - law$center)^2))
-      total <- Reduce(.log_add, density) - log(length(mixture))
+      total <- Reduce(.log_pair, density) - log(length(mixture))
       for (m in seq_along(laws)) controls[, k, m] <- exp(density[[m]] - total) - 1
       now <- log_lik(z, draw) - .5 * rowSums(z^2) - total
       if (is.null(terms)) terms <- array(0, c(n, ncol(now), size))
