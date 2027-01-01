@@ -48,6 +48,31 @@ constexpr double kShareFloor = 9.5367431640625e-7;  // 2^-20
 constexpr double kPivotFloor = 1e-10;
 constexpr double kLiftLimit = 1e8;
 
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
+//' Scalar prior factor in an effect move
+//'
+//' Evaluate the part of a prior that changes along the proposed direction.
+//'
+//' @section Model and estimand of scalar prior factor in an effect move:
+//' Given its fixed parents, a continuous node contributes the log of its JAGS
+//' prior at `value`, up to a constant independent of the change.
+//'
+//' @section Derivation:
+//' 1. Read the support and distribution parameters for this chain.
+//' 2. Outside the open interval return negative infinity. Inside, evaluate
+//'    `PDF_PRIOR` with the declared bounds.
+//'
+//' @section What must not change:
+//' Only drop terms constant in the move. A prior depending on another moving
+//' parameter needs a joint evaluation.
+//'
+//' @section Decisions:
+//' None recorded
+//'
+//' @section Checks:
+//' `tests/testthat/test-effect-moves.R` and `maths/checks/effect-identities.py`
+//' @noRd
 double prior_density(const StochasticNode* node, double value, unsigned int chain) {
   const auto* law = dynamic_cast<const jags::ScalarDist*>(node->distribution());
   if (!law) throw std::runtime_error("Joint moves need parameters with scalar priors");
@@ -61,6 +86,36 @@ double prior_density(const StochasticNode* node, double value, unsigned int chai
 
 // Slice with a randomized limit on the steps out (Neal 2003). The width
 // must not depend on the current value. The density at x is start.
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
+//' Slice update along one coordinate
+//'
+//' Draw a new point using a randomly positioned interval.
+//'
+//' @section Model and estimand of slice update along one coordinate:
+//' For log density `density` on a line and current position `x`, augment with a
+//' height uniform below the density. Conditional on the height the target is
+//' uniform on the slice.
+//'
+//' @section Derivation:
+//' 1. Subtract an exponential draw of mean one from the current log density
+//'    `start` to obtain the log height.
+//' 2. Place `x` uniformly in an interval of the chosen width. Split 31 possible
+//'    expansions uniformly between the two ends and step out while the endpoints
+//'    are in the slice.
+//' 3. Draw uniformly in the bracket and shrink a rejected side towards `x`. An
+//'    accepted point has the same bracket and shrink path probabilities in
+//'    reverse. An invalid starting score or exhausted search leaves `x` unchanged.
+//'
+//' @section What must not change:
+//' Reserve the old point while shrinking. Adapt widths only during adaptation.
+//'
+//' @section Decisions:
+//' None recorded
+//'
+//' @section Checks:
+//' `tests/testthat/test-effect-moves.R` and `maths/checks/effect-identities.py`
+//' @noRd
 double slice(const std::function<double(double)>& density, double x, double start, double width, RNG& rng) {
   if (!std::isfinite(start)) return x;
   const double height = start - rng.exponential();
@@ -76,11 +131,13 @@ double slice(const std::function<double(double)>& density, double x, double star
   return x;
 }
 
+// Model and derivation in `slice()`.
 double slice(const std::function<double(double)>& density, double x, double width, RNG& rng) {
   return slice(density, x, density(x), width, rng);
 }
 
 // The position of the variances holds only the size of the root, not its sign.
+// Model and derivation in `tree_position()`.
 void check_root(const StochasticNode* root, unsigned int nchain) {
   for (unsigned int chain = 0; chain < nchain; ++chain) {
     double lower = 0.0, upper = 0.0;
@@ -90,6 +147,32 @@ void check_root(const StochasticNode* root, unsigned int nchain) {
 }
 
 // The variances of all leaves at the root and the shares x
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
+//' Variances along a tree of shares
+//'
+//' Convert the total standard deviation and split fractions to component
+//' variances.
+//'
+//' @section Model and estimand of variances along a tree of shares:
+//' With nonnegative root `x[0]` and fractions \eqn{h_s}, the variance of leaf
+//' \eqn{m} is the squared root times the product of its path factors.
+//'
+//' @section Derivation:
+//' 1. Initialize `v` with the root squared.
+//' 2. A positive entry of `paths` multiplies by \eqn{h_s}, a negative one by
+//'    \eqn{1-h_s} and zero leaves the value unchanged. Each split therefore
+//'    preserves its parent variance.
+//'
+//' @section What must not change:
+//' The root is an SD. Keep dormant components in this transformation.
+//'
+//' @section Decisions:
+//' None recorded
+//'
+//' @section Checks:
+//' `tests/testthat/test-effect-moves.R` and `maths/checks/effect-identities.py`
+//' @noRd
 void leaf_variances(const VarianceTree& tree, const double* x, Vec& v) {
   v.assign(tree.leaves, x[0]*x[0]);
   for (std::size_t m = 0; m < tree.leaves; ++m) for (std::size_t s = 0; s < tree.shares.size(); ++s) {
@@ -100,6 +183,37 @@ void leaf_variances(const VarianceTree& tree, const double* x, Vec& v) {
 
 // The root and the shares x at the variances v. Returns the logarithm of the
 // Jacobian of this map, or -inf if a share is too close to 0 or 1.
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
+//' Inverse variance tree and its Jacobian
+//'
+//' Recover the original parameters and their volume element from component
+//' variances.
+//'
+//' @section Model and estimand of inverse variance tree and its Jacobian:
+//' For leaf variances `v` with total \eqn{T}, return the root SD and each
+//' first-child share in `x`. Let \eqn{A_s} be the sum of variances below split
+//' \eqn{s}.
+//'
+//' @section Derivation:
+//' 1. Set `x[0]` to \eqn{\sqrt{T}}. Find `first` and `all` by the signs of each
+//'    column of `paths` and divide.
+//' 2. The map from child variances \eqn{a,b} to \eqn{(a+b,a/(a+b))} has absolute
+//'    determinant \eqn{1/(a+b)}. The last square root contributes \eqn{1/(2\sqrt
+//'    T)}.
+//' 3. Drop the common factor one half. Return \eqn{-\log(T)/2-\sum_s\log A_s}. A
+//'    log variance change additionally contributes its own log derivative.
+//'
+//' @section What must not change:
+//' The share floor only disables this change of coordinates outside its working
+//' region. The original updates must retain the full support.
+//'
+//' @section Decisions:
+//' None recorded
+//'
+//' @section Checks:
+//' `tests/testthat/test-effect-moves.R` and `maths/checks/effect-identities.py`
+//' @noRd
 double tree_position(const VarianceTree& tree, const Vec& v, Vec& x) {
   const double total = std::accumulate(v.begin(), v.end(), 0.0);
   if (!(total > 0.0) || !std::isfinite(total)) return -inf;
@@ -126,6 +240,33 @@ struct Loading {
   Vec A, C;
   double log_det = 0.0;
 
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Observed part of a random coefficient vector
+  //'
+  //' Build a factor for the coefficients visible in one group.
+  //'
+  //' @section Model and estimand of observed part of a random coefficient vector:
+  //' For a unit normal vector \eqn{z} let \eqn{u=Az}, where `A` selects the
+  //' observed rows of the scaled coefficient factor \eqn{sL}. Then \eqn{u\sim
+  //' N(0,AA^\top)} before any fixed group transform.
+  //'
+  //' @section Derivation:
+  //' 1. Select the rows `observed` and build `C` by factoring
+  //'    \eqn{AA^\top=CC^\top}. Accumulate the log diagonal product in `log_det`.
+  //' 2. `Loading::apply()` computes \eqn{Az}. `Loading::whiten()` solves for
+  //'    \eqn{C^{-1}u}, a unit normal in the observed subspace.
+  //'
+  //' @section What must not change:
+  //' Factor only visible coefficients. Refuse this move when a pivot is unusable,
+  //' leaving the ordinary update available.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-effect-moves.R` and `maths/checks/effect-identities.py`
+  //' @noRd
   bool set(const std::vector<int>& observed, std::size_t size, double s, const Vec& L) {
     o = &observed;
     p = size;
@@ -153,6 +294,7 @@ struct Loading {
     return true;
   }
   // v = Az
+  // Model and derivation in `Loading::set()`.
   void apply(const double* z, double* v) const {
     for (std::size_t a = 0; a < o->size(); ++a) {
       v[a] = 0.0;
@@ -160,6 +302,7 @@ struct Loading {
     }
   }
   // v = C^-1 v
+  // Model and derivation in `Loading::set()`.
   void whiten(double* v) const {
     const std::size_t m = o->size();
     for (std::size_t a = 0; a < m; ++a) {
@@ -168,6 +311,32 @@ struct Loading {
     }
   }
   // z += A'(AA')^-1 v, the shortest change of z that adds v to Az
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Minimum length change of an innovation
+  //'
+  //' Change the observed random coefficients by a specified amount.
+  //'
+  //' @section Model and estimand of minimum length change of an innovation:
+  //' For full row rank `A` and desired change `v`, find the increment of least
+  //' squared norm with \eqn{A\Delta z=v}.
+  //'
+  //' @section Derivation:
+  //' 1. A minimizing vector is perpendicular to the null space, hence \eqn{\Delta
+  //'    z=A^\top h}.
+  //' 2. Solve \eqn{CC^\top h=v} using `Loading::whiten()` and back substitution,
+  //'    then add \eqn{A^\top h} to `z`.
+  //'
+  //' @section What must not change:
+  //' Leave the orthogonal complement unchanged. With a fresh normal start this is
+  //' the conditional draw given the observed coefficients.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-effect-moves.R` and `maths/checks/effect-identities.py`
+  //' @noRd
   void lift(double* v, double* z) const {
     const std::size_t m = o->size();
     whiten(v);
@@ -246,6 +415,32 @@ class EffectMoves {
     }
   }
 
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Loading factors at the current scale
+  //'
+  //' Decide whether an inverse transformation is available for this block.
+  //'
+  //' @section Model and estimand of loading factors at the current scale:
+  //' The contribution of a retained coefficient is a scalar loading `s` times a
+  //' covariance factor and an independent normal innovation. At zero loading its
+  //' innovation has no effect on the predictor.
+  //'
+  //' @section Derivation:
+  //' 1. Read `loading` and any current lower triangular `factor`.
+  //' 2. For a positive loading use `Loading::set()` for each group. Otherwise skip
+  //'    the inverse move.
+  //'
+  //' @section What must not change:
+  //' Never divide by a closed gate or replace a zero loading by a small positive
+  //' one.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-effect-moves.R` and `maths/checks/effect-identities.py`
+  //' @noRd
   bool loadings(const EffectBlock& block, unsigned int chain, std::vector<Loading>& out) const {
     const double s = block.loading.read_scalar(chain);
     if (!(s > 0.0) || !std::isfinite(s)) return false;
@@ -263,6 +458,43 @@ class EffectMoves {
   // effects have moved into the random effects entirely (C is the identity).
   // The precision of d is H'H + C'PC. Its factor comes from an orthogonal
   // reduction of the stacked H and P^1/2 C, which can be nearly collinear.
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Location coefficients given the predictor
+  //'
+  //' Update a linear combination of fixed effects and compensating random effects.
+  //'
+  //' @section Model and estimand of location coefficients given the predictor:
+  //' Given the predictor and other parameters, the changing factors are the
+  //' independent priors \eqn{\beta\sim N(m,P^{-1})}, \eqn{z\sim N(0,I)} and any
+  //' inclusion probability. The design action of `C` equals the random action of
+  //' `H` constructed by `Loading::lift()`.
+  //'
+  //' @section Derivation:
+  //' 1. Move to \eqn{(\beta+Cd,z-Hd)}. At fixed directions this translation
+  //'    preserves the predictor and has constant volume. For a whole gate first
+  //'    absorb the included coefficients into `z`, so the reference has zero
+  //'    contribution.
+  //' 2. Stack `M` and `rhs` so the prior log kernel is
+  //'    \eqn{-\|\mathrm{rhs}-Md\|^2/2}.
+  //' \deqn{M=\begin{pmatrix}H\\P^{1/2}C\end{pmatrix},\qquad \mathrm{rhs}=\begin{pmatrix}z\\P^{1/2}(m-\beta)\end{pmatrix}.}
+  //' 3. Orthogonalize the columns. For upper triangular factor `Q` and projected
+  //'    right side `y`, draw \eqn{d=Q^{-1}(y+\epsilon)} with standard normal
+  //'    noise.
+  //' 4. For a whole gate, integrating the open slab adds \eqn{\|y\|^2/2-\log|\det
+  //'    Q|+\log|\det P|/2-m^\top Pm/2} to the prior log odds. Draw the gate with
+  //'    these odds. A closed gate refreshes its inactive slab from the prior.
+  //'
+  //' @section What must not change:
+  //' Retain the prior mean terms. Never switch a partial direction as if it
+  //' spanned the whole term.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-effect-moves.R` and `maths/checks/effect-identities.py`
+  //' @noRd
   void translate(const EffectBlock& block, const Views& own, const std::vector<Loading>& A, unsigned int chain,
                  RNG& rng) const {
     const std::size_t p = block.size, K = block.innovations.size(), J = plan_.coefficients.size();
@@ -343,6 +575,38 @@ class EffectMoves {
 
   // Coordinates: the logarithms of all variances v at the ends of the tree
   // of shares. Only the variance of this block changes.
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Log variance at fixed realized effects
+  //'
+  //' Move one leaf while keeping its contribution and all other variances fixed.
+  //'
+  //' @section Model and estimand of log variance at fixed realized effects:
+  //' Conditional on the realized visible effects, let `projected` be the
+  //' projection of all innovations onto their observed row spaces. Their total
+  //' dimension is `rank` and their squared norm is `length`.
+  //'
+  //' @section Derivation:
+  //' 1. Apply each loading and lift the result from zero. For log variance
+  //'    increment `step` \eqn{t}, scale only this projection by \eqn{e^{-t/2}} to
+  //'    leave the effect fixed.
+  //' 2. In addition to root and share log priors, `tree_position()` and the log
+  //'    variance Jacobian \eqn{t}, include the innovation Jacobian and normal
+  //'    kernel
+  //' \deqn{-\mathrm{rank}\,t/2-\mathrm{length}\,\exp(-t)/2.}
+  //' 3. Slice from zero and add `change` times the original projection. Components
+  //'    outside the observed subspace keep their values.
+  //'
+  //' @section What must not change:
+  //' Use the observed rank even when some groups do not use every coefficient. The
+  //' data must see no changing parent.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-effect-moves.R` and `maths/checks/effect-identities.py`
+  //' @noRd
   void rescale(const EffectBlock& block, const Views& own, unsigned int chain, RNG& rng, double& width, bool adapt) const {
     const std::size_t S = plan_.scale.shares.size(), K = block.innovations.size(), p = block.size;
     std::vector<Loading> A;
@@ -381,6 +645,35 @@ class EffectMoves {
     own.scale->setValue(x, chain);
   }
 
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Covariance parameters at fixed effects
+  //'
+  //' Update covariance parameters after integrating unused innovation directions.
+  //'
+  //' @section Model and estimand of covariance parameters at fixed effects:
+  //' At fixed observed effects `u` in a group, their distribution is normal with
+  //' covariance \eqn{CC^\top} from `Loading::set()`. The graph likelihood remains
+  //' constant.
+  //'
+  //' @section Derivation:
+  //' 1. Compute `u` at the old loading. For each trial scalar parameter
+  //'    reconstruct all factors.
+  //' 2. Slice on the prior log density plus the sum of \eqn{-\log|\det
+  //'    C|-\|C^{-1}u\|^2/2} over groups.
+  //' 3. For each accepted factor start from a unit normal `z` and add the lift of
+  //'    \eqn{u-Az}. This leaves an independent normal projection in the null
+  //'    space. A square invertible factor needs no random start.
+  //'
+  //' @section What must not change:
+  //' Use the determinant of the visible factor, and retain the unused uncertainty.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-effect-moves.R` and `maths/checks/effect-identities.py`
+  //' @noRd
   void covariance(const EffectBlock& block, const Views& own, unsigned int chain, RNG& rng, Vec& widths, bool adapt) const {
     const std::size_t T = block.covariance.size(), K = block.innovations.size(), p = block.size;
     std::vector<Loading> A;
@@ -436,6 +729,32 @@ class EffectMoves {
     bool in[2];
     std::size_t gate_at[2];
   };
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Paired component state
+  //'
+  //' Read the two latent blocks in the coordinates used by joint moves.
+  //'
+  //' @section Model and estimand of paired component state:
+  //' For side \eqn{j}, leaf variance \eqn{v_j} and indicator \eqn{g_j}, the
+  //' loading must be \eqn{g_j\sqrt{v_j}}. A side without a gate is always
+  //' included.
+  //'
+  //' @section Derivation:
+  //' 1. Recover both variances with `leaf_variances()` and locate the two
+  //'    innovation vectors and optional gates.
+  //' 2. Leave a pair with both loadings zero unchanged. Otherwise compare the
+  //'    declared loadings with the gated SDs.
+  //'
+  //' @section What must not change:
+  //' Do not infer the gate from a small variance. A mismatch invalidates the move.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-effect-moves.R` and `maths/checks/effect-identities.py`
+  //' @noRd
   bool read_pair(const EffectPair& pair, const GraphView& view, unsigned int chain, PairState& state) const {
     const std::size_t S = plan_.scale.shares.size();
     state.x.resize(view.length());
@@ -460,6 +779,31 @@ class EffectMoves {
   }
   // Prior density of the logarithms of two variances, given all others. The
   // state holds these variances, and the root and the shares in y, afterwards.
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Prior of two log variances
+  //'
+  //' Condition the tree law on all other leaf variances.
+  //'
+  //' @section Model and estimand of prior of two log variances:
+  //' For coordinates `logs` \eqn{u_1,u_2} and unchanged other leaves, the prior in
+  //' these coordinates is the root and share density times the inverse tree
+  //' Jacobian and \eqn{\exp(u_1+u_2)}.
+  //'
+  //' @section Derivation:
+  //' 1. Install both exponentials in `state.v`. Obtain `state.y` and the log
+  //'    Jacobian with `tree_position()`.
+  //' 2. Add both log variances and all affected original prior terms.
+  //'
+  //' @section What must not change:
+  //' Changing one leaf can change several ancestor shares. Include them all.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-effect-moves.R` and `maths/checks/effect-identities.py`
+  //' @noRd
   double pair_prior(const EffectPair& pair, const double* logs, PairState& state, unsigned int chain) const {
     for (int side = 0; side < 2; ++side) state.v[plan_.blocks[pair.blocks[side]].leaf] = std::exp(logs[side]);
     double out = tree_position(plan_.scale, state.v, state.y);
@@ -470,6 +814,32 @@ class EffectMoves {
   }
   // Slices the logarithm of one variance, of the other, and the logit of the
   // first share of their sum
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Three slice directions for two log variances
+  //'
+  //' Alternate separate log variance changes with a change of allocation.
+  //'
+  //' @section Model and estimand of three slice directions for two log variances:
+  //' The input density is with respect to the two log variances \eqn{x,y}. For
+  //' their total and allocation use \eqn{t=\log(e^x+e^y)} and \eqn{d=x-y}.
+  //'
+  //' @section Derivation:
+  //' 1. Slice each log variance holding the other fixed.
+  //' 2. At fixed `total` change `logit` by a scalar step. Invert with
+  //'    \eqn{x=t-\log(1+e^{-d})} and \eqn{y=t-\log(1+e^d)}. The determinant from
+  //'    \eqn{(t,d)} to \eqn{(x,y)} is minus one.
+  //' 3. Save the new log density after each move for the next slice.
+  //'
+  //' @section What must not change:
+  //' No second allocation Jacobian is needed in log variance coordinates.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-effect-moves.R` and `maths/checks/effect-identities.py`
+  //' @noRd
   void slice_pair(const std::function<double(const double*)>& density, double* at, double& current, std::array<double, 3>& widths,
                   bool adapt, unsigned int chain, RNG& rng) const {
     for (int direction = 0; direction < 3; ++direction) {
@@ -495,6 +865,7 @@ class EffectMoves {
   }
   // out = M x or M'x, or adds sign*M x to out
   // Portable vectors of two doubles, about four times faster than a plain loop
+  // Model and derivation in `EffectMoves::transfer()`.
   static double dot(const double* a, const double* b, std::size_t n) {
     typedef double Pair __attribute__((vector_size(16)));
     Pair sum[4] = {};
@@ -510,9 +881,11 @@ class EffectMoves {
     for (; i < n; ++i) out += a[i]*b[i];
     return out;
   }
+  // Model and derivation in `EffectMoves::transfer()`.
   static void multiply(const Vec& M, std::size_t rows, const double* x, double* out, double sign) {
     for (std::size_t j = 0; j < M.size()/rows; ++j) for (std::size_t i = 0; i < rows; ++i) out[i] += sign*M[j*rows + i]*x[j];
   }
+  // Model and derivation in `EffectMoves::transfer()`.
   static void project(const Vec& M, std::size_t rows, const double* x, double* out) {
     for (std::size_t j = 0; j < M.size()/rows; ++j) out[j] = dot(x, &M[j*rows], rows);
   }
@@ -523,6 +896,41 @@ class EffectMoves {
   // along a line that keeps the total of the included variances and v1/v2, or
   // exchanges v1 and v2. These maps are linear in the logarithms of v with
   // determinant 1 or -1.
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Exchange of effects on the same groups
+  //'
+  //' Move two variances and gates conditional on the sum of the effects.
+  //'
+  //' @section Model and estimand of exchange of effects on the same groups:
+  //' After orthogonal projection the two independent standard normals
+  //' \eqn{a_i,c_i} contribute `s` \eqn{s_i=r a_i+t_i c_i}, with the first included
+  //' SD \eqn{r} and the second multiplied by `size` to give \eqn{t_i}. Hence
+  //' \eqn{s_i\sim N(0,D_i)} for \eqn{D_i=r^2+t_i^2}.
+  //'
+  //' @section Derivation:
+  //' 1. Add gate log odds and \eqn{-\sum_i(\log D_i+s_i^2/D_i)/2} to
+  //'    `EffectMoves::pair_prior()`. Slice the variances at fixed gates.
+  //' 2. Choose uniformly among other admissible nonempty gate settings. A swap
+  //'    exchanges log variances. A single toggle shifts both by the old minus new
+  //'    log included fraction, preserving their difference. The inverse uses the
+  //'    opposite shift. Both absolute determinants are one and the available
+  //'    counts agree.
+  //' 3. Accept by the difference of these log densities. Given the retained sum
+  //'    draw \eqn{e_i\sim N(0,1/D_i)} and set
+  //' \deqn{a_i=r s_i/D_i+t_i e_i,\qquad c_i=t_i s_i/D_i-r e_i.}
+  //' 4. Rotate both vectors back. An inactive side has its prior.
+  //'
+  //' @section What must not change:
+  //' The fixed sum must still reproduce the same predictor. Hold gates reserved
+  //' for readout.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-effect-moves.R` and `maths/checks/effect-identities.py`
+  //' @noRd
   void exchange(const EffectPair& pair, const GraphView& view, unsigned int chain, RNG& rng, std::array<double, 3>& widths,
                 bool adapt) const {
     PairState state;
@@ -612,6 +1020,38 @@ class EffectMoves {
 
   // The shifts d of r*z + U*d and s*w - V*d are independent with the precisions
   // 1/v1 + size/v2, and are integrated out while the variances move.
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Variance transfer between different groupings
+  //'
+  //' Integrate common directions of two included blocks.
+  //'
+  //' @section Model and estimand of variance transfer between different groupings:
+  //' Write the scaled innovations as \eqn{a,c}. Their likelihood is invariant to
+  //' \eqn{a+Ud,c-Vd}, where `left` and `right` have orthogonal columns with
+  //' squared norms one and `size` respectively. Both effects must be active.
+  //'
+  //' @section Derivation:
+  //' 1. At precisions \eqn{r,t}, expand the independent normal quadratics along a
+  //'    shift. With `p` equal to \eqn{U^\top a} and `q` equal to \eqn{V^\top c},
+  //'    obtain `precision` \eqn{H_i=r+t\,\mathrm{size}_i} and `linear` \eqn{l_i=t
+  //'    q_i-r p_i}.
+  //' 2. Add the scaled normal log densities and \eqn{\sum_i(l_i^2/H_i-\log H_i)/2}
+  //'    from integrating out each shift to `EffectMoves::pair_prior()`. Slice both
+  //'    log variances.
+  //' 3. Draw independent \eqn{d_i\sim N(l_i/H_i,1/H_i)}, add and subtract the
+  //'    corresponding shifts and divide each block by its new SD.
+  //'
+  //' @section What must not change:
+  //' The dimension terms in the scaled normal densities depend on both group
+  //' counts. The two shift signs are opposite.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-effect-moves.R` and `maths/checks/effect-identities.py`
+  //' @noRd
   void transfer(const EffectPair& pair, const GraphView& view, unsigned int chain, RNG& rng, std::array<double, 3>& widths,
                 bool adapt) const {
     PairState state;
@@ -655,11 +1095,13 @@ class EffectMoves {
     view.setValue(state.x, chain);
   }
 
+  // Model and derivation in `EffectMoves::replace()`.
   double log_odds(const StochasticNode* gate, unsigned int chain) const {
     const double prior = gate->parents()[0]->value(chain)[0];
     return std::log(prior) - std::log1p(-prior);
   }
   // Residuals and precisions of the estimates in the working model
+  // Model and derivation in `EffectMoves::trade()`.
   void read_working(unsigned int chain, Vec& e, Vec& p) const {
     plan_.mean.read(chain, e);
     plan_.precision.read(chain, p);
@@ -669,6 +1111,43 @@ class EffectMoves {
   // The innovations c of an effect that no shift of its pair reaches, given the
   // precisions P and the weighted residuals E of its groups in the working
   // model: their log density, or a draw of them.
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Proposal for directions outside a shared effect
+  //'
+  //' Draw or score the orthogonal remainder for an inclusion change.
+  //'
+  //' @section Model and estimand of proposal for directions outside a shared effect:
+  //' Given the working residuals without the proposed block, `P` collects group
+  //' precisions and `E` weighted residual products. The proposal is the working
+  //' Gaussian posterior of the component orthogonal to the common shifts. Its
+  //' prior variance is \eqn{v=\exp(\mathrm{log\_variance})}.
+  //'
+  //' @section Derivation:
+  //' 1. With diagonal group factors \eqn{f_h} the unconstrained normals have
+  //'    precision \eqn{D_h=P_hf_h^2+1/v} and mean \eqn{m_h=E_h f_h/D_h}. For each
+  //'    set condition on \eqn{l^\top c=0}, where \eqn{l} is `along`.
+  //' 2. Subtract \eqn{D^{-1}l(l^\top c)/(l^\top D^{-1}l)} from a fresh draw. To
+  //'    score, project the old value orthogonally. Divide by the density of the
+  //'    normalized projection at zero, adding
+  //'    \eqn{[\log(\mathrm{spread}/\mathrm{square})+\mathrm{at}^2/\mathrm{spread}]/2}
+  //'    with `spread` equal to \eqn{l^\top D^{-1}l}, `square` to \eqn{l^\top l}
+  //'    and `at` to \eqn{l^\top m}.
+  //' 3. For a supplied orthonormal basis with effect matrix \eqn{F}, use
+  //'    \eqn{CC^\top=F^\top\mathrm{diag}(P)F+I/v} and \eqn{m=C^{-1}F^\top E}. Draw
+  //'    or score `b` through \eqn{C^\top b-m}, including \eqn{\log|\det C|}.
+  //'    Restore the vector in the original basis.
+  //'
+  //' @section What must not change:
+  //' Use the same subspace measure in both directions. Omit only the normal
+  //' constants that cancel against the additional prior coordinates.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-effect-moves.R` and `maths/checks/effect-identities.py`
+  //' @noRd
   static double remainder(const EffectPair::Rest& rest, const EffectBlock& block, std::size_t sets, double log_variance,
                           const Vec& P, const Vec& E, bool draw, Vec& c, RNG& rng) {
     const std::size_t H = block.groups;
@@ -742,6 +1221,44 @@ class EffectMoves {
   // over its share of the variance and what it can carry of the effects. The
   // rest of the effects comes from the working model, the shift d from its
   // exact distribution. The working model is always read without the effect.
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Toggle of an effect beside an included block
+  //'
+  //' Propose one gate change and transport the shared part of its effects.
+  //'
+  //' @section Model and estimand of toggle of an effect beside an included block:
+  //' Block `A` remains active and `B` changes inclusion. In scaled innovation
+  //' coordinates the model with both effects has \eqn{a=a_0+sLd} and
+  //' \eqn{c=c_\perp-sRd}. The sign `sign` is \eqn{s}, and `without` is \eqn{a_0}.
+  //' The target includes the actual observed likelihood.
+  //'
+  //' @section Derivation:
+  //' 1. Shift both log variances by the signed log fraction of A. This preserves
+  //'    the difference and has unit determinant. On closing, recover
+  //'    \eqn{d_i=-s(R^\top c)_i/\|R_i\|^2} and install the model without B.
+  //' 2. Always read the working residuals there. Draw or score \eqn{c_\perp} by
+  //'    `EffectMoves::remainder()`. In the open state each independent shift has
+  //'    precision \eqn{\|L_i\|^2/v_A+\|R_i\|^2/v_B} and mean \eqn{-s(L^\top
+  //'    a_0)_i/(v_A\,\mathrm{precision}_i)} by completing the two prior squares.
+  //' 3. The volume from shifts to B contributes \eqn{\sum_i\log\|R_i\|}. Add gate
+  //'    log odds and the open minus closed scaled normal log priors. Subtract the
+  //'    joint log proposal of shifts and remainder. This is `change` for opening
+  //'    and its negative for closing.
+  //' 4. Add the proposed minus old pair log prior and full log likelihood. Accept
+  //'    by this log ratio or restore `old`. A closed innovation is redrawn from
+  //'    its prior, which cancels.
+  //'
+  //' @section What must not change:
+  //' The working model is read without B in both directions. Preserve the shift
+  //' Jacobian even when the groups have unequal sizes.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-effect-moves.R` and `maths/checks/effect-identities.py`
+  //' @noRd
   void replace(const EffectPair& pair, int B, const GraphView& view, unsigned int chain, RNG& rng) {
     const int A = 1 - B;
     PairState state;
@@ -821,6 +1338,46 @@ class EffectMoves {
 
   // The variance of an integrated component against that of a sampled effect,
   // whose values follow their normal distribution in the working model
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Trade of sampled and integrated variances
+  //'
+  //' Move the variance allocation while keeping the standardized working residual
+  //' fixed.
+  //'
+  //' @section Model and estimand of trade of sampled and integrated variances:
+  //' Given other blocks, the sampled component has realized effect
+  //' \eqn{u_g=f_g\sqrt{v_1}z_g} with known factor \eqn{f_g} and unit normal
+  //' \eqn{z_g}. The other component with variance \eqn{v_2} is integrated in the
+  //' likelihood. The target uses the full fitted observation density.
+  //'
+  //' @section Derivation:
+  //' 1. Read the working means with the sampled effects removed. For design `x`,
+  //'    row precision \eqn{p_i} and residual `base`, compute
+  //' \deqn{P_g=(f_g^2v_1)^{-1}+\sum_{i\in g}p_ix_i^2,\qquad E_g=P_g^{-1}\sum_{i\in g}p_ix_i\,\mathrm{base}_i.}
+  //' 2. Fix \eqn{q_g=(u_g-E_g)\sqrt{P_g}}. Recompute the working moments at each
+  //'    candidate, then recover `u` and `z`. For nonzero factors the absolute
+  //'    derivative of \eqn{z_g} with respect to \eqn{q_g} is
+  //'    \eqn{1/(|f_g|\sqrt{v_1P_g})}. Leave zero factors alone.
+  //' 3. Add the full log likelihood, gate log odds when open, tree log prior in
+  //'    log variances and \eqn{-\sum_g(z_g^2+\log v_1+\log P_g)/2}, omitting fixed
+  //'    factors.
+  //' 4. The gate toggle shifts both log variances at fixed difference, with
+  //'    opposite shift on reversal. The normal step in logit share at fixed total
+  //'    is symmetric with unit absolute determinant as in
+  //'    `EffectMoves::slice_pair()`. Accept each by the new minus old log density.
+  //'    Restore the last accepted graph on rejection.
+  //'
+  //' @section What must not change:
+  //' Use the correct sampled leaf and recompute the reverse working moments. The
+  //' selection normalizer remains part of the full likelihood.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-effect-moves.R` and `maths/checks/effect-identities.py`
+  //' @noRd
   void trade(const Trade& own, unsigned int chain, RNG& rng, double& width, bool adapt) {
     const EffectBlock& block = plan_.blocks[own.block];
     const GraphView& view = *own.view;
@@ -917,6 +1474,32 @@ class EffectMoves {
     if (restore) view.setValue(kept, chain);
   }
 
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Conditional variance of an excluded component
+  //'
+  //' Refresh dormant variance leaves conditional on the active ones.
+  //'
+  //' @section Model and estimand of conditional variance of an excluded component:
+  //' When a gate is closed the data do not depend on that leaf at fixed remaining
+  //' variances. Its conditional density follows from the entire tree prior.
+  //'
+  //' @section Derivation:
+  //' 1. Multiply the old variance by \eqn{\exp(t)} and recover the original
+  //'    coordinates with `tree_position()`.
+  //' 2. Add the prior log densities and the log derivative `step` up to a fixed
+  //'    constant. Slice in \eqn{t} and install the resulting root and shares
+  //'    before the next leaf.
+  //'
+  //' @section What must not change:
+  //' Changing a dormant leaf must preserve every active variance.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-effect-moves.R` and `maths/checks/effect-identities.py`
+  //' @noRd
   void redraw(const GraphView& view, unsigned int chain, RNG& rng) const {
     const std::size_t S = plan_.scale.shares.size();
     Vec x(1 + S), v, y(1 + S);
@@ -944,6 +1527,7 @@ class EffectMoves {
   }
 
 public:
+  // Model and derivation in `EffectMoves::update()`.
   EffectMoves(const EffectPlanData& plan, const jags::Graph& graph, unsigned int nchain) : plan_(plan), steps_(nchain, 0) {
     for (const StochasticNode* node : plan_.coefficients) need_normal(node, false);
     // JAGS keeps no copy of a scalar between updates, so another sampler may
@@ -1038,6 +1622,38 @@ public:
     }
   }
 
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Sweep of joint random effect moves
+  //'
+  //' Compose the available conditional and Metropolis updates after the primary
+  //' sweep.
+  //'
+  //' @section Model and estimand of sweep of joint random effect moves:
+  //' The target is the joint graph posterior including every unit innovation,
+  //' inclusion gate and covariance parameter. Each additional kernel preserves
+  //' this distribution given the remaining coordinates.
+  //'
+  //' @section Derivation:
+  //' 1. For usable loadings apply `EffectMoves::translate()`,
+  //'    `EffectMoves::rescale()` and `EffectMoves::covariance()`. Check the
+  //'    observed parents during early likelihood-invariant moves.
+  //' 2. Rotate through pairs using `EffectMoves::exchange()` or
+  //'    `EffectMoves::transfer()`. Schedule `EffectMoves::replace()` and
+  //'    `EffectMoves::trade()` separately since they evaluate the likelihood.
+  //' 3. Apply `EffectMoves::redraw()` last. A fixed sequence of invariant updates
+  //'    is invariant, including identity steps for missing views.
+  //'
+  //' @section What must not change:
+  //' Keep ordinary updates. Freeze widths after adaptation and keep scheduling
+  //' independent of the outcomes of proposed moves.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-effect-moves.R` and `maths/checks/effect-identities.py`
+  //' @noRd
   void update(unsigned int chain, RNG& rng, bool adapt) {
     ++steps_[chain];
     std::vector<Loading> A;
@@ -1092,6 +1708,7 @@ public:
       : Sampler(new GraphView(first->nodes(), graph, true)), first_(std::move(first)),
         moves_(plan, graph, first_->nodes().front()->nchain()) {}
   void update(unsigned int chain, RNG* rng) override {
+    // The additional conditional kernels are derived in `EffectMoves::update()`.
     first_->update(chain, rng);
     moves_.update(chain, *rng, adapt_);
   }
@@ -1115,6 +1732,7 @@ class ComponentSampler final : public jags::Sampler {
   bool adapt_ = true;
 
 public:
+  // Model and derivation in `ComponentSampler::update()`.
   ComponentSampler(GraphView* view, const ResolvedGroup& group, unsigned int nchain)
       : Sampler(view), view_(view), tree_(*group.components), name_(qualified_method_name(group.ns_prefix, group.method)),
         widths_(nchain, Vec(tree_.leaves + 1 + tree_.shares.size(), 0.5)), steps_(nchain, 0) {
@@ -1124,6 +1742,37 @@ public:
     check_root(tree_.root, nchain);
     for (Vec& widths : widths_) widths[tree_.leaves] = 0.1;
   }
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Marginal variance component updates
+  //'
+  //' Alternate original parameters and log leaf variances in a fully integrated
+  //' model.
+  //'
+  //' @section Model and estimand of marginal variance component updates:
+  //' The target is the graph conditional of the nonnegative root and shares,
+  //' including the likelihood with all random effects integrated out.
+  //'
+  //' @section Derivation:
+  //' 1. On one sweep slice the original SD and share coordinates in their declared
+  //'    supports using `logFullConditional()`.
+  //' 2. On the other sweep vary each log leaf variance by `step`. Add
+  //'    `tree_position()` and `step` to the full conditional. This is the change
+  //'    of measure up to a fixed constant.
+  //' 3. Keep the last accepted graph. When the inverse tree is unavailable, skip
+  //'    this direction and retain the original coordinate updates.
+  //'
+  //' @section What must not change:
+  //' Near a split boundary the direct updates still apply. The log leaf proposal
+  //' region does not define the prior support.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-generic-samplers.R` and
+  //' `maths/checks/effect-identities.py`
+  //' @noRd
   void update(unsigned int chain, RNG* rng) override {
     const std::size_t S = tree_.shares.size(), L = tree_.leaves;
     Vec x(1 + S), v, y(1 + S);
@@ -1198,6 +1847,7 @@ jags::GraphView* group_view(const std::vector<StochasticNode*>& nodes, const std
   return new GraphView(nodes, graph, depends);
 }
 
+// Model and derivation in `ComponentSampler::update()`.
 jags::Sampler* make_component_sampler(const ResolvedGroup& group, const jags::Graph& graph, unsigned int nchain,
                                       const std::shared_ptr<std::vector<RecordPtr>>& collector) {
   std::vector<StochasticNode*> nodes{group.components->root};
@@ -1210,6 +1860,7 @@ jags::Sampler* make_component_sampler(const ResolvedGroup& group, const jags::Gr
   return sampler.release();
 }
 
+// Model and derivation in `EffectMoves::update()`.
 jags::Sampler* follow_with_effect_moves(std::unique_ptr<jags::Sampler> first, const EffectPlanData& plan,
                                         const jags::Graph& graph) {
   return new Followed(std::move(first), plan, graph);

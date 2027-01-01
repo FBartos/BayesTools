@@ -78,3 +78,61 @@ test_that("a clustered jump preserves branch probabilities and conditional momen
   invalid$group[1] <- n + 1L
   expect_error(run(declare(invalid)), "Invalid group of a clustered jump", class = "bt_engine_backend_error")
 })
+
+test_that("a bounded location and a shared study effect retain their selected density", {
+  # Both responses are below zero. Observing two successes adds the
+  # below-zero weight divided by the reporting probability for each row.
+  y <- c(-.25, -.05)
+  model <- bt_model(paste(c(
+    "model { branch ~ dcat(prob[])",
+    "  z ~ dnorm(0, 1)",
+    "  loading <- branch / 3",
+    "  w[1] <- 1",
+    "  w[2] <- .3",
+    "  for (i in 1:2) {",
+    "    loc[i] <- mu + loading * z",
+    "    prec[i] <- 4",
+    "    y[i] ~ dnorm(loc[i], prec[i])",
+    "    mass[i] <- low[branch] + (1 - low[branch]) * phi(2 * loc[i])",
+    "    seen[i] ~ dbern(low[branch] / mass[i])",
+    "  }",
+    "}"), collapse = "\n"),
+    list(prob = c(.35, .65), low = c(1, .3), y = y, seen = c(1, 1)),
+    list(mu = prior("beta", list(2, 5))), derived = c(label = "branch", effect = "z"))
+  mu <- unname(model$bindings["mu"])
+  sites <- list(branch = list(node = "branch", role = "branch", scale = 1),
+                z = list(node = "z", role = "innovation", scale = 1))
+  sites[[mu]] <- list(node = mu, role = "coefficient", scale = .2)
+  groups <- list(list(method = "FiniteReadout", nodes = "branch", coarse = FALSE),
+                 list(method = "FactorSlice", nodes = c(mu, "z"), coarse = FALSE))
+  cluster <- list(innovations = "z", group = c(1L, 1L), y = y, se = c(.5, .5),
+                  sign = 1, branch = "branch", loading = "loading", mean = "loc[]",
+                  precision = "prec[]", labels = 2L, cuts = 0, weights = "w[]")
+  program <- bt_sampler_program(model, groups, sites, branches = 2L,
+                                jumps = list(nodes = c("branch", mu), cluster = cluster))
+  fit <- bt_fit(program, chains = 2L, sample = 5000L, burnin = 200L, adapt = 300L,
+                cores = 1L, seed = 39117L, silent = TRUE)
+  draw <- as.matrix(fit$population)
+  chain <- bt_sample_info(fit$population)$chain
+
+  # Integrate in the original coordinates, including the beta prior
+  # exactly once. The jump uses a logit coordinate for mu.
+  reference <- function(n) {
+    grid <- expand.grid(mu = (seq_len(n) - .5) / n, z = (seq_len(4*n) - .5) * 4/n - 8,
+                        label = 1:2)
+    loc <- grid$mu + grid$label * grid$z / 3
+    low <- c(1, .3)[grid$label]
+    weight <- c(.35, .65)[grid$label] * dbeta(grid$mu, 2, 5) * dnorm(grid$z)
+    for (v in y) weight <- weight * dnorm(v, loc, .5) * low /
+      (pnorm(0, loc, .5) * low + pnorm(0, loc, .5, lower.tail = FALSE))
+    selected <- grid$label == 2
+    colSums(weight * cbind(selected, grid$mu, selected * grid$z, selected * grid$z^2)) / sum(weight)
+  }
+  exact <- reference(160L)
+  expect_lt(max(abs(reference(80L) - exact)), .001)
+  selected <- draw[, "label"] == 2
+  values <- cbind(selected, draw[, "mu"], selected * draw[, "effect"], selected * draw[, "effect"]^2)
+  for (j in seq_along(exact)) {
+    expect_lt(abs(mean(values[, j]) - exact[j]), 5 * bt_mean_mcse(values[, j], chain) + .001)
+  }
+})
