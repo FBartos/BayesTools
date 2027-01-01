@@ -17,6 +17,7 @@
 - Evaluate exact prior densities and probabilities for random-share ordered-level contrasts.
 - Fit Gaussian mixed models with integrated group effects using `bt_gaussian()`.
 - Declare a joint update of the Gaussian branches of a mixture with sampled group effects in `bt_sampler_program()`.
+- Propose inclusion indicators and coefficients jointly with sampled random intercepts in `bt_sampler_program()`.
 - Fit random effects of related groups and of several memberships by the `members` of a random term in `bt_gaussian()`, `bt_latent_gaussian()` and `bt_rows()`.
 - Estimate posterior densities of regression coefficients with the other coefficients and group effects integrated using `bt_gaussian_ordinate()`, and posterior inclusion odds using `bt_gaussian_inclusion()`.
 - Sample logistic, probit, Poisson, negative binomial and Student-t mixed models with integrated group effects using `bt_latent_gaussian()`.

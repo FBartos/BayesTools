@@ -1,15 +1,13 @@
-test_that("a joint gate proposal recovers Gaussian inclusion and moment identities", {
-  # One random intercept with loading .4. The selection weights in the
-  # proposal differ deliberately from the Gaussian target.
-  y <- c(.25, .6, .35, .9)
+.check_gate_conditional <- function(y, loading, weight, cut, sample, seed) {
+  # Selection weights enter the proposal only. The target is Gaussian.
   design <- bt_design(~ 1, data.frame(y))
   m <- bt_regression(design, c(
-    "w[1] <- 1", "w[2] <- .15", "loading <- .4",
+    "w[1] <- 1", "w[2] <- weight",
     "for (i in 1:N) {",
     "  mu[i] <- eta[i] + loading * z",
     "  prec[i] <- 16",
     "  y[i] ~ dnorm(mu[i], prec[i])",
-    "}"), list(y = y),
+    "}"), list(y = y, loading = loading, weight = weight),
     priors = list(intercept = prior("normal", list(0, .5)), z = prior("normal", list(0, 1))),
     nulls = list(intercept = prior("point", list(0))))
   sites <- lapply(m$sites, function(site) {
@@ -22,26 +20,35 @@ test_that("a joint gate proposal recovers Gaussian inclusion and moment identiti
   own <- Filter(function(s) identical(s$id, id) && !is.null(s$law), sites)[[1L]]$node
   plan <- list(location = list(ids = id, group = 1L, groups = key, nodes = own, mean = 0, sd = .5),
                innovations = "z", sizes = 1L, membership = rep(1L, 4L), loadings = "loading",
-               mean = "mu[]", precision = "prec[]", y = y, se = rep(.25, 4L), cuts = 1.96,
+               mean = "mu[]", precision = "prec[]", y = y, se = rep(.25, 4L), cuts = cut,
                sign = 1, branch = "N", labels = 4L, weights = "w[]")
   program <- function(declaration) {
     bt_sampler_program(m, list(list(method = "GatedSlice", nodes = own)), sites, joint_gates = declaration)
   }
   fit <- function(declaration) {
-    bt_fit(program(declaration), chains = 2L, sample = 4000L, burnin = 200L, adapt = 200L, seed = 29621)
+    bt_fit(program(declaration), chains = 2L, sample = sample, burnin = 200L, adapt = 200L, seed = seed)
   }
   result <- fit(plan)
-  v <- .4^2 + 1 / (16 * length(y))
+  v <- loading^2 + 1 / (16 * length(y))
   probability <- stats::plogis(stats::dnorm(mean(y), 0, sqrt(v + .25), log = TRUE) -
                                  stats::dnorm(mean(y), 0, sqrt(v), log = TRUE))
-  chain <- rep(1:2, each = 4000L)
+  chain <- rep(1:2, each = sample)
   compare <- function(draws, expected) {
     expect_lt(abs(mean(draws) - expected), 4 * bt_mean_mcse(as.numeric(draws), chain))
   }
   compare(result$events[, key], probability)
   compare(as.matrix(result$population)[, id], probability * .25 * mean(y) / (v + .25))
-  compare(as.matrix(result$population)[, "z"], .4 * mean(y) * ((1 - probability) / v + probability / (v + .25)))
+  compare(as.matrix(result$population)[, "z"], loading * mean(y) * ((1 - probability) / v + probability / (v + .25)))
 
+  list(plan = plan, program = program, fit = fit)
+}
+
+test_that("a joint gate proposal recovers Gaussian inclusion and moment identities", {
+  case <- .check_gate_conditional(c(.25, .6, .35, .9), .4, .15, 1.96, 4000L, 29621L)
+  plan <- case$plan
+  program <- case$program
+  fit <- case$fit
+  own <- plan$location$nodes
   invalid <- plan
   invalid$location$group <- 0L
   expect_error(program(invalid), class = "bt_invalid_model")
@@ -51,6 +58,12 @@ test_that("a joint gate proposal recovers Gaussian inclusion and moment identiti
   invalid <- plan
   invalid$loadings <- own
   expect_error(fit(invalid), "change a proposal input")
+})
+
+test_that("the gate proposal uses the same anchor in both directions", {
+  # With a small random intercept and a sharp change in weights, an
+  # anchor at the current coefficient biases the posterior mean.
+  .check_gate_conditional(c(.1, .2, .3, .4), .035, .1, 2.58, 16000L, 181919L)
 })
 
 test_that("a negative-direction proposal preserves active and dormant moments for two gates", {

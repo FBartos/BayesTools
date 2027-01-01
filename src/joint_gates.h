@@ -40,6 +40,34 @@ class JointGates final : public jags::Sampler {
   // With the fixed loadings Z and precision P, approximate
   // H = (I + Z'PZ)^-1 Z'PX and W = X - ZH by block Gauss-Seidel.
   // The number of passes is fixed and is the same in both directions.
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Compensating directions for the group intercepts
+  //'
+  //' Builds the shift of the sampled innovations in `JointGates::propose()`.
+  //'
+  //' @section Model and estimand of the compensating directions:
+  //' With fixed precision `P`, design `X` and loaded group matrix \eqn{Z},
+  //' choose `H` to approximately minimize
+  //' \eqn{\|P^{1/2}(X-ZH)\|_F^2+\|H\|_F^2}. Return `W` equal to \eqn{X-ZH}.
+  //'
+  //' @section Derivation:
+  //' 1. Differentiating gives \eqn{(I+Z^\top P Z)H=Z^\top P X}.
+  //' 2. Within term `t` the groups have disjoint rows. Add back its current
+  //'    contribution to `W`. For each column and group divide the sum of
+  //'    \eqn{sP_i W_i} by \eqn{1+s^2\sum P_i}, using the term loading `s`.
+  //' 3. Subtract the new contribution. One pass solves one term. With several
+  //'    terms take four block Gauss-Seidel passes from zero.
+  //'
+  //' @section What must not change:
+  //' Both directions must use the same fixed number of passes. Exactness requires the same shift, not an exact solution.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-joint-gates.R` and `maths/checks/joint-gates.py`.
+  //' @noRd
   void directions(Vec& H, Vec& W, const Vec& P, unsigned chain) const {
     const int passes = plan_.sizes.size() > 1 ? 4 : 1;
     for (int pass = 0; pass < passes; ++pass) {
@@ -65,6 +93,36 @@ class JointGates final : public jags::Sampler {
   }
 
   // First two derivatives of a selected normal row, in outcome units.
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Local derivatives of a selected normal observation
+  //'
+  //' Supplies an optional quadratic approximation for a single row.
+  //'
+  //' @section Model and estimand of the row approximation:
+  //' For a normal row with mean `mu`, precision `precision` \eqn{P}, observed
+  //' value `y` and fixed selection weights `w`, the log density as a function
+  //' of the mean is \eqn{-P(y-\mu)^2/2-\log Z(\mu)} up to a constant.
+  //'
+  //' @section Derivation:
+  //' 1. For sign \eqn{d} and cut \eqn{c_j}, put
+  //'    \eqn{t_j=(d\mu-c_j\,\mathrm{se})\sqrt P}. Summing interval masses
+  //'    gives \eqn{Z=w_{\mathrm{last}}+\sum_j(w_j-w_{j+1})\Phi(t_j)}.
+  //' 2. Sum the weighted normal densities and their derivatives into `d` and
+  //'    `dd`. Thus `slope` is the signed root precision times `d` divided by `mass`.
+  //' 3. Subtract `slope` from the normal score. The negative second derivative
+  //'    is \eqn{P(1+\mathrm{dd}/Z)-\mathrm{slope}^2}. Use the ordinary normal
+  //'    approximation if these derivatives do not give a usable precision.
+  //'
+  //' @section What must not change:
+  //' Apply the direction to the first derivative. The graph supplies the target even when the proposal uses Gaussian derivatives.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-joint-gates.R` and `maths/checks/joint-gates.py`.
+  //' @noRd
   void row(Index i, double mu, double precision, const Vec& w, double& score, double& info) const {
     const double root = std::sqrt(precision);
     double mass = w.back(), d = 0., dd = 0.;
@@ -91,6 +149,35 @@ class JointGates final : public jags::Sampler {
 
   // Condition on one pattern. Integrating active normal coefficients
   // adds their precision determinant and the squared triangular solve.
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Probability of a location mask in the proposal
+  //'
+  //' Integrates the normal proposal on the active columns.
+  //'
+  //' @section Model and estimand of the proposal mask:
+  //' At fixed shifted innovations and selection inputs, `Q` and `h`
+  //' define the quadratic \eqn{h^\top b-b^\top Qb/2} in active coefficients.
+  //' Their prior precision is diagonal \eqn{D}. All switch patterns have equal prior mass.
+  //'
+  //' @section Derivation:
+  //' 1. Select the active submatrix for `mask`. Factor
+  //'    \eqn{LL^\top=Q_A+D_A} into `fit.lower` and solve
+  //'    \eqn{Lm=h_A} into `fit.mode`.
+  //' 2. Completing the square and integrating over the active coefficients
+  //'    gives `cell.mass` relative to the empty mask,
+  //'    \deqn{\tfrac12(\|m\|^2+\log|D_A|)-\sum_j\log L_{jj}.}
+  //' 3. Inactive normal densities integrate to one.
+  //'
+  //' @section What must not change:
+  //' The determinant includes the slab precision even when the proposal is far from the target.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-joint-gates.R` and `maths/checks/joint-gates.py`.
+  //' @noRd
   Cell condition(unsigned mask, const Vec& Q, const Vec& h) const {
     Cell cell;
     auto& fit = cell.fit;
@@ -118,6 +205,32 @@ class JointGates final : public jags::Sampler {
     return cell;
   }
 
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Normal proposal conditional on a gate mask
+  //'
+  //' Returns the mean or a draw of the active regression coefficients.
+  //'
+  //' @section Model and estimand of the active proposal:
+  //' For the factor `fit.lower` and right hand side `fit.mode` from
+  //' `JointGates::condition()`, the active normal has precision \eqn{LL^\top}
+  //' and mean \eqn{L^{-\top}m}.
+  //'
+  //' @section Derivation:
+  //' 1. With `rng` add independent unit normal noise to `m`. Without it
+  //'    use `m` directly to obtain the deterministic anchor.
+  //' 2. Solve the transposed system. The transformed noise has covariance
+  //'    \eqn{L^{-\top}L^{-1}}. Fill the inactive positions with zeros.
+  //'
+  //' @section What must not change:
+  //' The predictor uses zeros in closed columns. The raw inactive nodes receive separate prior draws.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-joint-gates.R` and `maths/checks/joint-gates.py`.
+  //' @noRd
   Vec solve(const Cell& cell, jags::RNG* rng) const {
     Vec beta(p_), x = cell.fit.mode;
     if (rng) for (Index j = x.size(); j-- > 0;) x[j] += rng->normal();
@@ -129,6 +242,50 @@ class JointGates final : public jags::Sampler {
     return beta;
   }
 
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Joint Metropolis move for location gates and group intercepts
+  //'
+  //' Proposes the full location block at a held selection label.
+  //'
+  //' @section Model and estimand of the gate acceptance ratio:
+  //' Write the fitted mean as \eqn{o+Xb+Zz}, where `beta` \eqn{b} is the
+  //' gated coefficient vector and \eqn{z} consists of independent standard normal
+  //' innovations. Given the label, scale, weights and all other terms, preserve
+  //' \eqn{u=z+Hb} and target the graph likelihood times the prior of the raw
+  //' coefficients, switches and innovations.
+  //'
+  //' @section Derivation:
+  //' 1. `JointGates::directions()` gives `H` and \eqn{W=X-ZH}. The map
+  //'    \eqn{(b,z)\mapsto(b,z+Hb)} is a shear of determinant one at each
+  //'    mask. Subtract \eqn{Wb} from the mean to recover `offset` \eqn{o+Zu}.
+  //' 2. Expanding \eqn{-\|u-Hb\|^2/2} gives `zQ` equal to \eqn{H^\top H}
+  //'    and `zh` equal to \eqn{H^\top u}. Add row contributions to form
+  //'    `Q` and `h`. At anchor increment `x` a row of score `g` and information
+  //'    `v` adds \eqn{W_i^\top(g+vx)} and \eqn{vW_i^\top W_i}.
+  //' 3. Start with Gaussian rows. If the smallest held weight exceeds the
+  //'    largest times the square root of machine precision, refine twice using
+  //'    `JointGates::row()` at the preceding all-active mean. These anchors
+  //'    depend on `u` and held data only, so the reverse proposal is identical.
+  //' 4. Sample a mask by `JointGates::condition()`, use `JointGates::solve()`
+  //'    for the active coefficients, draw the dormant ones from their priors
+  //'    and set \eqn{z'=z+H(b-b')}. The proposal density is proportional to the
+  //'    joint prior at fixed `u` times \eqn{\exp A(b)}, with
+  //'    \deqn{A(b)=(h-\mathrm{zh})^\top b-b^\top(Q-\mathrm{zQ})b/2.}
+  //' 5. The reverse to forward density ratio cancels all prior terms in the
+  //'    target ratio. Subtract `approx` equal to \eqn{A(b')-A(b)} from the
+  //'    exact log likelihood difference. Accept with probability
+  //'    \eqn{\min(1,\exp(\mathrm{diff}))}. A rejection restores `old`.
+  //'
+  //' @section What must not change:
+  //' Keep the current gate pattern out of the anchors. Include both off-diagonal terms once in the half quadratic. An undefined ratio cannot accept.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-joint-gates.R` and `maths/checks/joint-gates.py`.
+  //' @noRd
   void propose(unsigned chain, jags::RNG& rng, const Vec& P, const Vec& weights) {
     Vec old(plan_.nodes.size()), offset;
     view_->getValue(old, chain);
@@ -206,7 +363,7 @@ class JointGates final : public jags::Sampler {
         approx -= (l == j ? .5 : 1.)*(Q[j*p_+l]-zQ[j*p_+l])*(proposed[j]*proposed[l]-beta[j]*beta[l]);
       }
     }
-    gaussian_detail::require_finite(approx);
+    if (!std::isfinite(approx)) return;
     const double before = view_->logLikelihood(chain);
     view_->setValue(next, chain);
     if (checks_[chain] < 20) {
@@ -222,8 +379,8 @@ class JointGates final : public jags::Sampler {
       }
     }
     const double diff = view_->logLikelihood(chain) - before - approx;
-    if (std::isnan(diff)) throw std::runtime_error("Undefined acceptance ratio for the joint gate proposal");
-    if (!(std::log(rng.uniform()) < diff)) view_->setValue(old, chain);
+    // An undefined ratio cannot accept the proposal. Restore every node.
+    if (std::isnan(diff) || !(std::log(rng.uniform()) < diff)) view_->setValue(old, chain);
   }
 
 public:
@@ -294,6 +451,31 @@ public:
     for (const auto& loading : plan_.loadings) fixed(loading);
   }
 
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Selection labels for the location move
+  //'
+  //' Composes the existing transition with `JointGates::propose()`.
+  //'
+  //' @section Model and estimand of the conditional gate transition:
+  //' For each declared selection label the conditional target holds
+  //' that label and its selection weights fixed while updating location
+  //' coefficients, switches and the sampled intercepts.
+  //'
+  //' @section Derivation:
+  //' 1. Run `first_` and read the resulting branch.
+  //' 2. For a declared label read its weights and the current precisions.
+  //'    Apply the conditional Metropolis step. Other labels get the identity step.
+  //'
+  //' @section What must not change:
+  //' Use the label after the preceding update. The conditional proposal must leave its own inputs fixed.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-joint-gates.R` and `maths/checks/joint-gates.py`.
+  //' @noRd
   void update(unsigned chain, jags::RNG* rng) override {
     first_->update(chain, rng);
     const double label = plan_.branch.read_scalar(chain);

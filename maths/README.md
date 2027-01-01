@@ -476,6 +476,12 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | [`.threshold_orders()`](functions/dot-threshold_orders.md) | Normalization of ordered thresholds |
 | [`bt_row_loglik()`](functions/bt_row_loglik.md) | Conditional log likelihood by observation and draw |
 
+## R/sampler-program.R
+
+| Name | Computes |
+| --- | --- |
+| [`.joint_gate_plan()`](functions/dot-joint_gate_plan.md) | Declaration of the joint location proposal |
+
 ## R/samples.R
 
 | Name | Computes |
@@ -661,6 +667,17 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | Name | Computes |
 | --- | --- |
 | [`Likelihood::evaluate()`](functions/Likelihood__evaluate.md) | Observed likelihood of a private JAGS graph |
+
+## src/joint_gates.h
+
+| Name | Computes |
+| --- | --- |
+| [`bt::JointGates::directions()`](functions/bt__JointGates__directions.md) | Compensating directions for the group intercepts |
+| [`bt::JointGates::row()`](functions/bt__JointGates__row.md) | Local derivatives of a selected normal observation |
+| [`bt::JointGates::condition()`](functions/bt__JointGates__condition.md) | Probability of a location mask in the proposal |
+| [`bt::JointGates::solve()`](functions/bt__JointGates__solve.md) | Normal proposal conditional on a gate mask |
+| [`bt::JointGates::propose()`](functions/bt__JointGates__propose.md) | Joint Metropolis move for location gates and group intercepts |
+| [`bt::JointGates::update()`](functions/bt__JointGates__update.md) | Selection labels for the location move |
 
 ## src/latent_rows.h
 
