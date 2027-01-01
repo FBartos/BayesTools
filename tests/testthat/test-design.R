@@ -317,6 +317,8 @@ test_that("designs of effects that add up share a basis in original units if a s
   one <- bt_original_design(block(~ x), data)
   expect_equal(unname(apart[[1L]]$basis), unname(one$basis))
   check(list(block(~ 1), block(~ 0 + f, contrast = "independent")), list(1L, 2L))
+  # A term that has all it needs keeps its own coefficients.
+  check(list(block(~ 1), block(~ x)), list(1L, 2L))
   check(list(block(~ 1), block(~ 0 + f:x, contrast = "independent")), list(1:2))
   check(list(block(~ 0 + f, contrast = "meandif"), block(~ 0 + f:x, contrast = "meandif"), block(~ 1)), list(1:2, 3L), c("f", "f:x"))
   check(list(block(~ 0 + x:z), block(~ 1), block(~ 0 + f, contrast = "meandif")), list(1:2, 3L), c("intercept", "x", "z", "x:z"))

@@ -1555,18 +1555,20 @@ bt_original_designs <- function(designs, data) {
   }
   products <- lapply(designs, .design_products)
   key <- function(parts) vapply(parts, function(part) paste(sort(part), collapse = ":"), "")
-  # A shift of levels that are coded by indicators also moves the products without this factor.
-  reached <- lapply(seq_along(designs), function(i) {
+  fitted <- lapply(designs, function(design) key(unique(lapply(seq_along(design$ids), function(j) design$variables[design$columns[j, design$variables] != 0L]))))
+  # The products that a shift needs and the design does not have. Levels that are coded by
+  # indicators also move the products without this factor.
+  missing <- lapply(seq_along(designs), function(i) {
     design <- designs[[i]]
     independent <- names(design$contrast)[design$contrast == "independent" | design$contrast == "treatment" & design$coding == "R"]
     parts <- products[[i]]$shifted
+    parts <- parts[!key(parts) %in% fitted[[i]]]
     for (v in independent) parts <- unique(c(parts, lapply(Filter(function(part) v %in% part, parts), setdiff, v)))
-    key(parts)
+    setdiff(key(parts), fitted[[i]])
   })
-  owned <- lapply(products, function(own) key(own$all))
   group <- seq_along(designs)
   for (i in seq_along(designs)) for (j in seq_along(designs)) {
-    if (i != j && any(reached[[i]] %in% c(owned[[j]], reached[[j]]))) group[group == group[j]] <- group[i]
+    if (i != j && any(missing[[i]] %in% c(fitted[[j]], missing[[j]]))) group[group == group[j]] <- group[i]
   }
   lapply(unname(split(seq_along(designs), factor(group, unique(group)))), function(own) {
     c(list(blocks = own), .complete_designs(unname(designs[own]), data))
