@@ -35,6 +35,7 @@
     x >= minimum && x <= .Machine$integer.max && x == floor(x)
 }
 
+# See `bt_draws()` for the model and derivation.
 .draw_normalize <- function(x, count) {
 
   if (!is.numeric(x) || !is.null(dim(x)) || length(x) != count ||
@@ -46,6 +47,7 @@
   shifted - log(sum(exp(shifted)))
 }
 
+# See `bt_draws()` for the model and derivation.
 .draw_iterations <- function(chain) {
 
   times <- attr(chain, "mcpar", exact = TRUE)
@@ -57,11 +59,164 @@
   times[1L] + (seq_len(nrow(chain)) - 1L) * times[3L]
 }
 
-#' Bind numeric chains in chain-major order.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Joint empirical law of retained rows
+#'
+#' Builds one source for `bt_ensemble()` or `bt_samples()`.
+#'
+#' @section Model and estimand of row probabilities:
+#' For joint draws \eqn{x_i} from a fit or simulation and log weights
+#' \eqn{a_i}, the empirical law is \eqn{\sum_i w_i\delta_{x_i}} where
+#' \eqn{w_i=e^{a_i}/\sum_j e^{a_j}}. By default each row has mass \eqn{1/N}.
+#'
+#' @section Derivation:
+#' 1. Stack chains in order, preserving the original iteration for each row.
+#'    For recorded start \eqn{s} and thinning \eqn{h}, row \eqn{i} within
+#'    a chain has iteration \eqn{s+(i-1)h}.
+#' 2. `.draw_normalize()` subtracts \eqn{b=\max_i a_i} from every log weight.
+#'    The common factor cancels, giving
+#'    \deqn{\log w_i=a_i-b-\log\sum_j\exp(a_j-b).}
+#' 3. Attach constants as point masses to each row. Carry `events`,
+#'    `defined` and `atoms` in the same order, including for zero-weight rows.
+#'
+#' @section What must not change:
+#' A repeated value alone cannot identify a structural atom or an event.
+#' Normalize over all retained rows, including chains of different lengths.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-samples.R`
+#' * `tests/testthat/test-maths-evidence.R`
+#'
+#' @param chains Matrix or list of chain matrices.
+#' @param events,atoms,defined Row events and coordinate membership masks.
+#' @param log_weights Optional log masses in stacked order.
+#' @param generation Source revision.
+#' @param constants Fixed named values.
+#' @return A locked source of joint draws and their metadata.
+#' @name bt_draws
+#' @noRd
+NULL
+
+#' @details
+#' `bt_draws()` binds numeric chains in chain-major order.
 #'
 #' The logical masks describe the columns of the original chains. An
 #' undefined value must be NA. Unknown atom membership is NA, including
 #' when all observed draws happen to agree. Named constants are fixed atoms.
+#' @title Project and condition joint draws
+#'
+#' @description Bind retained chains or simulated draws to a source. Select quantities,
+#' condition on an event and optionally draw a sample with replacement. All
+#' quantities in a projection share one ordered set of row occurrences.
+#'
+#' @param chains A numeric matrix, a nonempty list of numeric matrices,
+#'   or a `coda` chain list. Each chain must have at least one row.
+#'   All chains must have the same unique column names in the same order.
+#'   Zero columns are permitted for a constant-only model.
+#' @param events Optional logical matrix of declared events with distinct
+#'   column names and one row per draw, stacked in chain order. Missing
+#'   event values are invalid.
+#' @param atoms Optional logical matrix identifying membership in a point
+#'   mass. Its dimensions and column names must match the stacked chains.
+#'   `NA` means unknown and is the default.
+#' @param defined Optional logical matrix of the same shape. Values are
+#'   defined by default. A defined draw must be finite. An undefined draw
+#'   must be `NA` with unknown atom membership.
+#' @param log_weights Optional vector of log weights, one per stacked row.
+#'   The default gives each draw equal weight.
+#' @param generation A nonnegative integer or nonempty string describing
+#'   this revision of a source. Matching labels cannot establish shared
+#'   ownership.
+#' @param constants Named numeric vector of additional fixed coordinates.
+#'   Supply masks for the original chain columns only. Constants are defined
+#'   point masses and may be finite or positive infinity.
+#' @param sources Nonempty list of `bt_draws` objects in model order.
+#'   Optional names identify the models.
+#' @param log_mass Vector of log model weights in source order. If named,
+#'   names must match the sources in order.
+#' @param source A `bt_draws`, `bt_ensemble` or `bt_samples`
+#'   object. A projection can only select quantities that it retains.
+#' @param quantities Distinct coordinate names in the requested order.
+#'   The default selects every coordinate common to the active models, in
+#'   the first active model's column order.
+#' @param event One declared event name, or a logical vector with one
+#'   known value per input row. For an ensemble, concatenate complete
+#'   sources in model order, including zero-weight rows. For an existing
+#'   projection, use its current row order.
+#' @param n Optional positive integer number of display draws to sample
+#'   with replacement after conditioning. The default retains every row
+#'   with positive conditional weight.
+#' @param seed Optional nonnegative integer seed. Supply it only with `n`.
+#'   An explicit seed restores the caller's random-number state, except for the
+#'   second normal draw that the Box-Muller generator stores.
+#'   Without a seed, resampling advances the current stream.
+#' @param x A source or projection for the accessors. Matrix conversion
+#'   applies to a single draw source or a projection.
+#' @param ... For `bt_join_samples`, at least two projections with
+#'   disjoint coordinate names. Unused by the matrix methods.
+#'
+#' @details
+#' Log weights are normalized within each source. Model weights are normalized
+#' separately. Negative infinity represents zero mass. Each weight vector
+#' must have at least one finite element. Positive infinity, missing weights
+#' and unrepresentable log weight ranges are rejected. If a positive weight
+#' underflows when converted to a sampling probability, the display sample
+#' warns with `BayesTools_sampling_resolution`. Always condition on
+#' the full log-weighted source before drawing a display sample.
+#'
+#' Conditioning multiplies each model's mass by its within-model event
+#' probability before normalizing the mixture. Further conditions refine the
+#' original event. A model can have positive conditional mass even when a
+#' finite display sample contains no draws from that model.
+#'
+#' To join resampled coordinates, sample once and project columns of that
+#' same result. Separate sampling calls create separate allocations, even
+#' with the same seed. A resampled view supports column selection only.
+#' Use the complete source to change the event or draw a new sample. Save
+#' related projections together to preserve their common source identity.
+#'
+#' Matrix conversion returns the coordinate values only. Use the accessors
+#' to keep weights, masks and row provenance alongside them. The row weights
+#' of a resampled projection are equal. Its original chain and iteration
+#' identify the source of each occurrence. Resampled rows cannot be treated
+#' as Markov chains for convergence diagnostics.
+#'
+#' @returns `bt_draws` and `bt_ensemble` return locked source objects.
+#' `bt_samples` and `bt_join_samples` return locked
+#' `bt_samples` projections. Joining requires the same source, event,
+#' allocation and row order. Invalid requests signal `bt_samples_error`,
+#' including `bt_empty_event` for a zero-mass event and
+#' `bt_incompatible_samples` for misaligned projections.
+#'
+#' `bt_sample_info` returns a data frame with `chain`,
+#' `iteration`, `source` (the original stacked row within the model),
+#' `occurrence` (the row in the projection), `model` and
+#' `log_weight`. Chain, row, occurrence and model indices start at one.
+#' Iterations use recorded
+#' `coda` timing when available. Attributes include `generation`,
+#' `resampled`, `log_event_mass` (the joint event probability on
+#' the log scale) and `log_model_mass` (conditional log probabilities
+#' in original model order).
+#'
+#' `bt_sample_masks` returns logical matrices `atom` and
+#' `defined`. Accessors on a single source retain its complete physical
+#' rows. Accessors on an ensemble use its default projection.
+#'
+#' @examples
+#' values <- cbind(mu = c(0, 1, 2), tau = c(1, 2, 3))
+#' source <- bt_draws(values, events = cbind(open = c(FALSE, TRUE, TRUE)))
+#' s <- bt_samples(source, event = "open", n = 5, seed = 41)
+#' joined <- bt_join_samples(bt_samples(s, "tau"), bt_samples(s, "mu"))
+#' as.matrix(joined)
+#' bt_sample_info(joined)
+#' @name samples
+#' @aliases bt_draws
+#' @rdname samples
+#' @order 1
 bt_draws <- function(chains, events = NULL, atoms = NULL, defined = NULL,
                      log_weights = NULL, generation = 1L, constants = NULL) {
 
@@ -126,7 +281,43 @@ bt_draws <- function(chains, events = NULL, atoms = NULL, defined = NULL,
                rows = rows, generation = generation)
 }
 
-#' Combine sources with one log mass per model, in source order.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Mixture of empirical model posteriors
+#'
+#' Supplies model masses to `.draw_condition()`.
+#'
+#' @section Model and estimand of the unconditional ensemble:
+#' Given model log masses \eqn{b_m} and within-model row probabilities
+#' \eqn{w_{mi}} from `bt_draws()`, the joint law assigns mass
+#' \eqn{\alpha_m w_{mi}} to row \eqn{i} of model \eqn{m}.
+#'
+#' @section Derivation:
+#' 1. Summing out the row gives \eqn{\alpha_m=e^{b_m}/\sum_k e^{b_k}}.
+#'    Store these log probabilities using `.draw_normalize()` alongside
+#'    the original sources.
+#'
+#' @section What must not change:
+#' A model's contribution is independent of the number of draws used to represent it.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-samples.R`
+#' * `tests/testthat/test-maths-evidence.R`
+#'
+#' @param sources Draw sources in model order.
+#' @param log_mass One log mass per model.
+#' @return An ensemble retaining the separate within-model laws.
+#' @name bt_ensemble
+#' @noRd
+NULL
+
+#' @details
+#' `bt_ensemble()` combines sources with one log mass per model, in source order.
+#' @rdname samples
+#' @order 2
 bt_ensemble <- function(sources, log_mass) {
 
   if (!is.list(sources) || !length(sources) || !is.null(dim(sources))) {
@@ -145,6 +336,44 @@ bt_ensemble <- function(sources, log_mass) {
 
 # Model weights and within-model row weights are distinct. Recompute the
 # joint mass from original rows when refining a condition, before sampling.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Conditioning joint model and row masses
+#'
+#' Updates the full population before projection or resampling in `bt_samples()`.
+#'
+#' @section Model and estimand of an event in the ensemble:
+#' Let \eqn{\alpha_m} be model probabilities and \eqn{w_{mi}} original
+#' row probabilities within each model. Given the intersection \eqn{E}
+#' of all requested conditions, the desired joint probabilities are
+#' \deqn{P(m,i\mid E)=\alpha_m w_{mi} I_E(m,i)/P(E).}
+#'
+#' @section Derivation:
+#' 1. Filter current rows by `keep`. Recover original log weights from
+#'    `block` by source index. Within each surviving model compute
+#'    `fraction` as the log of \eqn{f_m=\sum_{i:(m,i)\in E}w_{mi}}.
+#' 2. `joint` contains \eqn{\log(\alpha_m f_m)}. Taking the log of the sum
+#'    of their exponentials gives `log_event_mass`. Normalizing yields
+#'    `log_model_mass`, with zero mass for excluded models.
+#' 3. Add that log model probability to the normalized within-model log
+#'    weights. On retained rows the two factors give
+#'    \deqn{\frac{\alpha_m f_m}{\sum_k\alpha_k f_k}\frac{w_{mi}}{f_m}=\frac{\alpha_m w_{mi}}{P(E)}.}
+#'
+#' @section What must not change:
+#' Each refinement reports the probability of the entire intersection
+#' under the original law. Reject an empty event.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-samples.R`
+#' * `tests/testthat/test-maths-evidence.R`
+#'
+#' @param plan Original model masses, source blocks and current rows.
+#' @param event Declared name, aligned logical mask or no condition.
+#' @return Updated plan with joint event mass, conditional model masses and row weights.
+#' @noRd
 .draw_condition <- function(plan, event) {
 
   log_total <- function(w) max(w) + log(sum(exp(w - max(w))))
@@ -192,6 +421,7 @@ bt_ensemble <- function(sources, log_mass) {
   plan
 }
 
+# See `bt_samples()` for the model and derivation.
 .draw_pick <- function(rows, n, seed) {
 
   if (!.draw_integer(n, 1) || (!is.null(seed) && !.draw_integer(seed))) {
@@ -221,11 +451,56 @@ bt_ensemble <- function(sources, log_mass) {
   picked
 }
 
-#' Project common fitted coordinates from a source or a previous projection.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Joint projection and optional resampling
+#'
+#' Selects coordinates of a weighted law for `bt_summary()` or display.
+#'
+#' @section Model and estimand of a projected posterior:
+#' Let \eqn{p_i} be the row probabilities from `.draw_condition()`. If the
+#' selected coordinates \eqn{H(x_i)} are defined on every retained row,
+#' their joint CDF is \eqn{F(t)=\sum_i p_i I[H(x_i)\le t]} with componentwise
+#' comparison. Otherwise the projection retains missing values and their
+#' masks. Condition on joint definedness for a joint CDF. With `na.rm = TRUE`,
+#' `bt_summary()` conditions each column separately.
+#'
+#' @section Derivation:
+#' 1. Keep requested columns on the same ordered rows. Without resampling,
+#'    retain their conditional weights.
+#' 2. For display, `.draw_pick()` draws \eqn{n} independent indices with
+#'    replacement using representable \eqn{p_i}. The expected count of
+#'    row \eqn{i} is \eqn{np_i}. Each occurrence gets log weight \eqn{-\log n}
+#'    and the same index is used for every coordinate and mask.
+#'
+#' @section What must not change:
+#' Condition before resampling. A resampled projection may only be narrowed
+#' to columns. Its occurrence order is not a Markov chain.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-samples.R`
+#' * `tests/testthat/test-maths-evidence.R`
+#'
+#' @param source Original population or earlier projection.
+#' @param quantities Optional coordinate selection.
+#' @param event Event in input row order.
+#' @param n,seed Optional display size and local seed.
+#' @return A projection with one allocation shared by all columns.
+#' @name bt_samples
+#' @noRd
+NULL
+
+#' @details
+#' `bt_samples()` projects common fitted coordinates from a source or a previous projection.
 #'
 #' A logical event follows the input rows in model, chain and iteration order.
 #' Resampling uses one allocation for the whole block. Further projections of
 #' this display sample can select columns, but cannot redefine its target.
+#' @rdname samples
+#' @order 3
 bt_samples <- function(source, quantities = NULL, event = NULL, n = NULL, seed = NULL) {
 
   input <- .draw_data(source, c("bt_draws", "bt_ensemble", "bt_samples"))
@@ -262,7 +537,10 @@ bt_samples <- function(source, quantities = NULL, event = NULL, n = NULL, seed =
   .draw_record("bt_samples", plan = plan, ids = ids)
 }
 
-#' Combine disjoint coordinates of the same ordered occurrences.
+#' @details
+#' `bt_join_samples()` combines disjoint coordinates of the same ordered occurrences.
+#' @rdname samples
+#' @order 4
 bt_join_samples <- function(...) {
 
   parts <- lapply(list(...), .draw_data, "bt_samples")
@@ -299,16 +577,24 @@ bt_join_samples <- function(...) {
   out
 }
 
+#' @rdname samples
+#' @order 7
 as.matrix.bt_draws <- function(x, ...) .draw_data(x, "bt_draws")$values
 
+#' @rdname samples
+#' @order 8
 as.matrix.bt_samples <- function(x, ...) .draw_matrix(x, "values")
 
+#' @rdname samples
+#' @order 6
 bt_sample_masks <- function(x) {
 
   if (inherits(x, "bt_ensemble")) x <- bt_samples(x)
   list(atom = .draw_matrix(x, "atom"), defined = .draw_matrix(x, "defined"))
 }
 
+#' @rdname samples
+#' @order 5
 bt_sample_info <- function(x) {
 
   if (inherits(x, "bt_ensemble")) x <- bt_samples(x, character())

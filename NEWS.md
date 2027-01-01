@@ -1,4 +1,4 @@
-# BayesTools 1.0.0.9011
+# BayesTools 1.0.0.9024
 
 - Refit analyses with the matching BayesTools and RoBMA releases.
 - Run parallel chains in threads instead of new R processes.
@@ -9,6 +9,11 @@
 - Estimate marginal likelihoods with built-in normal and Warp-III bridges, including product-space bridges for gated and mixture models, and a direct JAGS likelihood for eligible models.
 - Export `contr.orthonormal()`, `contr.meandif()`, `contr.independent()`, `contr.cumulative()`, and `contr.monotonic()` contrast helpers.
 - Declare the improper Jeffreys priors of a location, a scale and the shape of a gamma variable using `prior_jeffreys()`.
+- Match the groups of new data to the fitted groups using `bt_match_groups()`, which warns about labels that the fitted data do not have.
+- Average likelihoods over normal random effects using `bt_averaged_loglik()`.
+- Score observations given the others that share a normal effect using `bt_deleted_loglik()`.
+- Return the factor levels of a design at new data using `bt_design_levels()`.
+- `random_new_levels()` and the argument `new_levels` of `prior_random()` and `random_block()` are removed.
 - Evaluate exact prior densities and probabilities for random-share ordered-level contrasts.
 - Fit Gaussian mixed models with integrated group effects using `bt_gaussian()`.
 - Declare a joint update of the Gaussian branches of a mixture with sampled group effects in `bt_sampler_program()`.
@@ -29,11 +34,15 @@
 - Test point, interval and logical hypotheses about contrasts of the parameters of a fitted model with `bt_hypothesis()` and `bt_hypothesis_table()`.
 - Quote printed parameter names such as `factor(k)[dif: 4]` in a hypothesis with `bt_quote_labels()`.
 - Compute prior densities and probabilities of coefficients, SDs and R-squared shares under a `prior_R2()` budget with `bt_r2_probability()`, and from draws of the shares with `bt_r2_average()`.
+- Give terms their own share of the fixed effect and random-effect blocks their own weights with `prior_R2(share = list(x = prior("beta", list(2, 1))), weights = c(g = 2, h = 1))`.
 - Let the included terms of a `prior_R2()` budget divide the whole R-squared with `gate_action = "redistribute"`, as in a model without the excluded terms.
 - Use penalized splines `s(x)` of mgcv in formulas, as a linear and a smooth term, in `bt_design()`. Both divide the share of one term of a `prior_R2()` budget.
 - Center the columns of a design, as brms does, with `bt_design(center = "columns")`.
 - Compile `prior_R2()` budgets of fixed effects, splines and random effects with `bt_program()` and `bt_r2_budget()`, and compute their prior laws with `bt_r2_law()`.
 - Compute the realized R-squared of posterior draws under a `prior_R2()` budget with `bt_r2_draws()`.
+- Give a factor with meandif or orthonormal contrasts one exact share of every `prior_R2()` budget, with the same prior for all levels whatever their numbers of rows.
+- Divide the prior of a total SD between the terms of a regression and the residual SD with `bt_total_budget()`, where the share of an excluded term goes to the residual, to the other terms or out of the model (`gate_action`).
+- Compute the variance that the terms of a design explain with `bt_explained_variance()`.
 - Multiply the scale of a prior with `bt_rescale()`.
 - Declare spike-and-slab priors with `prior_spike_and_slab(prior_parameter, prior_inclusion)` and mixtures with `prior_mixture(prior_list)`.
 - Divide a `prior_R2()` budget with normal or Laplace coefficients among all coefficients and all SDs of random effects (R2D2M2).
@@ -53,7 +62,7 @@
 - Summarize the inclusion of gates and the models that a model-averaged fit visited with `bt_model_space()`, which can combine models that differ only in a gate without effect.
 - Find coordinates that never moved during sampling with `bt_frozen()`.
 - Declare a shared inclusion rate, a gate that closes others or model weights for the gates of `bt_regression()` with `bt_gate_prior()`.
-- Average priors over a Normal window with `bt_smoothed_density()` and compare posterior and prior densities at a null value with `bt_density_ratio()`.
+- Estimate the density of posterior draws at a point with `bt_draws_log_density()` and its ratio to the exact prior density with `bt_density_ratio()`.
 - Add the `betaprime` prior distribution.
 - Select gated, factor, indicator and R-squared budget samplers when fitting a declared model.
 - Add `bt_model_add_monitors()`, `bt_reflect_kde()`, `bt_beta_product_log_pdf()`, `bt_ordinate_plan()`, and shared quadrature/boundary helpers, and expose a versioned C++20 native API (`BayesTools_api.h`) for downstream packages.

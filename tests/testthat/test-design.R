@@ -214,6 +214,10 @@ test_that("exported contrast constructors match bt_design bases and validate inp
   }
   expect_identical(contr.independent(1), diag(1L))
   expect_identical(contr.independent("a"), diag(1L))
+  expect_identical(contr.cumulative(c("lo", "mid", "hi")), cbind(c(0, 1, 1), c(0, 0, 1)))
+  expect_identical(contr.monotonic(3), cbind(1, c(0, 1, 1), c(0, 0, 1)))
+  expect_identical(contr.monotonic(1), matrix(1))
+  expect_error(contr.cumulative(1), class = "BayesTools_design_input")
   expect_error(contr.independent(0), class = "BayesTools_design_input")
   expect_error(contr.orthonormal(1), class = "BayesTools_design_input")
   expect_error(contr.meandif("a"), class = "BayesTools_design_input")

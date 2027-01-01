@@ -10,7 +10,17 @@ test_that("a scalar law records canonical parameters and physical support", {
   expect_identical(prior("uniform", list(a = 0, b = 1)), prior("unif", list(lower = 0, upper = 1)))
   expect_equal(prior("beta", list(2, 1))$upper, 1)
   expect_identical(prior_factor("mnormal", list(0, 1))$contrast, "meandif")
-  expect_identical(prior_factor("mpoint", list(0), contrast = "dummy")$contrast, "treatment")
+  expect_identical(prior_factor("point", list(0), contrast = "dummy")$contrast, "treatment")
+  # The contrast decides between univariate and multivariate distributions.
+  for (contrast in c("meandif", "orthonormal")) for (case in list(list("normal", list(0, 1)), list("t", list(0, 1, 4)), list("cauchy", list(0, 1)), list("uniform", list(-1, 1)))) {
+    expect_error(prior_factor(case[[1L]], case[[2L]], contrast = contrast), "multivariate", class = "BayesTools_invalid_law")
+  }
+  for (contrast in c("treatment", "independent")) for (case in list(list("mnormal", list(0, 1)), list("mpoint", list(0)), list("mt", list(0, 1, 4)))) {
+    expect_error(prior_factor(case[[1L]], case[[2L]], contrast = contrast), class = "BayesTools_invalid_law")
+  }
+  for (contrast in c("meandif", "orthonormal", "treatment", "independent")) {
+    expect_error(prior_factor("dirichlet", list(c(1, 1)), contrast = contrast), class = "BayesTools_invalid_law")
+  }
   mt <- prior_factor("mt", list(0, 1, 4))
   expect_identical(mt$scale, prior("invchi", list(1, 4)))
   expect_identical(mt$factor_law, prior("t", list(0, 1, 4)))
@@ -163,6 +173,19 @@ test_that("the tail of a law decides which of its moments are finite", {
   for (law in list(prior("invgamma", list(.4, .3)), prior("betaprime", list(2, 1.5, 3)), prior("invchi", list(1, 2.5)), prior("invmoment", list(1, 1.7)))) {
     expect_equal(-diff(bt_log_density(law, c(1e6, 1e7))) / log(10) - 1, bt_tail_index(law), tolerance = 1e-4)
   }
+})
+
+test_that("the order of a law at zero is the power of its probability near zero", {
+  at <- c(1e-2, 1e-3)
+  laws <- list(prior("normal", list(0, 1), list(0, Inf)), prior("gamma", list(.4, 2)), prior("beta", list(1.7, 2)), prior("betaprime", list(.6, 2, 1)),
+               prior("moment", list(mode = .4), list(0, Inf)), prior("moment", list(mode = .4)),
+               prior("moment", list(mode = .4, location = .3), list(0, Inf)), prior("invmoment", list(mode = .4, df = 1, location = .6), list(0, Inf)))
+  for (law in laws) {
+    inside <- log(bt_cdf(law, at) - bt_cdf(law, if (law$lower < 0) -at else 0 * at))
+    expect_equal(-diff(inside) / log(10), bt_zero_order(law), tolerance = .03)
+  }
+  expect_identical(bt_zero_order(prior("invmoment", list(mode = .4, df = 1), list(0, Inf))), Inf)
+  expect_identical(bt_zero_order(prior("uniform", list(1, 2))), Inf)
 })
 
 test_that("a rescaled prior is the prior of a multiple", {
