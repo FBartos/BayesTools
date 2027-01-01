@@ -110,7 +110,7 @@ bt_total_budget <- function(design, r2, total, inclusion = 1, total_inclusion = 
     .total_unavailable("The division of a total SD has no 'share' or 'weights'.")
   }
   if (identical(r2$gate_action, "remove")) {
-    .total_unavailable("With gate_action = 'remove' the total SD would shrink with every excluded term and lose its prior. Use 'absorb', which leaves the share to the residual SD, or 'redistribute'.")
+    .total_unavailable("With gate_action = 'remove' the total would shrink with every excluded term and lose its prior. Use 'absorb', which leaves the total as it is, or 'redistribute'.")
   }
   if (!is.null(r2$total_inclusion)) .total_unavailable("State the inclusion of the total SD by its own prior, not by 'total_inclusion'.")
   alpha <- r2$concentration

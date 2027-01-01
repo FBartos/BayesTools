@@ -56,7 +56,7 @@ in \code{terms}. They take precedence over \code{inclusion}.}
 \item{gate_action}{What happens to the share of an excluded term. With
 \code{"remove"} its variance leaves the model and the included terms keep
 their priors. With \code{"absorb"} the residual variance takes the share, so that
-the total stays as it is. This needs a prior of the total variance, as in \code{\link[=bt_total_budget]{bt_total_budget()}},
+the total variance stays as it is. This needs a prior of the total variance, as in \code{\link[=bt_total_budget]{bt_total_budget()}},
 where it is the default and \code{"remove"} is unavailable. Otherwise the default is
 \code{"remove"}. With \code{"redistribute"} the included terms divide the whole
 total in proportion to their shares, and the only included part of a term
@@ -117,7 +117,8 @@ expected proportions in the ratio of their values. Raising them together
 reduces variation around that division. Under \code{"remove"}, if the retained
 shares sum to \code{S}, the realized budget R-squared is
 \eqn{r S/(1-r+r S)}. Under \code{"redistribute"} it is \code{r} when any part is
-open. An empty model has zero signal from the budget under either rule.
+open. Under \code{"absorb"} it is \eqn{r S}, because the residual variance takes the rest of
+a fixed total. An empty model has zero signal from the budget under every rule.
 
 For an ordinary fixed term the exact kernel allocates variance to its
 whole contribution on the training rows. The metric centers its design
