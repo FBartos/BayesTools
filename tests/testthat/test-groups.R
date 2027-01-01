@@ -29,6 +29,17 @@ test_that("one warning names the new groups of several grouping variables", {
   new <- data.frame(clock = as.POSIXct("2024-01-14 10:30:00", tz = "UTC"), wait = as.difftime(16, units = "hours"))
   expect_warning(bt_match_groups(new, c("clock", "wait"), character()), "clock = \"2024-01-14 10:30:00 UTC\", wait = \"16 hours\"",
                  class = "BayesTools_new_groups")
+  # a label does not depend on the other times
+  new <- data.frame(wait = as.difftime(c(5, 16, 5), units = "hours"), clock = as.POSIXct("2024-01-14", tz = "UTC") + c(0, 37800, 0), e = 1:3)
+  for (time in c("wait", "clock")) {
+    nested <- testthat::capture_warnings(bt_collect_new_groups({
+      bt_match_groups(new, c(time, "e"), character())
+      bt_match_groups(new[1L, ], time, character())
+    }))
+    label <- c(wait = "wait = \"5 hours\"", clock = "clock = \"2024-01-14 UTC\"")[[time]]
+    expect_length(nested, 1L)
+    expect_identical(lengths(regmatches(nested, gregexpr(label, nested, fixed = TRUE))), 1L)
+  }
 })
 
 test_that("group labels are compared as text without collisions", {

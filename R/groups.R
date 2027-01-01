@@ -126,8 +126,11 @@ bt_match_groups <- function(data, columns, fitted) {
 }
 
 # Times as people read them. bt_group_text() gives their number of seconds.
+# format() of several times adds spaces and clock times that depend on the others.
 .group_label <- function(x) {
-  if (inherits(x, "POSIXct")) format(x, usetz = TRUE) else if (inherits(x, "difftime")) format(x) else bt_group_text(x)
+  if (inherits(x, "POSIXct")) return(vapply(seq_along(x), function(i) format(x[i], usetz = TRUE), ""))
+  if (inherits(x, "difftime")) return(vapply(seq_along(x), function(i) format(x[i]), ""))
+  bt_group_text(x)
 }
 
 # `groups` has the labels of each new group, one per grouping variable.
