@@ -16,7 +16,7 @@ The density of $`R^*=U/T^2`$ in [`bt_total_budget()`](bt_total_budget.md) given 
 
 **Step 1.** Without closed terms or under redistribution $`R^*=R`$.
 
-**Step 2.** Under removal $`R^*=RX`$ with
+**Step 2.** Under absorption $`R^*=RX`$ with
 $`X=\sum_{j\in S}\phi_j\sim\mathrm{Beta}(a,b)`$, where $`a`$ and $`b`$ are
 the sums of the concentrations of the open and closed terms. $`X`$
 and $`R`$ are independent, so that

@@ -46,7 +46,7 @@ test_that("one predictor and the residual divide the total heterogeneity", {
 test_that("inclusion follows the marginal likelihoods for both destinations of an excluded share", {
   data <- split_data
   data$z <- c(-1, 1, 0, 1, -1, 0, 1, -1, 1, 0, -1, 0, 0)
-  for (action in c("remove", "redistribute")) {
+  for (action in c("absorb", "redistribute")) {
     case <- split_model(~ x + z, prior_R2(gate_action = action), c(x = .5, z = .5), .5, data)
     fit <- split_fit(case)
     X <- case$design$matrix[, c(case$id("x"), case$id("z"))]
@@ -125,7 +125,7 @@ test_that("the joint density of the coefficients and the residual is normalized"
 })
 
 test_that("the joint density in a state of the gates follows the draws", {
-  for (action in c("remove", "redistribute")) {
+  for (action in c("absorb", "redistribute")) {
     case <- split_model(~ x + f, prior_R2(prior("beta", list(2, 3)), concentration = c(x = 2, f = .7), gate_action = action), c(x = .5, f = .5))
     draws <- bt_with_seed(1, bt_prior_draws(case$model, 200000, case$budget$ids))
     for (term in c("x", "f")) {
@@ -175,6 +175,14 @@ test_that("a total that cannot be divided is refused", {
   expect_error(bt_total_budget(design, prior_R2(), prior("normal", list(0, 1))), class = "BayesTools_total_budget_error")
   expect_error(bt_total_budget(design, prior_R2(), prior("point", list(1))), class = "BayesTools_total_budget_error")
   expect_error(bt_total_budget(design, prior_R2(kernel = "normal"), half), class = "BayesTools_total_budget_unavailable")
+  expect_error(bt_total_budget(design, prior_R2(gate_action = "remove"), half), "absorb", class = "BayesTools_total_budget_unavailable")
+  expect_error(bt_r2_budget(bt_program(), prior_R2(gate_action = c(a = "absorb")), design, c(x = 1)), "'remove'", class = "BayesTools_r2_error")
+  for (wrong in list("drop", c("remove", "redistribute"), NA, 1)) expect_error(prior_R2(gate_action = wrong), "gate_action", class = "BayesTools_law_error")
+  destination <- function(...) bt_total_budget(design, prior_R2(...), half, .5)$redistribute
+  expect_identical(c(destination(), destination(gate_action = "absorb"), destination(gate_action = c(a = "redistribute"))), c(FALSE, FALSE, TRUE))
+  expect_error(destination(gate_action = c(a = "remove")), "absorb", class = "BayesTools_total_budget_unavailable")
+  destination <- function(...) bt_r2_budget(bt_program(), prior_R2(...), design, c(x = .5))$redistribute
+  expect_identical(c(destination(), destination(gate_action = "remove"), destination(gate_action = c(a = "redistribute"))), c(FALSE, FALSE, TRUE))
   expect_error(bt_total_budget(design, prior_R2(concentration = c(z = 1)), half), class = "BayesTools_total_budget_error")
   budget <- bt_total_budget(design, prior_R2(), half)
   expect_error(bt_regression(design, "y ~ dnorm(eta[1], 1)", list(y = 0), stats::setNames(list(half, half), design$ids), budget = budget),
@@ -304,7 +312,7 @@ test_that("states without the total are counted once", {
 test_that("the limits along a line are where the density ends", {
   design <- bt_design(~ x + z, data.frame(x = c(-1, 0, 1, 2, 4), z = c(2, -1, 0, 1, -3)))
   set.seed(1)
-  for (action in c("remove", "redistribute")) {
+  for (action in c("absorb", "redistribute")) {
     budget <- bt_total_budget(design, prior_R2(prior("beta", list(2, 2), list(.2, .7)), gate_action = action),
                               prior("normal", list(0, 1), list(.1, 1.5)), .5)
     n <- 60L

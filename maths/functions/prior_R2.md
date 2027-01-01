@@ -6,7 +6,7 @@ Records the model for [`bt_r2_budget()`](bt_r2_budget.md), which binds it to a d
 | | |
 | --- | --- |
 | Function | `prior_R2()` in [R/budget.R](../../R/budget.R) |
-| Refers to | [`bt_gate_mean()`](bt_gate_mean.md), [`bt_r2_budget()`](bt_r2_budget.md), [`bt_r2_gate_prior()`](bt_r2_gate_prior.md) |
+| Refers to | [`bt_gate_mean()`](bt_gate_mean.md), [`bt_r2_budget()`](bt_r2_budget.md), [`bt_r2_gate_prior()`](bt_r2_gate_prior.md), [`bt_total_budget()`](bt_total_budget.md) |
 | Referred to by | [`bt_r2_budget()`](bt_r2_budget.md), [`bt_total_budget()`](bt_total_budget.md) |
 | Name also occurs in | none |
 
@@ -39,7 +39,8 @@ The target is the joint declaration, before any coefficients are drawn.
    Dirichlet with shape one for `exact` or the leaf concentration
    otherwise. For allocation $`v`$ and column mean squares $`m_i`$,
    the relative SD is $`\sqrt{v/\sum_i m_i}`$.
-4. `remove` zeros excluded allocations. For `redistribute` restrict
+4. `remove` zeros excluded allocations. `absorb` does too and adds them to
+   the residual variance of [`bt_total_budget()`](bt_total_budget.md). For `redistribute` restrict
    each division to participating parts and divide their shares by
    their sum. With no included part the contribution is zero.
 5. Fixed leaves take probabilities from `terms` in [`bt_r2_budget()`](bt_r2_budget.md).
