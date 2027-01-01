@@ -174,13 +174,69 @@ test_that("large groups with slopes have exact scores", {
       log(stats::plogis(bounds[y + 1] - x) - stats::plogis(bounds[y] - x))
     }, list(disc = 1, threshold1 = tau[1], threshold2 = tau[2]), 3)
   )
+  zero <- (seq_len(n) * 0.754878) %% 1 < .2
+  positive <- function(y) ifelse(zero, 0, pmax(y, 1))
+  beta_binomial <- function(y, size, a, b) lchoose(size, y) + lbeta(y + a, size - y + b) - lbeta(a, b)
+  size <- rep(c(1, 6, 40), length.out = n)
+  counts <- list(poisson = cases$poisson[[2L]], negbinomial = cases$negbinomial[[2L]])
+  cases <- c(cases, list(
+    inverse_gaussian = list(exp(center + stats::qnorm(u, 0, .6)), function(y, x) .5 * log(2 / (2 * pi * y^3)) - (y / exp(x) - 1)^2 / y, list(shape = 2)),
+    beta = list(stats::qbeta(u, 2, 2), function(y, x) stats::dbeta(y, 4 * stats::plogis(x), 4 * stats::plogis(-x), log = TRUE), list(phi = 4)),
+    beta_binomial = list(round(size * u), function(y, x, j) beta_binomial(y, size[j], 3 * stats::plogis(x), 3 * stats::plogis(-x)), list(phi = 3), size),
+    cloglog = list(stats::qbinom(u, size, 1 - exp(-exp(center))), function(y, x, j) stats::dbinom(y, size[j], -expm1(-exp(x)), log = TRUE), list(), size),
+    zero_inflated_poisson = list(ifelse(zero, 0, cases$poisson[[1L]]), function(y, x) log(.1 * (y == 0) + .9 * exp(counts$poisson(y, x))), list(zi = .1)),
+    zero_inflated_negbinomial = list(ifelse(zero, 0, cases$negbinomial[[1L]]), function(y, x) log(.1 * (y == 0) + .9 * exp(counts$negbinomial(y, x))), list(shape = 3, zi = .1)),
+    hurdle_poisson = list(positive(cases$poisson[[1L]]), function(y, x) if (y == 0) rep(log(.2), length(x)) else log(.8) + counts$poisson(y, x) - log1p(-exp(counts$poisson(0, x))), list(hu = .2)),
+    hurdle_negbinomial = list(positive(cases$negbinomial[[1L]]), function(y, x) if (y == 0) rep(log(.2), length(x)) else log(.8) + counts$negbinomial(y, x) - log1p(-exp(counts$negbinomial(0, x))),
+                              list(shape = 3, hu = .2))
+  ))
   for (family in names(cases)) {
     case <- cases[[family]]
     arguments <- list(case[[1L]], family, matrix(center), matrix(loading), parameters = if (length(case) > 2L) case[[3L]] else list(), size = if (length(case) > 3L) case[[4L]])
     all <- do.call(bt_deleted_loglik, arguments)
-    exact <- deleted_reference(function(x, j) case[[2L]](case[[1L]][j], x), center, loading, 140L)[["score"]]
-    expect_lt(abs(all[140L] - exact), 1e-5)
+    exact <- deleted_reference(function(x, j) if (length(formals(case[[2L]])) > 2L) case[[2L]](case[[1L]][j], x, j) else case[[2L]](case[[1L]][j], x), center, loading, 140L)[["score"]]
+    expect_lt(abs(all[140L] - exact), 1e-5, label = family)
     # one or all deletions use different sums
     expect_equal(do.call(bt_deleted_loglik, c(arguments, list(deleted = 140L)))[1L], all[140L], tolerance = 1e-10)
+  }
+})
+
+test_that("large and small odds in one group have exact scores in every order", {
+  for (case in list(list(n = 256L, rest = 28, high = 34, loading = 2, first = 0), list(n = 1024L, rest = 5, high = 16, loading = 8, first = 5))) {
+    x <- rep(case$rest, case$n)
+    x[seq(64, case$n, 64)] <- case$high
+    x[1] <- case$first
+    score <- function(x, ...) bt_deleted_loglik(rep(1, length(x)), "logit", matrix(x), matrix(case$loading, length(x), 1), ...)[1L]
+    z <- seq(-9, 9, length.out = 20001L)
+    rows <- function(x) rowSums(vapply(unique(x), function(v) sum(x == v) * stats::plogis(v + case$loading * z, log.p = TRUE), z)) - z^2 / 2
+    log_sum <- function(x) max(x) + log(sum(exp(x - max(x))))
+    exact <- log_sum(rows(x)) - log_sum(rows(x[-1]))
+    expect_lt(abs(score(x, deleted = 1L) - exact), 1e-6)
+    expect_lt(abs(score(x) - exact), 1e-6)
+    expect_equal(score(c(x[1], sort(x[-1])), deleted = 1L), score(x, deleted = 1L), tolerance = 1e-10)
+  }
+})
+
+test_that("nodes reach distant modes", {
+  # Rows at two distant places can have a mode at each. The nodes between them are negligible.
+  n <- 60
+  low <- rep(c(TRUE, FALSE), c(30, 30))
+  center <- rep(0, n)
+  loading <- rep(2, n)
+  cases <- list(
+    beta = list(ifelse(low, 1e-5, 1 - 1e-5), function(y, x) stats::dbeta(y, .5 * stats::plogis(x), .5 * stats::plogis(-x), log = TRUE), list(phi = .5)),
+    zero_inflated_poisson = list(ifelse(low, 0, 50), function(y, x) if (y > 0) log(.5) + stats::dpois(y, exp(x), log = TRUE) else log(.5 + .5 * exp(-exp(x))), list(zi = .5)),
+    hurdle_negbinomial = list(ifelse(low, 1, 300), function(y, x) log(.5) + stats::dnbinom(y, size = .2, mu = exp(x), log = TRUE) - log(-expm1(-.2 * log1p(exp(x) / .2))), list(shape = .2, hu = .5)),
+    student = list(ifelse(low, -6, 6), function(y, x) stats::dt((y - x) / .2, 1, log = TRUE) - log(.2), list(sigma = .2, nu = 1))
+  )
+  for (family in names(cases)) {
+    case <- cases[[family]]
+    for (start in c(-2.5, 2.5)) {
+      score <- bt_deleted_loglik(case[[1L]], family, matrix(center), matrix(loading), deleted = c(1L, n), start = start, parameters = case[[3L]])
+      for (k in 1:2) {
+        exact <- deleted_reference(function(x, j) case[[2L]](case[[1L]][j], x), center, loading, c(1L, n)[k])[["score"]]
+        expect_lt(abs(score[k] - exact), 1e-4, label = paste(family, start, k))
+      }
+    }
   }
 })

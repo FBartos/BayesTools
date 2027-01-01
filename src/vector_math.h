@@ -51,6 +51,26 @@ inline Real log(Real x) {
   return k*6.93147180369123816490e-01 - ((half - (s*(half + R) + k*1.90821492927058770002e-10)) - f);
 }
 
+inline Real select(Whole yes, Real a, Real b) { return reinterpret_cast<Real>((yes & reinterpret_cast<Whole>(a)) | (~yes & reinterpret_cast<Whole>(b))); }
+
+// log(1 + x) and 1 - exp(-x) for 0 <= x, with the digits of small x
+inline Real log1p(Real x) {
+  const Real y = 1. + x;
+  return select(reinterpret_cast<Whole>(y == 1.), x, log(y)*x/(y - 1.));
+}
+inline Real complement(Real x) {
+  const Real y = exp(-select(reinterpret_cast<Whole>(x > 700.), all(700.), x));
+  return select(reinterpret_cast<Whole>(y == 1.), x, select(reinterpret_cast<Whole>(x > 1.), 1. - y, (y - 1.)*x/log(y)));
+}
+
+// log Gamma(x) for x > 0 is stirling(x + 8) - log(rising(x))
+inline Real rising(Real x) { return x*(x + 1.)*(x + 2.)*(x + 3.)*((x + 4.)*(x + 5.)*(x + 6.)*(x + 7.)); }
+inline Real stirling(Real x) {
+  const Real r = 1./x, t = r*r;
+  return (x - .5)*log(x) - x + 9.18938533204672741780e-01 +
+    r*(1./12. - t*(1./360. - t*(1./1260. - t*(1./1680. - t*(1./1188. - t*(691./360360. - t*(1./156.)))))));
+}
+
 // Apply f to every element of 'x'
 template <class F>
 inline void map(F f, const double* x, std::size_t n, double* out) {

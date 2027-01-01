@@ -184,7 +184,10 @@ extern "C" SEXP bt_deleted_rows(SEXP law, SEXP y, SEXP size, SEXP center, SEXP l
             // Nodes at which every integrand is negligible
             double room = HUGE_VAL;
             for (std::size_t j = 0; j < now.size(); ++j) room = std::min(room, top[j] - 20. - now[j]);
-            k += static_cast<int>(integrand.skip(node, side, step, room, extra));
+            const double ahead = (side < 0 ? node - low : high - node)/step;
+            const int skip = ahead > 0. ? static_cast<int>(std::min(ahead, static_cast<double>(integrand.skip(node, side, step, room, extra)))) : 0;
+            if (skip) integrand.jump();
+            k += skip;
           }
         }
 

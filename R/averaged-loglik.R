@@ -76,7 +76,8 @@ NULL
 #'
 #' @returns A list with `values`, a matrix of log averages with one row per draw and one column per
 #' likelihood, and `error`, a matrix of their standard errors, or zeros for one effect. A likelihood that is zero at all
-#' nodes has the log average `-Inf`, as the positive part of a mean that is always negative.
+#' nodes has the log average `-Inf`, as the positive part of a mean that is always negative. The approximation has to
+#' place nodes where the likelihood is positive.
 #'
 #' @seealso [bt_group_loglik()] for generalized linear models.
 #'

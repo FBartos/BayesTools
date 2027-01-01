@@ -69,8 +69,8 @@ public:
   // The families whose row i has the log likelihood
   //   a eta + constant - sum_j w_j g_j(exp(p_j + q_j eta)),  g_j(u) = u or log(1 + u),
   // with these terms in the order of kinds(): a sum of exponentials, of logarithms with weight one, or with other weights.
-  // Student rows have one term with u = (y - eta)^2/(sd^2 nu).
-  enum class Kind { kExponential, kLogOne, kLog };
+  // Other functions g of u are kOther, see others(). Student rows have one term with u = (y - eta)^2/(sd^2 nu).
+  enum class Kind { kExponential, kLogOne, kLog, kOther };
   struct Term { std::size_t row; int role; Kind kind; };
   std::vector<Term> terms() const {
     std::vector<Term> out;
@@ -88,6 +88,15 @@ public:
       } else if (law_ == rows::Law::kCumulativeLogit) {
         if (y_[i] < m_) add(i, 0, Kind::kLogOne);
         if (y_[i] > 1.) add(i, 1, Kind::kLogOne);
+      } else if (law_ == rows::Law::kBeta || law_ == rows::Law::kBetaBinomial) {
+        add(i, 1, Kind::kOther);
+      } else if (law_ == rows::Law::kCloglog) {
+        if (y_[i] < size_[i]) add(i, 0, Kind::kExponential);
+        if (y_[i] > 0.) add(i, 1, Kind::kOther);
+      } else if (law_ >= rows::Law::kZeroInflatedPoisson && law_ <= rows::Law::kHurdleNegBinomial) {
+        const bool hurdle = law_ == rows::Law::kHurdlePoisson || law_ == rows::Law::kHurdleNegBinomial;
+        if (y_[i] > 0.) add(i, 0, shape() ? Kind::kLog : Kind::kExponential);
+        if (hurdle == (y_[i] > 0.)) add(i, 1, Kind::kOther);
       }
     }
     std::stable_sort(out.begin(), out.end(), [](const Term& a, const Term& b) { return a.kind < b.kind; });
@@ -96,7 +105,94 @@ public:
   // The slope a of row i
   double linear(std::size_t i) const {
     if (latent_) return family_ == reduced::Family::kStudent ? 0. : y_[i];
-    return law_ == rows::Law::kNegBinomial ? y_[i] : law_ == rows::Law::kGamma ? -std::exp(x[i*(m_ + 1) + 1]) : 0.;
+    if (law_ == rows::Law::kGamma) return -std::exp(x[i*(m_ + 1) + 1]);
+    return law_ == rows::Law::kNegBinomial || (law_ >= rows::Law::kZeroInflatedPoisson && law_ <= rows::Law::kHurdleNegBinomial) ? y_[i] : 0.;
+  }
+  // The parameters of a term of the kind kOther. Without a valid range of its function it is not used.
+  bool other(std::size_t i, double* own) const {
+    const double* at = &x[i*(m_ + 1)];
+    if (law_ == rows::Law::kBeta || law_ == rows::Law::kBetaBinomial) {
+      const bool beta = law_ == rows::Law::kBeta;
+      own[0] = std::exp(at[1]);
+      own[1] = beta ? y_[i] - size_[i] : y_[i];
+      own[2] = beta ? 0. : size_[i] - y_[i];
+      return own[0] > 1e-8 && own[0] < (beta ? 1e8 : 1e4);
+    }
+    own[0] = shape() ? std::exp(at[1]) : 0.;
+    if (law_ == rows::Law::kZeroInflatedPoisson || law_ == rows::Law::kZeroInflatedNegBinomial) {
+      own[1] = std::exp(at[m_]);
+      own[2] = -std::expm1(at[m_]);
+    }
+    return true;
+  }
+  // The functions g at u of 'n' terms of the kind kOther with the parameters 'own', which have n values each. With a = p0 u/(1 + u),
+  // b = p0/(1 + u), and v = p0 log(1 + u), or v = u for Poisson counts:
+  //   beta           log Gamma(a) + log Gamma(b) - a p1
+  //   beta-binomial  log Gamma(a) - log Gamma(a + p1) + log Gamma(b) - log Gamma(b + p2)
+  //   no count       -log(p1 + p2 exp(-v))
+  //   others         log(1 - exp(-v))
+  void others(const double* u, const double* own, std::size_t n, double* out) const {
+    using vec::Real;
+    const auto apply = [&](auto f) {
+      std::size_t j = 0;
+      for (; j + vec::kLanes <= n; j += vec::kLanes) vec::store(f(vec::load(u + j), vec::load(own + j), vec::load(own + n + j), vec::load(own + 2*n + j)), out + j);
+      if (j < n) {
+        double result[vec::kLanes];
+        vec::store(f(vec::all(u[j]), vec::all(own[j]), vec::all(own[n + j]), vec::all(own[2*n + j])), result);
+        out[j] = result[0];
+      }
+    };
+    const bool shape = this->shape();
+    const auto rate = [shape](Real u, Real size) { return shape ? size*vec::log1p(u) : u; };
+    switch (law_) {
+    case rows::Law::kBeta:
+      return apply([](Real u, Real size, Real y, Real) {
+        const Real b = size/(1. + u), a = b*u;
+        return vec::stirling(a + 8.) + vec::stirling(b + 8.) - vec::log(vec::rising(a)*vec::rising(b)) - a*y;
+      });
+    case rows::Law::kBetaBinomial:
+      return apply([](Real u, Real size, Real y, Real rest) {
+        const Real b = size/(1. + u), a = b*u;
+        return vec::stirling(a + 8.) - vec::stirling(a + y + 8.) + vec::stirling(b + 8.) - vec::stirling(b + rest + 8.) +
+          vec::log(vec::rising(a + y)/vec::rising(a)*(vec::rising(b + rest)/vec::rising(b)));
+      });
+    case rows::Law::kZeroInflatedPoisson: case rows::Law::kZeroInflatedNegBinomial:
+      return apply([rate](Real u, Real size, Real yes, Real no) {
+        const Real v = rate(u, size);
+        return -vec::log(yes + no*vec::exp(-vec::select(reinterpret_cast<vec::Whole>(v > 700.), vec::all(700.), v)));
+      });
+    default:
+      return apply([rate](Real u, Real size, Real, Real) { return vec::log(vec::complement(rate(u, size))); });
+    }
+  }
+
+  // A bound of the slope of the log density of row i in its location times 'sign', at all locations from 'eta' on in the direction 'sign',
+  // for families with several modes. See `bt_deleted_loglik()` in R.
+  double rise(std::size_t i, double eta, double sign) const {
+    const double y = y_[i], *at = &x[i*(m_ + 1)];
+    switch (law_) {
+    case rows::Law::kInverseGaussian: {
+      const double ratio = std::exp(size_[i] - eta), scale = std::exp(at[1])/y;
+      return sign > 0. ? scale*std::max(0., ratio*(ratio - 1.)) : ratio < 1. ? .25*scale : 0.;
+    }
+    case rows::Law::kBeta: {
+      const double ahead = sign*(y - size_[i] - eta);
+      return .25*std::exp(at[1])*std::max(0., ahead) + (sign*eta < 0. ? 1. : 0.);
+    }
+    case rows::Law::kBetaBinomial: {
+      // 'more' successes, or failures, raise the density in this direction
+      const double more = sign > 0. ? y : size_[i] - y, size = std::exp(at[1]);
+      if (more == 0. || (more < size_[i] && sign*eta > std::max(0., std::log(more/(size_[i] - more))))) return 0.;
+      return 1. + size*std::log1p((more - 1.)/size);
+    }
+    case rows::Law::kZeroInflatedPoisson: case rows::Law::kZeroInflatedNegBinomial: case rows::Law::kHurdleNegBinomial: {
+      const double mean = std::exp(eta), slope = (y - mean)/(shape() ? 1. + mean*std::exp(-at[1]) : 1.);
+      const bool hurdle = law_ == rows::Law::kHurdleNegBinomial;
+      if (y > 0.) return std::max(0., sign*slope) + (hurdle && sign < 0. ? 1. : 0.);
+      return hurdle || sign > 0. ? 0. : std::min(-slope, std::log1p(std::exp(-1. - at[m_])));
+    }
+    default: return HUGE_VAL;
+    }
   }
   // The weight w, and p and q of a term. For Student rows u = (p + q eta)^2.
   void term(const Term& own, double& w, double& p, double& q) const {
@@ -123,6 +219,15 @@ public:
     switch (law_) {
     case rows::Law::kNegBinomial:
       w = y_[i] + std::exp(at[1]);
+      p = -at[1];
+      return;
+    case rows::Law::kBeta: case rows::Law::kBetaBinomial: return;
+    case rows::Law::kCloglog:
+      w = own.role ? -y_[i] : size_[i] - y_[i];
+      return;
+    case rows::Law::kZeroInflatedPoisson: case rows::Law::kHurdlePoisson: return;
+    case rows::Law::kZeroInflatedNegBinomial: case rows::Law::kHurdleNegBinomial:
+      if (!own.role) w = y_[i] + std::exp(at[1]);
       p = -at[1];
       return;
     case rows::Law::kGamma:
@@ -194,6 +299,9 @@ public:
   }
 
 private:
+  // Zero-inflated and hurdle counts with a shape
+  bool shape() const { return law_ == rows::Law::kZeroInflatedNegBinomial || law_ == rows::Law::kHurdleNegBinomial; }
+
   const double *y_, *size_;
   std::size_t n_, m_;
   bool latent_ = false;
@@ -212,7 +320,7 @@ public:
 // but one, with the kernel -z^2/2 of the effect. Families with Rows::terms()
 // need one vectorized exponential or logarithm by row and node, or less: the
 // exponentials at equidistant nodes are products, and logarithms with weight
-// one are the logarithm of a product.
+// one are the logarithm of a product. Other terms need some more.
 class Integrand {
 public:
   Integrand(Rows& rows, const int* own, std::size_t count, std::size_t n) :
@@ -222,6 +330,9 @@ public:
     while (ones_ < size && term_[ones_].kind == Rows::Kind::kExponential) ++ones_;
     others_ = ones_;
     while (others_ < size && term_[others_].kind == Rows::Kind::kLogOne) ++others_;
+    last_ = others_;
+    while (last_ < size && term_[last_].kind == Rows::Kind::kLog) ++last_;
+    own_values_.resize(3*(size - last_));
     // the terms of each row
     for (const Rows::Term& x : term_) ++first_term_[x.row + 1];
     for (std::size_t i = 0; i < n; ++i) first_term_[i + 1] += first_term_[i];
@@ -238,7 +349,7 @@ public:
     fast_ = !term_.empty();
     if (!fast_) return;
     double largest = 0.;
-    linear_ = across_ = bound_ = 0.;
+    linear_ = across_ = 0.;
     for (std::size_t i = 0; i < n_; ++i) {
       slope_[i] = rows_.linear(i);
       linear_ += slope_[i]*c[i];
@@ -251,10 +362,15 @@ public:
       start_[j] = p_[j] + q_[j]*c[i];
       step_[j] = q_[j]*M[i];
       largest = std::max(largest, std::abs(start_[j]) + far*std::abs(step_[j]));
-      bound_ += w_[j]*std::abs(step_[j]);
     }
     // Other exponentials are not representable.
-    fast_ = student_ ? largest < 1e100 : largest < 650.;
+    fast_ = student_ ? largest < 1e100 : largest < (last_ < term_.size() ? 200. : 650.);
+    const std::size_t size = term_.size() - last_;
+    for (std::size_t j = 0; j < size; ++j) {
+      double own[3] = {0., 0., 0.};
+      fast_ = rows_.other(term_[last_ + j].row, own) && fast_;
+      for (std::size_t k = 0; k < 3; ++k) own_values_[j + k*size] = own[k];
+    }
   }
 
   // Log integrand of all rows
@@ -273,7 +389,7 @@ public:
   // Slope and negative curvature of the joint log integrand, whose value at z is 'middle'.
   // joint(z) has to be the last evaluation if the family has terms.
   void derivatives(double z, double middle, double h, double& slope, double& precision) {
-    if (!fast_) {
+    if (!fast_ || last_ < term_.size()) {
       const double below = joint(z - h), above = joint(z + h);
       slope = (above - below)/(2.*h);
       precision = (2.*middle - below - above)/(h*h);
@@ -300,6 +416,7 @@ public:
     for (std::size_t k = 0; k < count_; ++k) rest_[k] = rows_.rest(own_[k] - 1);
     if (!fast_) return;
     levels(a);
+    others();
     // The terms of a deleted row leave out a constant.
     for (std::size_t k = 0; k < count_; ++k) {
       const std::size_t i = own_[k] - 1;
@@ -310,14 +427,21 @@ public:
     vec::map([h](vec::Real x) { return vec::exp(x*h); }, step_.data(), step_.size(), up_.data());
     for (std::size_t j = 0; j < up_.size(); ++j) down_[j] = 1./up_[j];
   }
-  void side() { if (fast_ && !student_) level_ = first_; }
+  void side() {
+    if (fast_ && !student_) level_ = first_;
+    jump_ = false;
+  }
   double rest(std::size_t k) const { return rest_[k]; }
+
+  // The next node does not follow the last one.
+  void jump() { jump_ = true; }
 
   // All integrands at the node z, the next one in direction -1 or 1, or the first one
   void next(double z, int direction, double* out) {
     if (fast_) {
-      if (student_) {
+      if (student_ || jump_) {
         levels(z);
+        jump_ = false;
       } else if (direction) {
         const double* ratio = direction > 0 ? up_.data() : down_.data();
         for (std::size_t j = 0; j < level_.size(); ++j) level_[j] *= ratio[j];
@@ -348,12 +472,18 @@ public:
     for (std::size_t k = 0; k <= count_; ++k) out[k] -= .5*z*z;
   }
 
-  // The number of nodes after z in a direction at which no integrand can rise by 'room'. The slope of log(1 + r^2) is at most one,
-  // so that the slope of every sum over Student rows has a bound. 'extra' bounds the slope of other terms.
+  // The number of nodes after z in a direction at which no integrand can rise by 'room', for families with several modes.
+  // 'extra' bounds the slope of other terms.
   std::size_t skip(double z, int direction, double h, double room, double extra) const {
-    if (!fast_ || !student_ || room <= 0.) return 0;
-    const double slope = bound_ + extra + (direction*z < 0. ? std::abs(z) : 0.);
-    return static_cast<std::size_t>(std::min(1e4, room/(slope*h)));
+    if (room <= 0. || !rows_.several_modes() || (student_ && !fast_)) return 0;
+    double slope = extra + (direction*z < 0. ? std::abs(z) : 0.);
+    if (student_) {
+      // The slope of log(1 + r^2) is at most one. The density only rises while the distance decreases.
+      for (std::size_t j = 0; j < term_.size(); ++j) if ((start_[j] + step_[j]*z)*step_[j]*direction < 0.) slope += w_[j]*std::abs(step_[j]);
+    } else {
+      for (std::size_t i = 0; i < n_; ++i) if (M_[i] != 0.) slope += std::abs(M_[i])*rows_.rise(i, c_[i] + M_[i]*z, direction*M_[i] > 0. ? 1. : -1.);
+    }
+    return slope > 0. ? static_cast<std::size_t>(std::min(1e4, room/(slope*h))) : 10000;
   }
 
 private:
@@ -364,15 +494,22 @@ private:
     else vec::map([](vec::Real x) { return vec::exp(x); }, level_.data(), level_.size(), level_.data());
   }
 
+  // g(u) of the terms of the last kind
+  void others() {
+    if (last_ < term_.size()) rows_.others(level_.data() + last_, own_values_.data(), term_.size() - last_, log_.data() + last_);
+  }
   // The sum of w g(u) over all terms
-  double sum() const {
+  double sum() {
     double out = 0.;
+    others();
     for (std::size_t j = 0; j < ones_; ++j) out += w_[j]*level_[j];
-    return out + log_product(level_.data() + ones_, others_ - ones_) + weighted_logs(level_.data() + others_, w_.data() + others_, term_.size() - others_);
+    for (std::size_t j = last_; j < log_.size(); ++j) out += w_[j]*log_[j];
+    return out + log_product(level_.data() + ones_, others_ - ones_) + weighted_logs(level_.data() + others_, w_.data() + others_, last_ - others_);
   }
   // The same, with the logarithms of all terms
   double sum_every() {
-    vec::map([](vec::Real x) { return vec::log(1. + x); }, level_.data() + ones_, level_.size() - ones_, log_.data() + ones_);
+    vec::map([](vec::Real x) { return vec::log(1. + x); }, level_.data() + ones_, last_ - ones_, log_.data() + ones_);
+    others();
     double out = 0.;
     for (std::size_t j = 0; j < ones_; ++j) out += w_[j]*level_[j];
     for (std::size_t j = ones_; j < log_.size(); ++j) out += w_[j]*log_[j];
@@ -384,7 +521,7 @@ private:
     double out = slope_[i]*(c_[i] + M_[i]*z);
     for (std::size_t at = first_term_[i]; at < first_term_[i + 1]; ++at) {
       const std::size_t j = terms_of_[at];
-      out -= w_[j]*(j < ones_ ? level_[j] : compute ? std::log1p(level_[j]) : log_[j]);
+      out -= w_[j]*(j < ones_ ? level_[j] : compute && j < last_ ? std::log1p(level_[j]) : log_[j]);
     }
     return out;
   }
@@ -417,9 +554,9 @@ private:
       for (std::size_t j = 0; j < kBlock; ++j) largest = std::max(largest, u[i + j]);
       if (largest > 1e15) {
         for (std::size_t j = 0; j < kBlock; ++j) out += std::log1p(u[i + j]);
-        continue;
+      } else {
+        for (std::size_t j = 0; j < kBlock; ++j) part[j] *= 1. + u[i + j];
       }
-      for (std::size_t j = 0; j < kBlock; ++j) part[j] *= 1. + u[i + j];
       // at most 15 digits by block
       if (i/kBlock % 8 == 7) finish();
     }
@@ -440,12 +577,12 @@ private:
   const int* own_;
   std::size_t count_, n_;
   std::vector<Rows::Term> term_;
-  bool student_, fast_ = false, every_ = false;
-  // exponentials are the terms before 'ones_', and logarithms with weight one those before 'others_'
-  std::size_t ones_ = 0, others_ = 0;
+  bool student_, fast_ = false, every_ = false, jump_ = false;
+  // exponentials are the terms before 'ones_', logarithms with weight one those before 'others_', and with other weights those before 'last_'
+  std::size_t ones_ = 0, others_ = 0, last_ = 0;
   const double *c_ = nullptr, *M_ = nullptr;
-  double linear_ = 0., across_ = 0., bound_ = 0.;
-  std::vector<double> eta_, value_, rest_, slope_, w_, p_, q_, start_, step_, level_, up_, down_, log_, first_;
+  double linear_ = 0., across_ = 0.;
+  std::vector<double> eta_, value_, rest_, slope_, w_, p_, q_, start_, step_, level_, up_, down_, log_, first_, own_values_;
   std::vector<std::size_t> first_term_, terms_of_;
 };
 
