@@ -33,7 +33,35 @@ public:
     return len[0] > 0 && len[1] == 1 && len[2] > 0 && len[3] > 0 && len[4] >= reduced::kRows;
   }
   unsigned long length(const Lengths&, const Args& arg) const override { return reduced::Plan::at(arg[4], 1); }
-  // Predictor in .rows_code() via bt::reduced::linear_predictor().
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Realized predictor in the row graph
+  //'
+  //' `btpredict` supplies one parameter of `.rows_code()`.
+  //'
+  //' @section Model and estimand of the JAGS predictor vector:
+  //' Given coefficients, loadings and innovations in `bt_rows()`, return
+  //' the length-\eqn{n} predictor on the link scale, including the offset.
+  //' Fitting and replay use the same function.
+  //'
+  //' @section Derivation:
+  //' 1. Read the packed design from `arg[4]`. Pass the coefficients, unit,
+  //'    stacked factors and innovations (`arg[0]` through `arg[3]`) to
+  //'    `bt::reduced::linear_predictor()` for the group expansion.
+  //' 2. Copy `eta` in observation order. `.rows_code()` stacks these vectors
+  //'    by predictor before the family applies its links.
+  //'
+  //' @section What must not change:
+  //' Only the random contribution takes the unit `sd`. A placeholder
+  //' effect for an empty design contributes nothing.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' * `tests/testthat/test-rows.R`
+  //' * `tests/testthat/test-maths-n2.R`
+  //' @noRd
   void evaluate(double* value, const Args& arg, const Lengths& len) const override {
     const reduced::Rows rows(arg[4], len[4]);
     std::size_t loads = 0;
@@ -54,7 +82,38 @@ public:
   bool checkParameterLength(const Lengths& len) const override { return len[0] > 0 && len[1] > 0 && len[2] > Data::kHeader; }
   bool checkParameterValue(const Args& par, const Lengths& len) const override { return finite(par[0], len[0]) && finite(par[1], len[1]); }
   unsigned long length(const Lengths&) const override { return 1; }
-  // Joint observation factor in .rows_code() via bt::rows::log_density().
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Joint log likelihood of the observed rows
+  //'
+  //' `dbtrows` attaches one observation factor to the JAGS graph.
+  //'
+  //' @section Model and estimand of the JAGS row score:
+  //' Given the realized predictors and scalars of `.rows_code()`, return
+  //' the joint log likelihood of the responses with its order factor
+  //' \eqn{C}. The observed zero is a placeholder. The node contributes
+  //' \eqn{-2\ell} to the deviance and returns \eqn{\ell} to JAGS.
+  //'
+  //' @section Derivation:
+  //' 1. `bt::rows::Data::gather()` assembles the parameters from `par[0]`
+  //'    and `par[1]` using the links and sources in `par[2]`.
+  //' 2. For row log density or log mass \eqn{\ell_i} on the response scale,
+  //'    `bt::rows::log_density()` omits the data constant \eqn{c_i}.
+  //'    `.rows_code()` packs \eqn{c_i+1_{i=1}\log C} in `data.constant`.
+  //' \deqn{\ell=\sum_i[(\ell_i-c_i)+c_i]+\log C.}
+  //'
+  //' @section What must not change:
+  //' Keep all constants for every density mode. Add the threshold factor
+  //' once, even on replay. The innovation prior belongs to another node.
+  //' An undefined sum gives log score \eqn{-\infty}.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' * `tests/testthat/test-rows.R`
+  //' * `tests/testthat/test-maths-likelihood-kernels.R`
+  //' @noRd
   double logDensity(const double*, jags::PDFType, const Args& par, const Lengths& len) const override {
     const Data data(par[2], len[2]);
     Vec eta;
@@ -79,13 +138,40 @@ public:
   bool checkParameterLength(const Lengths& len) const override { return len[0] > 0; }
   bool checkParameterValue(const Args&, const Lengths&) const override { return true; }
   unsigned long length(const Lengths& len) const override { return len[0]; }
-  // Innovation log density in .rows_code().
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Joint prior of the group innovations
+  //'
+  //' `dbtnormals` supplies the stochastic effects in `.rows_code()`.
+  //'
+  //' @section Model and estimand of the JAGS innovation vector:
+  //' For \eqn{K} independent standard normal innovations, draw the vector
+  //' or return its normalized joint log density at `x`.
+  //'
+  //' @section Derivation:
+  //' 1. `len[0]` gives \eqn{K}. `randomSample` draws one independent
+  //'    standard normal per entry, with groups varying fastest.
+  //' 2. Sum the scalar log densities, including `kLogTwoPi` in each.
+  //' \deqn{\log\varphi_K(x)=-\tfrac12\left(x^\top x+K\log(2\pi)\right).}
+  //'
+  //' @section What must not change:
+  //' The indices specify length only. Loadings act in the predictor.
+  //' There is no scale Jacobian in innovation coordinates and no prior
+  //' contribution to the observed deviance.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' * `tests/testthat/test-rows.R`
+  //' * `tests/testthat/test-maths-n2.R`
+  //' @noRd
   double logDensity(const double* x, jags::PDFType, const Args&, const Lengths& len) const override {
     double sum = 0.;
     for (unsigned long i = 0; i < len[0]; ++i) sum -= .5*(x[i]*x[i] + kLogTwoPi);
     return sum;
   }
-  // Independent standard normal innovations of .rows_code().
+  // Draws from the law in `Normals::logDensity()`.
   void randomSample(double* x, const Args&, const Lengths& len, jags::RNG* rng) const override {
     for (unsigned long i = 0; i < len[0]; ++i) x[i] = rng->normal();
   }
