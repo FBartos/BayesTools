@@ -577,7 +577,7 @@ prior_g <- function(g = prior("invgamma", list(1/2, 1/16)), terms = NULL, sigma 
 #' a term. The conditional laws of `bt_r2_coefficients()` carry an attribute
 #' that exempts them, because a variance budget has its own contrasts. In
 #' `bt_regression()` a scalar law under the ID of a coefficient is not checked.
-#' In a design without a prefix the name of a term with one coefficient is also its ID.
+#' After predictors are joined, a term with one coefficient can have its ID as name.
 #'
 #' @section Decisions:
 #' `2026-10-31-centered-contrasts-have-a-fixed-basis`,
@@ -726,7 +726,7 @@ bt_expand_priors <- function(design, priors) .expand_priors(design, priors, stat
     }
     if (is_term) {
       ids <- design$ids[design$terms == key]
-      # Without a prefix the name of a term with one coefficient is its ID.
+      # In a joined design a term with one coefficient can have its ID as name.
       if (stated || !conditional[[key]] && !identical(ids, key)) assigned <- c(assigned, ids)
     } else if (!key %in% c(design$ids, extra) && identical(law$distribution, "regularized") &&
                is.null(law$factor_law)) {
