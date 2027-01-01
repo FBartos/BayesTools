@@ -1,0 +1,94 @@
+# Log density of y ~ N(mean, V)
+.normal_log_density <- function(r, V) {
+  R <- chol(V)
+  -sum(log(diag(R))) - .5 * (length(r) * log(2 * pi) + sum(backsolve(R, r, transpose = TRUE)^2))
+}
+
+.normal_rows <- function(y, sd, W) function(z, draw) {
+  x <- 0
+  for (j in seq_len(ncol(z))) x <- x + matrix(W[draw, , j], length(draw)) * z[, j]
+  matrix(vapply(seq_along(y), function(i) dnorm(y[i], x[, i], sd[i], log = TRUE), numeric(length(draw))), length(draw))
+}
+
+test_that("normal likelihoods have closed-form averages", {
+  y <- c(.31, .12, .45, -.2, .9)
+  sd <- c(.1, .3, .2, .15, .25)
+  scale <- matrix(rep(y / sd, each = 3), 3)
+  # One effect, zero in the last draw, with and without each row
+  W <- array(outer(c(.2, 3, 0), c(1, 1, -.5, 1, 2)), c(3, 5, 1))
+  rows <- .normal_rows(y, sd, W)
+  loadings <- sweep(W, 2, sd, "/")
+  out <- bt_averaged_loglik(function(z, draw) {
+    l <- rows(z, draw)
+    cbind(rowSums(l), rowSums(l) - l)
+  }, scale, loadings[, , 1])
+  for (d in 1:3) {
+    V <- diag(sd^2) + tcrossprod(W[d, , 1])
+    expect_lt(abs(out$values[d, 1] - .normal_log_density(y, V)), 1e-8)
+    for (i in 1:5) expect_lt(abs(out$values[d, i + 1] - .normal_log_density(y[-i], V[-i, -i])), 1e-8)
+  }
+  expect_identical(range(out$error), c(0, 0))
+
+  # Nested effects: a study with three labs has three directions, and one lab only in the last draw.
+  lab <- c(1, 1, 2, 3, 3)
+  W <- array(0, c(3, 5, 4))
+  W[, , 1] <- c(.2, .5, .3)
+  for (l in 1:3) W[, , 1 + l] <- outer(c(.1, .8, 0), (lab == l) + 0)
+  rows <- .normal_rows(y, sd, W)
+  set.seed(1)
+  state <- .Random.seed
+  out <- bt_averaged_loglik(function(z, draw) rowSums(rows(z, draw)), scale, sweep(W, 2, sd, "/"))
+  expect_identical(.Random.seed, state)
+  expected <- vapply(1:3, function(d) .normal_log_density(y, diag(sd^2) + tcrossprod(W[d, , ])), 0)
+  expect_lt(max(abs(out$values - expected)), 1e-3)
+  expect_lt(max(out$error), 1e-3)
+})
+
+test_that("selected likelihoods agree with adaptive integration", {
+  y <- c(.31, .12, .45)
+  sd <- c(.01, .3, .2)
+  omega <- c(.3, .05)
+  effect <- c(.25, .6)
+  row <- function(i, x, draw) {
+    dnorm(y[i], x, sd[i], log = TRUE) - log(omega[draw] + (1 - omega[draw]) * pnorm(x / sd[i] - 1.96))
+  }
+  rows <- function(x, draw) matrix(vapply(1:3, function(i) row(i, x[, i], draw), numeric(nrow(x))), nrow(x))
+  # Without the precise first row the average of its tail needs its small SD.
+  out <- bt_averaged_loglik(function(z, draw) {
+    l <- rows(matrix(effect[draw] * z[, 1], length(draw), 3), draw)
+    cbind(rowSums(l), rowSums(l[, -1, drop = FALSE]), rowSums(l[, -1, drop = FALSE]) + pnorm(y[1], effect[draw] * z[, 1], sd[1], log.p = TRUE))
+  }, matrix(rep(y / sd, each = 2), 2), outer(effect, 1 / sd))$values
+  for (d in 1:2) {
+    exact <- function(f) {
+      at <- sort(c(seq(-9, 9, .5), y[1] / effect[d] + sd[1] / effect[d] * seq(-8, 8, .5)))
+      log(sum(vapply(seq_along(at[-1]), function(k) integrate(f, at[k], at[k + 1], rel.tol = 1e-10)$value, 0)))
+    }
+    L <- function(i, z) exp(row(i, effect[d] * z, d))
+    expect_lt(abs(out[d, 1] - exact(function(z) dnorm(z) * L(1, z) * L(2, z) * L(3, z))), 1e-4)
+    expect_lt(abs(out[d, 2] - exact(function(z) dnorm(z) * L(2, z) * L(3, z))), 1e-4)
+    expect_lt(abs(out[d, 3] - exact(function(z) dnorm(z) * L(2, z) * L(3, z) * pnorm(y[1], effect[d] * z, sd[1]))), 1e-4)
+  }
+  # Two correlated effects on a grid
+  W <- array(0, c(2, 3, 2))
+  W[, , 1] <- effect
+  W[, 2:3, 2] <- c(.4, .2)
+  sd[1] <- .1
+  out <- bt_averaged_loglik(function(z, draw) {
+    rowSums(rows(matrix(W[draw, , 1], length(draw)) * z[, 1] + matrix(W[draw, , 2], length(draw)) * z[, 2], draw))
+  }, matrix(rep(y / sd, each = 2), 2), sweep(W, 2, sd, "/"))
+  z <- as.matrix(expand.grid(seq(-8, 8, .02), seq(-8, 8, .02)))
+  for (d in 1:2) {
+    l <- rowSums(rows(tcrossprod(z, W[d, , ]), rep(d, nrow(z)))) - .5 * rowSums(z^2)
+    expect_lt(abs(out$values[d, 1] - (max(l) + log(sum(exp(l - max(l))) * .02^2 / (2 * pi)))), .03)
+  }
+  expect_lt(max(out$error), .05)
+})
+
+test_that("rows without effects and invalid inputs", {
+  flat <- bt_averaged_loglik(function(z, draw) draw + 0, matrix(0, 2, 1), array(0, c(2, 1, 3)))
+  expect_identical(flat$values, matrix(c(1, 2)))
+  none <- bt_averaged_loglik(function(z, draw) cbind(0 * draw), matrix(0, 2, 0), matrix(0, 2, 0))
+  expect_lt(max(abs(none$values)), 1e-8)
+  expect_error(bt_averaged_loglik(function(z, draw) NA, matrix(0, 1, 1), matrix(1)), "without missing", class = "bt_invalid_model")
+  expect_error(bt_averaged_loglik(function(z, draw) 0, matrix(0, 1, 1), matrix(1, 1, 2)), "loadings", class = "bt_invalid_model")
+})

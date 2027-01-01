@@ -14,6 +14,12 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | --- | --- |
 | [`bt_variance_allocation()`](functions/bt_variance_allocation.md) | Nested allocations of random-effect variance |
 
+## R/averaged-loglik.R
+
+| Name | Computes |
+| --- | --- |
+| [`bt_averaged_loglik()`](functions/bt_averaged_loglik.md) | Integration over shared normal effects |
+
 ## R/bridge-product.R
 
 | Name | Computes |
