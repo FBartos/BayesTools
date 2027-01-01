@@ -257,19 +257,11 @@ bt_regression <- function(design, likelihood, data, priors, nulls = list(), deri
   if (!all(design$ids %in% names(priors)) || any(c("X", "N") %in% names(data))) {
     .model_stop("Provide one law for each design coordinate. X and N belong to the design.")
   }
-  for (j in seq_along(design$ids)) {
-    id <- design$ids[j]
-    factors <- intersect(names(design$contrast), design$variables[design$columns[j, ] > 0L])
-    for (law in list(priors[[id]], nulls[[id]])) {
-      term <- design$terms[j]
-      assigned <- design$term_contrast[[term]]
-      if (length(design$promoted[[term]])) assigned <- c(assigned, "treatment")
-      if (!inherits(law,"structured_law") && !is.null(law$contrast) &&
-          !(law$distribution == "point" && law$lower == 0) &&
-          (!length(factors) || !law$contrast %in% assigned)) {
-        .model_stop(paste("The factor coding for", id, "does not agree with its fitted design."))
-      }
-    }
+  .check_coding(design, priors, nulls)
+  for (own in c(if (!is.null(scale)) list(scale), lapply(component_scales, `[[`, "design"))) {
+    slopes <- own$ids[own$terms != "intercept"]
+    for (laws in list(priors, nulls)) .check_term_priors(own, laws[intersect(names(laws), slopes)])
+    .check_coding(own, priors, nulls)
   }
   if (any(unlist(lapply(.gate_priors(list(gate_prior = gate_prior)), function(prior) if (is.list(prior)) prior$total)) %in% design$terms)) {
     .model_stop("The total gate must own a coordinate that multiplies the effects of the other gates, not a coefficient.")
@@ -415,6 +407,24 @@ bt_formula_at <- function(fit, newdata = NULL, coefficients = NULL) {
     .model_stop("Supply one column per fitted design coordinate and any named formula multiplier.")
   }
   bt_contributions(fit$model, coefficients) %*% t(X)
+}
+
+# The laws of a design with a declared contrast need the coding of their term.
+.check_coding <- function(design, priors, nulls) {
+  for (j in seq_along(design$ids)) {
+    id <- design$ids[j]
+    term <- design$terms[j]
+    factors <- intersect(names(design$contrast), design$variables[design$columns[j, ] > 0L])
+    assigned <- design$term_contrast[[term]]
+    if (length(design$promoted[[term]])) assigned <- c(assigned, "treatment")
+    for (law in list(priors[[id]], nulls[[id]])) {
+      if (!inherits(law,"structured_law") && !is.null(law$contrast) &&
+          !(law$distribution == "point" && law$lower == 0) &&
+          (!length(factors) || !law$contrast %in% assigned)) {
+        .model_stop(paste("The factor coding for", id, "does not agree with its fitted design."))
+      }
+    }
+  }
 }
 
 # Each component owns one scalar SD and its own log-linear design.

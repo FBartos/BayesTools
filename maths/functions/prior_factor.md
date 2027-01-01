@@ -38,7 +38,7 @@ Student draws have the same marginals but change general contrasts.
 
 ## Decisions
 
-None recorded
+`2027-01-01-contrasts-decide-the-prior-family`
 
 ## Checks
 

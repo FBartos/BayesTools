@@ -575,3 +575,17 @@ test_that("a frozen coordinate with a mixture prior is found", {
   expect_identical(frozen("b", .4), "b")
   expect_identical(frozen("b", .3), "b")
 })
+
+test_that("the laws of a budget are marked only until they are bound to a model", {
+  case <- budget_model(prior_R2(), random = FALSE)
+  marked <- function(laws) vapply(laws, function(law) isTRUE(attr(law, "conditional", exact = TRUE)), NA)
+  expect_true(any(marked(case$program$priors)))
+  expect_false(any(marked(case$model$priors)))
+  # laws under the IDs of coefficients
+  design <- bt_design(~ x, data.frame(x = c(-1, 0, 1, 2)))
+  laws <- list(mu_intercept = prior("normal", list(0, 1)), mu_x = structure(prior("normal", list(0, 1)), conditional = TRUE))
+  for (expanded in c(TRUE, FALSE)) {
+    model <- bt_regression(design, "for(i in 1:N){ y[i] ~ dnorm(eta[i], 1) }", list(y = 1:4), laws, expanded = expanded)
+    expect_false(any(marked(model$priors)))
+  }
+})

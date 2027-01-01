@@ -8,7 +8,7 @@ Augments one slab for [`Sweep::run()`](bt__normal__Sweep__run.md).
 | Function | `bt::normal::Scale::log_density()` in [src/normal_sweep.h](../../src/normal_sweep.h) |
 | Refers to | [`bt::normal::Sweep::run()`](bt__normal__Sweep__run.md), [`prior()`](prior.md) |
 | Referred to by | [`bt::normal::Rescaled::operator()`](bt__normal__Rescaled__operator.md), [`bt::normal::Sweep::run()`](bt__normal__Sweep__run.md), [`bt::normal::Sweep::scale()`](bt__normal__Sweep__scale.md), [`bt_normal_chain()`](bt_normal_chain.md) |
-| Name also occurs in | `.odds_law()`, `.ordinate_integrate()`, `.pair_factor()`, `.variance_law()`, `bt_ordinate()`, `src/gaussian-nodes.cpp`, `src/gaussian_reduced.h`, `src/latent_rows.h`, `src/normal-sweep.cpp`, `src/normal_sweep.h`, `src/reduced-sampler.cpp`, `src/row-families.cpp`, `src/row_families.h`, `src/row_nodes.h`, `src/row_updates.h` |
+| Name also occurs in | `.odds_law()`, `.ordinate_integrate()`, `.pair_factor()`, `.variance_law()`, `bt_ordinate()`, `src/deleted_rows.h`, `src/gaussian-nodes.cpp`, `src/gaussian_reduced.h`, `src/latent_rows.h`, `src/normal-sweep.cpp`, `src/normal_sweep.h`, `src/reduced-sampler.cpp`, `src/row-families.cpp`, `src/row_families.h`, `src/row_nodes.h`, `src/row_updates.h` |
 
 ## Model and estimand of a latent scale
 
