@@ -236,19 +236,36 @@ test_that("models refuse term priors that do not fit the contrasts of their desi
   expect_error(fit(joint, nulls = list(f = normal)), "multivariate prior", class = bad)
   expect_error(fit(joint, "treatment"), "univariate prior", class = bad)
   expect_s3_class(fit(joint, nulls = list(f = prior("point", list(0)))), "bt_model")
+  # a term whose name is also the ID of another coefficient
+  d$mu_x <- d$f
+  both <- function(law, null = NULL) {
+    bt_regression(bt_design(~ x + mu_x, d), code, list(y = d$y), list(intercept = normal, x = normal, mu_x = law), if (is.null(null)) list() else list(mu_x = null))
+  }
+  expect_error(both(prior("t", list(0, .5, 4))), "multivariate prior", class = bad)
+  expect_error(both(joint, normal), "multivariate prior", class = bad)
+  expect_s3_class(both(joint), "bt_model")
   # a common scale and the scale of one component
   spread <- "for(i in 1:N){ y[i] ~ dnorm(eta[i], pow(spread[i], -2)) }"
-  scaled <- function(law, contrast, component) {
+  scaled <- function(law, contrast, component, null = NULL) {
     scale <- design(contrast, prefix = "s")
     ids <- scale$ids[-1L]
     laws <- c(list(intercept = normal, tau = sd), stats::setNames(rep(list(law), length(ids)), ids))
+    nulls <- if (is.null(null)) list() else stats::setNames(rep(list(null), length(ids)), ids)
     root <- list(id = "tau", node = "spread", prefix = "tau:", design = scale, ids = ids, groups = paste0("tau:", scale$terms[-1L]))
-    if (component) bt_regression(bt_design(~ 1, d), spread, list(y = d$y), laws, component_scales = list(tau = root)) else
-      bt_regression(bt_design(~ 1, d), spread, list(y = d$y), laws, scale = scale)
+    if (component) bt_regression(bt_design(~ 1, d), spread, list(y = d$y), laws, nulls, component_scales = list(tau = root)) else
+      bt_regression(bt_design(~ 1, d), spread, list(y = d$y), laws, nulls, scale = scale)
   }
+  independent <- prior_factor("normal", list(.3, .5), contrast = "independent")
+  orthonormal <- prior_factor("mnormal", list(0, .5), contrast = "orthonormal")
   for (component in c(TRUE, FALSE)) {
     expect_error(scaled(difference, "meandif", component), "multivariate prior", class = bad)
     expect_error(scaled(joint, "treatment", component), "univariate prior", class = bad)
+    # the same family with another contrast, as the alternative and as the null
+    expect_error(scaled(joint, "orthonormal", component), class = "bt_error")
+    expect_error(scaled(independent, "treatment", component), class = "bt_error")
+    expect_error(scaled(orthonormal, "orthonormal", component, null = joint), class = "bt_error")
+    expect_error(scaled(difference, "treatment", component, null = independent), class = "bt_error")
+    expect_s3_class(scaled(orthonormal, "orthonormal", component, null = prior("point", list(0))), "bt_model")
     expect_s3_class(scaled(joint, "meandif", component), "bt_model")
     expect_s3_class(scaled(difference, "treatment", component), "bt_model")
   }

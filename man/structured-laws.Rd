@@ -121,8 +121,10 @@ Terms with mean-difference or orthonormal contrasts need \code{\link[=prior_fact
 independent contrasts a univariate prior. This includes factors with two
 levels and interactions with numeric predictors. Priors are never converted.
 A point at zero, a flat \code{\link{prior_jeffreys}} and \code{\link[=prior_regularized]{prior_regularized()}}
-are defined for all of these contrasts. Other priors are refused with a
-\code{BayesTools_contrast_prior} condition.
+are defined for all of these contrasts. Other univariate and multivariate
+priors are refused with a \code{BayesTools_contrast_prior} condition. The model
+itself refuses \code{\link[=prior_ordered]{prior_ordered()}} without a cumulative contrast, \code{\link[=prior_g]{prior_g()}}
+for a factor, and a Dirichlet prior of coefficients.
 
 An interaction of factors with both kinds of contrasts also accepts a
 univariate normal prior with mean zero. If all its centered factors have two

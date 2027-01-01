@@ -575,3 +575,10 @@ test_that("a frozen coordinate with a mixture prior is found", {
   expect_identical(frozen("b", .4), "b")
   expect_identical(frozen("b", .3), "b")
 })
+
+test_that("the laws of a budget are marked only until they are bound to a model", {
+  case <- budget_model(prior_R2(), random = FALSE)
+  marked <- function(laws) vapply(laws, function(law) isTRUE(attr(law, "conditional", exact = TRUE)), NA)
+  expect_true(any(marked(case$program$priors)))
+  expect_false(any(marked(case$model$priors)))
+})

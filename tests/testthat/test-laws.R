@@ -18,6 +18,9 @@ test_that("a scalar law records canonical parameters and physical support", {
   for (contrast in c("treatment", "independent")) for (case in list(list("mnormal", list(0, 1)), list("mpoint", list(0)), list("mt", list(0, 1, 4)))) {
     expect_error(prior_factor(case[[1L]], case[[2L]], contrast = contrast), class = "BayesTools_invalid_law")
   }
+  for (contrast in c("meandif", "orthonormal", "treatment", "independent")) {
+    expect_error(prior_factor("dirichlet", list(c(1, 1)), contrast = contrast), class = "BayesTools_invalid_law")
+  }
   mt <- prior_factor("mt", list(0, 1, 4))
   expect_identical(mt$scale, prior("invchi", list(1, 4)))
   expect_identical(mt$factor_law, prior("t", list(0, 1, 4)))

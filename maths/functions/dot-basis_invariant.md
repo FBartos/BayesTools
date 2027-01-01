@@ -41,7 +41,7 @@ A prior that does not fit the contrasts is refused and never converted.
 a term. The conditional laws of [`bt_r2_coefficients()`](bt_r2_coefficients.md) carry an attribute
 that exempts them, because a variance budget has its own contrasts. In
 [`bt_regression()`](bt_regression.md) a scalar law under the ID of a coefficient is not checked.
-The name of a term with one coefficient is also its ID.
+In a design without a prefix the name of a term with one coefficient is also its ID.
 
 ## Decisions
 

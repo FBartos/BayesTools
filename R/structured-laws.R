@@ -154,8 +154,10 @@ NULL
 #' independent contrasts a univariate prior. This includes factors with two
 #' levels and interactions with numeric predictors. Priors are never converted.
 #' A point at zero, a flat \code{\link{prior_jeffreys}} and [prior_regularized()]
-#' are defined for all of these contrasts. Other priors are refused with a
-#' `BayesTools_contrast_prior` condition.
+#' are defined for all of these contrasts. Other univariate and multivariate
+#' priors are refused with a `BayesTools_contrast_prior` condition. The model
+#' itself refuses [prior_ordered()] without a cumulative contrast, [prior_g()]
+#' for a factor, and a Dirichlet prior of coefficients.
 #'
 #' An interaction of factors with both kinds of contrasts also accepts a
 #' univariate normal prior with mean zero. If all its centered factors have two
@@ -575,7 +577,7 @@ prior_g <- function(g = prior("invgamma", list(1/2, 1/16)), terms = NULL, sigma 
 #' a term. The conditional laws of `bt_r2_coefficients()` carry an attribute
 #' that exempts them, because a variance budget has its own contrasts. In
 #' `bt_regression()` a scalar law under the ID of a coefficient is not checked.
-#' The name of a term with one coefficient is also its ID.
+#' In a design without a prefix the name of a term with one coefficient is also its ID.
 #'
 #' @section Decisions:
 #' `2026-10-31-centered-contrasts-have-a-fixed-basis`,
@@ -680,6 +682,9 @@ bt_expand_priors <- function(design, priors) .expand_priors(design, priors, stat
 .expand_priors <- function(design, priors, extra = character(), expanded = FALSE, context_keys = NULL, stated = FALSE) {
   .design_check(design)
   if (!is.list(priors) || !.valid_ids(names(priors))) .structured_stop("Name each prior or group once.")
+  # A law of a variance budget is conditional on its amounts, not a term prior.
+  conditional <- vapply(priors, function(law) isTRUE(attr(law, "conditional", exact = TRUE)), logical(1))
+  priors[conditional] <- lapply(priors[conditional], structure, conditional = NULL)
   if (isTRUE(expanded)) {
     for (key in names(priors)) {
       if (!inherits(priors[[key]], "bt_law")) .structured_stop(paste("Invalid prior for", key))
@@ -721,10 +726,8 @@ bt_expand_priors <- function(design, priors) .expand_priors(design, priors, stat
     }
     if (is_term) {
       ids <- design$ids[design$terms == key]
-      # A law of a variance budget is conditional on its amounts, not a term prior.
-      conditional <- isTRUE(attr(law, "conditional", exact = TRUE))
-      attr(law, "conditional") <- NULL
-      if (stated || !conditional && !key %in% design$ids) assigned <- c(assigned, ids)
+      # Without a prefix the name of a term with one coefficient is its ID.
+      if (stated || !conditional[[key]] && !identical(ids, key)) assigned <- c(assigned, ids)
     } else if (!key %in% c(design$ids, extra) && identical(law$distribution, "regularized") &&
                is.null(law$factor_law)) {
       if (is.null(law$terms)) {

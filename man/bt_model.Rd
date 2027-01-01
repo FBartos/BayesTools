@@ -92,7 +92,7 @@ innovation, so evidence calculations integrate its standard normal law.}
 \item{auxiliary}{Named scalar laws for latent coordinates, in compiler order.}
 \item{syntax}{A JAGS model block without declarations for the priors supplied here.}
 \item{data}{Named list of numeric arrays. In a regression the predictor supplies X and N.}
-\item{priors}{Named list of prior laws, one per coordinate. In a regression the name can also be a term of the design. The law of a term must fit its contrasts, as in \code{\link{bt_expand_priors}()}. A univariate law under the ID of a coefficient, which is also the name of a term with one coefficient, is not checked.}
+\item{priors}{Named list of prior laws, one per coordinate. In a regression the name can also be a term of the design. The law of a term must fit its contrasts, as in \code{\link{bt_expand_priors}()}. A univariate law under the ID of a coefficient, such as \code{mu_b} or \code{mu_f[1]}, is not checked.}
 \item{nodes}{Distinct scalar JAGS names in prior order.}
 \item{groups}{One inclusion group per coordinate.}
 \item{nulls}{Named list of null laws. A gate applies to every coordinate in its group.}
