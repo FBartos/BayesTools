@@ -411,7 +411,7 @@ prior_R2 <- function(total = prior("beta", list(1,1)), concentration = 1,
     if (!is.character(gate_action) || length(gate_action) != 1L || !gate_action %in% actions) {
       .law_error("Choose 'absorb', 'remove' or 'redistribute' for 'gate_action'.")
     }
-    gate_action <- as.character(gate_action)
+    gate_action <- actions[[match(gate_action, actions)]]
   }
   .probability_law(total, "total", scalar = FALSE, open = TRUE)
   if (is.list(share) && !inherits(share, "bt_law")) {

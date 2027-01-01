@@ -176,7 +176,7 @@ test_that("a total that cannot be divided is refused", {
   expect_error(bt_total_budget(design, prior_R2(), prior("point", list(1))), class = "BayesTools_total_budget_error")
   expect_error(bt_total_budget(design, prior_R2(kernel = "normal"), half), class = "BayesTools_total_budget_unavailable")
   expect_error(bt_total_budget(design, prior_R2(gate_action = "remove"), half), "absorb", class = "BayesTools_total_budget_unavailable")
-  expect_error(bt_r2_budget(bt_program(), prior_R2(gate_action = "absorb"), design, c(x = 1)), "'remove'", class = "BayesTools_r2_error")
+  expect_error(bt_r2_budget(bt_program(), prior_R2(gate_action = c(a = "absorb")), design, c(x = 1)), "'remove'", class = "BayesTools_r2_error")
   for (wrong in list("drop", c("remove", "redistribute"), NA, 1)) expect_error(prior_R2(gate_action = wrong), "gate_action", class = "BayesTools_law_error")
   destination <- function(...) bt_total_budget(design, prior_R2(...), half, .5)$redistribute
   expect_identical(c(destination(), destination(gate_action = "absorb"), destination(gate_action = c(a = "redistribute"))), c(FALSE, FALSE, TRUE))
