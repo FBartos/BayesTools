@@ -3,7 +3,7 @@ lower = {{2, 0}, {-1, 3/2}};
 cov = lower.Transpose[lower];
 x = {{1, -2}, {1, 1}};
 u = {1, 3/4};
-d = DiagonalMatrix[{2, 1/2}];
+d = DiagonalMatrix[{2, 3}];
 r = {r1, r2}; z = {z1, z2};
 white = Inverse[lower];
 load = white.u;

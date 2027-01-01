@@ -428,7 +428,17 @@ public:
       spans_.push_back(span(b));
       Vec map(t.axes*t.groups, 0.);
       bool all = true;
-      for (std::size_t g = 0; g < t.groups && all; ++g) all = combine(b, g, Vec(start_[b][g + 1] - start_[b][g], 1.), map.data() + t.axes*g);
+      std::size_t one = 0;                                  // a column of ones, which needs no other axis
+      for (; one < t.axes; ++one) {
+        bool same = true;
+        for (std::size_t i = 0; i < rows.n && same; ++i) same = t.Z[i*t.axes + one] == 1.;
+        if (same) break;
+      }
+      for (std::size_t g = 0; g < t.groups && all; ++g) {
+        const std::size_t count = start_[b][g + 1] - start_[b][g];
+        if (one < t.axes) map[one + t.axes*g] = count > 0;
+        else all = combine(b, g, Vec(count, 1.), map.data() + t.axes*g);
+      }
       ones_.push_back(all ? map : Vec());
     }
   }
@@ -857,7 +867,8 @@ public:
   }
 
   // Unit direction of the innovations that shifts the predictor by a constant,
-  // for `Effects::approximate()`. Empty if the term has none.
+  // for `Effects::approximate()`. Empty if the term has none or if the map in
+  // `ones_` uses an axis without an innovation, which only costs the refresh.
   Vec level(std::size_t b, const Vec& A) const {
     const reduced::RowTerm& t = rows_.terms[b];
     const std::size_t q = t.axes;

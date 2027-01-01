@@ -59,7 +59,7 @@ struct GaussianWhitening {
   //' \eqn{r=y-o-X\beta-u e} with independent blocks
   //' \eqn{r_b\sim N(0,V_b)}. The optional loading `extra_vec` multiplies one
   //' cluster innovation within each block. Preserve the quadratic form and the
-  //' posterior odds between the transported states of `finite()`.
+  //' posterior odds between the transported states of `Kernel::finite()`.
   //'
   //' @section Derivation:
   //' 1. A positive block order supplies \eqn{V_b}. Factor its lower triangle as
@@ -78,12 +78,13 @@ struct GaussianWhitening {
   //'    precisions \eqn{w_i} let \eqn{h_g=1+\sum_{i\in g}w_i u_i^2} (`info`).
   //' \deqn{e_g^{(1)}=e_g^{(0)}+\Delta_g,\qquad \Delta_g=-h_g^{-1}\sum_{i\in g}w_i u_i X_i\beta^{(1)}.}
   //'    The closed slab does not enter the predictor, so only the open value
-  //'    \eqn{\beta^{(1)}} counts. The map from \eqn{(z,e^{(0)})} to
-  //'    \eqn{(\beta^{(1)},e^{(1)})} is block triangular with an identity block
-  //'    for \eqn{e}, so its determinant is \eqn{J}.
+  //'    \eqn{\beta^{(1)}} counts. With the closed slab \eqn{\beta^{(0)}=m+Dz}
+  //'    the map from \eqn{(\beta^{(0)},e^{(0)})} to \eqn{(\beta^{(1)},e^{(1)})}
+  //'    is block triangular with an identity block for \eqn{e}, so its
+  //'    determinant is \eqn{J}.
   //' 5. The reverse map inverts the slab and then subtracts the same
   //'    \eqn{\Delta_g}. Both directions need the same \eqn{y-o}, loading and
-  //'    \eqn{V_b}, so `finite()` removes the gated columns and the cluster
+  //'    \eqn{V_b}, so `Kernel::finite()` removes the gated columns and the cluster
   //'    term from the predictor before the fit.
   //' 6. For full graph densities \eqn{\pi_0,\pi_1} at the paired states the
   //'    odds are \eqn{R=J\pi_1/\pi_0}. Enumeration selects open with
@@ -490,7 +491,7 @@ struct GaussianSlope { double score, information; };
 //' 1. Expand \eqn{-(d-tz)^\top C^{-1}(d-tz)/2}. The determinant is constant.
 //' \deqn{\ell(t)-\ell(0)=t(S-t I/2),\qquad S=z^\top C^{-1}d,\quad I=z^\top C^{-1}z.}
 //' 2. For input \eqn{x}, stack `residual` and `mode` times `inverse` from
-//'    `condition()` as \eqn{T x=(W^{1/2}x-B\hat v_x,H^{-1}\hat v_x)}.
+//'    `gaussian_detail::condition()` as \eqn{T x=(W^{1/2}x-B\hat v_x,H^{-1}\hat v_x)}.
 //'    The collapsed quadratic gives \eqn{\|T x\|^2=x^\top C^{-1}x}.
 //' 3. The solves are linear, so polarization gives \eqn{S=(Tz)^\top Td}
 //'    and \eqn{I=\|Tz\|^2}. Use `current` for \eqn{d} and `trial` for \eqn{z},

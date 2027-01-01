@@ -12,7 +12,7 @@ prior_R2(
   concentration = 1,
   share = prior("beta", list(1, 1)),
   inclusion = NULL,
-  gate_action = c("remove", "redistribute"),
+  gate_action = NULL,
   total_inclusion = NULL,
   kernel = "exact",
   dilution = 0,
