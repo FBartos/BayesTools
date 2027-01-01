@@ -931,10 +931,25 @@ test_that("the conditional densities of a removed share agree with integration o
 test_that("a coefficient does not cross the gap around zero of a share with a lower limit", {
   design <- bt_design(~ x, data.frame(x = c(-1, 1, -1, 1)), scale = FALSE)
   for (action in c("absorb", "redistribute", "remove")) {
-    budget <- bt_total_budget(design, prior_R2(prior("beta", list(1, .5), list(1e-8, 1)), gate_action = action), prior("beta", list(2, 1)))
+    budget <- bt_total_budget(design, prior_R2(prior("beta", list(1, .5), list(1e-8, 1)), inclusion = .5, gate_action = action), prior("beta", list(2, 1)))
     x <- c(.25, .75, -.75)
     line <- bt_total_budget_line(budget, cbind(mu_x = x, tau = .0003), cbind(mu_x = rep(1, 3), tau = 0), "x")
     expect_true(all(x[1:2] + line[1:2, "lower"] > 0) && x[3] + line[3, "upper"] < 0)
+  }
+})
+
+test_that("the lower limit of a total with a share up to one is dropped only if an excluded share leaves the model", {
+  design <- bt_design(~ x + z, data.frame(x = c(-1, 1, -1, 1), z = c(-1, -1, 1, 1)), scale = FALSE)
+  open <- cbind(x = c(FALSE, TRUE, TRUE), z = c(FALSE, FALSE, TRUE), tau = TRUE)
+  draws <- cbind(mu_x = c(0, .15, .12), mu_z = c(0, 0, .09), tau = .4)
+  for (action in c("absorb", "redistribute", "remove")) {
+    budget <- bt_total_budget(design, prior_R2(inclusion = .5, gate_action = action), prior("uniform", list(.25, 1)))
+    plan <- bt_total_budget_plan(budget, 1.3 * draws[, "tau"], draws, cbind(mu_x = 0, mu_z = 0, tau = rep(1 / 1.3, 3)), open,
+                                 function(i, value) numeric(length(i)), lower = 0)
+    # The explained variance is .15^2 in the last two models.
+    expected <- if (action == "remove") c(0, 0, .2) else c(.25, .2, .2)
+    expect_equal(plan$limits$lower, 1.3 * expected, tolerance = 1e-12)
+    expect_identical(plan$limits$lower == 0, expected == 0)
   }
 })
 
