@@ -166,7 +166,10 @@ bt_averaged_loglik <- function(log_lik, residual, loadings, weights = NULL) {
 
 .line_average <- function(log_lik, center, step) {
   term <- function(z, draw) log_lik(z, draw) - .5 * z^2
-  sum <- best <- start <- term(center, seq_along(center))
+  best <- start <- term(center, seq_along(center))
+  # The sum is exp(level) * total, with a new level if an integrand rises far above it.
+  level <- pmax(start, -.Machine$double.xmax)
+  total <- (start > -Inf) + 0
   for (side in c(-1, 1)) {
     draw <- seq_along(center)
     last <- start
@@ -175,14 +178,21 @@ bt_averaged_loglik <- function(log_lik, residual, loadings, weights = NULL) {
       k <- k + 1
       if (k > 50000) .model_stop("The likelihood is too narrow for its average over an effect.", "bt_quadrature_unavailable")
       now <- term(center[draw] + side * k * step[draw], draw)
-      sum[draw, ] <- .log_pair(sum[draw, , drop = FALSE], now)
+      part <- now - level[draw, , drop = FALSE]
+      if (any(part > 100)) {
+        high <- part > 100
+        total[draw, ][high] <- total[draw, ][high] * exp(-part[high])
+        level[draw, ][high] <- now[high]
+        part[high] <- 0
+      }
+      total[draw, ] <- total[draw, , drop = FALSE] + exp(part)
       best[draw, ] <- pmax(best[draw, , drop = FALSE], now)
       more <- rowSums(now > best[draw, , drop = FALSE] - 20 | now > last) > 0
       last <- now[more, , drop = FALSE]
       draw <- draw[more]
     }
   }
-  sum + log(step) - .5 * log(2 * pi)
+  log(total) + level + log(step) - .5 * log(2 * pi)
 }
 
 # Orthonormal directions of the effects that change the mean of a row, by draw. Draws with fewer directions have zeros in the last ones.
