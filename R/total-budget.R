@@ -290,10 +290,11 @@ bt_total_budget <- function(design, r2, total, inclusion = 1, total_inclusion = 
   out
 }
 
-# The same budget and coordinates with a unit variance of one
-# x * exp(log_factor) without an intermediate overflow
-.rescale <- function(x, log_factor) sign(x) * exp(log(abs(x)) + log_factor)
+# x * exp(log_factor). The product rounds a value and its direction alike, and the sum of
+# logarithms replaces a factor that is out of range.
+.rescale <- function(x, log_factor) ifelse(abs(log_factor) < 700, x * exp(log_factor), sign(x) * exp(log(abs(x)) + log_factor))
 
+# The same budget and coordinates with a unit variance of one
 .unit_budget <- function(budget, draws, unit = .log_unit(budget, draws)) {
   force(unit)
   budget$unit_variance <- NULL
@@ -1434,8 +1435,10 @@ bt_total_budget_plan <- function(budget, x, draws, direction, open, log_kernel, 
   if (nrow(line) != n) .total_stop("Supply one draw of the coordinates for every value.")
   draws <- draws[, budget$ids, drop = FALSE]
   direction <- direction[, budget$ids, drop = FALSE]
-  lower <- pmin(pmax(rep_len(lower, n), x + line[, "lower"]), x)
-  upper <- pmax(pmin(rep_len(upper, n), x + line[, "upper"]), x)
+  # A limit at zero stays there without a rounding error.
+  limit <- function(step) ifelse(abs(x + step) <= 4 * .Machine$double.eps * abs(x), 0, x + step)
+  lower <- pmin(pmax(rep_len(lower, n), limit(line[, "lower"])), x)
+  upper <- pmax(pmin(rep_len(upper, n), limit(line[, "upper"])), x)
   # One density needs one scale, and a normal row law none.
   smooth <- !is.na(line[, "scale"])
   if (!is.null(gaussian)) smooth <- smooth & is.na(gaussian[, 1L])
@@ -1464,7 +1467,7 @@ bt_total_budget_plan <- function(budget, x, draws, direction, open, log_kernel, 
       i <- i[use]
       value <- value[use]
       states <- if (is.matrix(open)) open[i, , drop = FALSE] else open
-      # A single moving coordinate has exactly the value, also near zero.
+      # A single moving coordinate has the value without the rounding error of 'x'.
       moved <- draws[i, , drop = FALSE] - x[i] * direction[i, , drop = FALSE] + value * direction[i, , drop = FALSE]
       prior <- bt_total_budget_density(budget, moved, states)
       out[use] <- prior + log_kernel(i, value) + log_slope(i, u[use])

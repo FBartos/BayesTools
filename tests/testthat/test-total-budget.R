@@ -928,6 +928,22 @@ test_that("the conditional densities of a removed share agree with integration o
   expect_equal(exp(density(c(-1, 0, .1, 0, -.1), NULL, NULL))[c(1, 2, 4, 5)], c(0, 1, 1, 0) * 4 * stats::dnorm(0, 0, .5), tolerance = 1e-5)
 })
 
+test_that("the density of a residual SD integrates to one if it is infinite at zero", {
+  design <- bt_design(~ x, data.frame(x = c(-1, 0, 1, 2)))
+  set.seed(1)
+  for (shape in c(.1, .5)) for (unit in list(NULL, 1, 1.3, 2)) {
+    scale <- if (is.null(unit)) 1 else unit
+    budget <- bt_total_budget(design, prior_R2(inclusion = .5, gate_action = "remove"), prior("gamma", list(shape, 1)),
+                              unit_variance = if (!is.null(unit)) list(ids = "g", node = "unitVariance", log_value = function(draws) 2 * log(draws[, "g"])))
+    tau <- stats::rgamma(50, shape) * sqrt(stats::runif(50)) / scale
+    plan <- bt_total_budget_plan(budget, tau, cbind(mu_x = 0, tau = tau, g = scale), cbind(mu_x = 0, tau = rep(1, 50)), character(),
+                                 function(i, value) numeric(length(i)), lower = 0)
+    at <- c(.05, .2)
+    exact <- vapply(at, function(t) stats::integrate(function(q) 2 * stats::dgamma(t / q, shape), 0, 1, rel.tol = 1e-9)$value, 0)
+    expect_equal(bt_ordinate(plan, at / scale)$values / scale, exact, tolerance = 1e-4)
+  }
+})
+
 test_that("the prior of a total without the shares of excluded terms is exact near zero", {
   design <- bt_design(~ x, data.frame(x = c(-1, 0, 1, 2)))
   law <- function(share, total) bt_total_budget_total(bt_total_budget(design, prior_R2(share, inclusion = .5, gate_action = "remove"), total))
