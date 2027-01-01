@@ -6,7 +6,7 @@
 | Function | `bt_total_budget_share()` in [R/total-budget.R](../../R/total-budget.R) |
 | Refers to | [`.budget_share_density()`](dot-budget_share_density.md), [`bt_total_budget()`](bt_total_budget.md) |
 | Referred to by | [`.realized_share_density()`](dot-realized_share_density.md) |
-| Name also occurs in | none |
+| Name also occurs in | `.realized_total_density()` |
 
 ## Model and estimand of the realized share
 

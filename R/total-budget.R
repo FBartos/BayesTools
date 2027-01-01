@@ -473,7 +473,8 @@ bt_total_budget_fraction <- function(law, shares) {
 #'    `.group_multiples()` replaces ordered draws by the means of groups that
 #'    are smallest at both ends.
 #' 3. `.realized_share_density()` replaces the average for the density of the
-#'    share by a sum over the sets of open terms.
+#'    share by a sum over the sets of open terms, and `.realized_total_density()` the one for
+#'    the total by the exact density of the states without open terms.
 #'
 #' @section What must not change:
 #' Condition on the own gate and on the total only. The number of draws is a
@@ -507,13 +508,18 @@ bt_total_budget_fraction <- function(law, shares) {
       if (!any(keep)) .total_unavailable("The prior has no draws of this event.")
       if (!all(keep)) states <- states[which(keep)[sample.int(sum(keep), draws, replace = TRUE)], , drop = FALSE]
       simulation <- .budget_simulation(budget, draws, states)
+      open <- intersect(names(budget$terms), colnames(states))
+      open <- length(open) < length(budget$terms) | rowSums(states[, open, drop = FALSE]) > 0
       multiple <- switch(law$part, "(R2)" = simulation$part, "(total)" = simulation$whole, simulation$multiple[, law$id])
       for (share in law$fractions) {
         multiple <- multiple * if (inherits(share, "bt_law")) sqrt(.stratified_rng(share, draws)$value) else {
           share$multiple[sample.int(length(share$multiple), draws, replace = TRUE, prob = share$weight)]
         }
       }
-      c(.group_multiples(multiple), if (law$part == "(R2)") list(density = .realized_share_density(budget, states)))
+      density <- if (law$part == "(R2)") .realized_share_density(budget, states) else {
+        if (law$part == "(total)" && !length(law$fractions)) .realized_total_density(budget, multiple[open])
+      }
+      c(.group_multiples(multiple), list(density = density))
     })
     .budget_factors$key <- key
   }
@@ -573,6 +579,44 @@ bt_total_budget_fraction <- function(law, shares) {
   }
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Density of the realized total with and without open terms
+#'
+#' @section Model and estimand of the density of the realized total:
+#' The density of \eqn{T_*} in `bt_total_budget_total()` under removal.
+#'
+#' @section Derivation:
+#' 1. Let \eqn{p} be the probability that all terms are closed given \eqn{T>0}. Then
+#'    \deqn{f(t)=p\,f_\tau(t)+(1-p)\,\mathrm E\{f_T(t/Q)/Q\mid S\ne\emptyset\}}
+#'    with the density \eqn{f_\tau} of `.removed_residual()` and \eqn{Q=\sqrt{1-R(1-X)}}.
+#' 2. The simulated multiples give the expectation. Without open terms \eqn{X=0}, and
+#'    \eqn{\mathrm E\,Q^{-1}=\mathrm E(1-R)^{-1/2}} can be finite while the variance of its
+#'    simulated mean is infinite.
+#'
+#' @section What must not change:
+#' The density at zero has to agree with that of the posterior, which is exact in every state.
+#'
+#' @section Decisions:
+#' `2026-12-31-heterogeneity-prior-is-the-total`
+#'
+#' @section Checks:
+#' `tests/testthat/test-total-budget.R`
+#'
+#' @param budget A `bt_total_budget()`.
+#' @param multiple Simulated multiples of the total in states with open terms.
+#' @return A function of one value of the total.
+#' @noRd
+.realized_total_density <- function(budget, multiple) {
+  none <- 1 - bt_total_budget_share(budget)$weight
+  open <- .group_multiples(multiple)
+  closed <- if (none > 0) .removed_residual(budget)
+  function(t) {
+    out <- (1 - none) * sum(open$weight * exp(bt_log_density(budget$total, t / open$multiple)) / open$multiple)
+    if (none > 0) out + none * exp(closed(t)) else out
+  }
+}
+
 # A few groups of similar multiples replace the draws, with the smallest groups
 # at the ends.
 .group_multiples <- function(x, groups = 800L) {
@@ -626,7 +670,8 @@ bt_total_budget_fraction <- function(law, shares) {
 #' 3. So the density is zero for a smallest order above one, infinite below
 #'    one or if several factors have order one, and otherwise finite.
 #'    Such a limit has a closed form if \eqn{T} is the factor of order one.
-#'    If a share or a direction is, the value is missing.
+#'    If a share or a direction is, the value is missing, except for the realized total without
+#'    sure terms (`.realized_total_density()`).
 #' 4. If \eqn{T} is the factor of order one, the limit is
 #'    \eqn{f_T(0)\mathrm E|Q|^{-1}}. If \eqn{Q} has both signs, only half of the
 #'    draws contribute on each side of zero, and the mean of both limits is returned.
@@ -652,7 +697,9 @@ bt_total_budget_fraction <- function(law, shares) {
   least <- min(orders)
   if (least > 1) return(0)
   if (least < 1 || sum(orders == 1) > 1L) return(Inf)
-  if (!is.null(factor$density)) return(factor$density(0))
+  # Without a sure term, the small multiples of a realized total are those without open terms.
+  exact <- law$part == "(R2)" || law$part == "(total)" && (orders[1L] == 1 || all(law$budget$terms < 1))
+  if (!is.null(factor$density) && exact) return(factor$density(0))
   if (orders[1L] != 1) return(NA_real_)
   both <- any(factor$multiple < 0) && any(factor$multiple > 0)
   sum(factor$weight * exp(bt_log_density(factor$base, 0)) / abs(factor$multiple)) / (1 + both)
@@ -1631,7 +1678,8 @@ bt_total_budget_polar <- function(budget, part = c("total", "R2"), draws, open, 
   if (budget$redistribute || !length(closed)) {
     return(function(log_r, log_rest) {
       r <- exp(log_r)
-      inside <- r >= share$lower & r <= share$upper
+      # The logarithm can move a limit by a rounding error.
+      inside <- r >= share$lower * (1 - 1e-14) & r <= share$upper * (1 + 1e-14)
       ifelse(inside, .share_log_density(share, cbind(log_r), cbind(log_rest)), -Inf)
     })
   }
@@ -1817,6 +1865,7 @@ bt_total_budget_polar <- function(budget, part = c("total", "R2"), draws, open, 
       .log_row_sums(.mixture_terms_density(budget$total, function(law) over_part(law, total, log_r, log_rest)))
     }
     for (side in 1:2) if (order[side] != 1) out[ends[, side] & out > -Inf] <- if (order[side] > 1) -Inf else Inf
+    if (!is.null(total)) out[total < 0] <- -Inf
     out
   }
 }
@@ -1838,7 +1887,9 @@ bt_total_budget_polar <- function(budget, part = c("total", "R2"), draws, open, 
 #'    second change of the integrand is at \eqn{1-\rho} near \eqn{(\tau/m)^2} for the median \eqn{m} of \eqn{T}.
 #' 3. At \eqn{\tau=0} the order of the density is the smaller of the order of \eqn{f_T} and twice the order
 #'    \eqn{o} of \eqn{f_R} at one. Return the limit, which is \eqn{f_T(0)\mathrm E(1-R)^{-1/2}}
-#'    if \eqn{f_T} has the order one and \eqn{2o>1}. It is infinite if both orders are one.
+#'    if \eqn{f_T} has the order one and \eqn{2o>1}. It is also finite if \eqn{2o=1} and the order of
+#'    \eqn{f_T} is above one, and infinite if both orders are one. The value at a negligible
+#'    \eqn{\tau} replaces a finite limit.
 #'
 #' @section What must not change:
 #' The same density applies to every set of open terms.
@@ -1886,7 +1937,8 @@ bt_total_budget_polar <- function(budget, part = c("total", "R2"), draws, open, 
   orders <- c(bt_zero_order(budget$total), 2 * one)
   function(total, log_r, log_rest) {
     at <- unique(total)
-    out <- .log_row_sums(.mixture_terms_density(budget$total, function(law) over_share(law, pmax(at, least))))
+    out <- rep(-Inf, length(at))
+    if (any(at >= 0)) out[at >= 0] <- .log_row_sums(.mixture_terms_density(budget$total, function(law) over_share(law, pmax(at[at >= 0], least))))
     if (min(orders) != 1 || all(orders == 1)) out[at == 0] <- if (min(orders) > 1) -Inf else Inf
     out[match(total, at)]
   }

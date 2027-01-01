@@ -5,7 +5,7 @@
 | --- | --- |
 | Function | `bt_total_budget_total()` in [R/total-budget.R](../../R/total-budget.R) |
 | Refers to | [`.budget_factor()`](dot-budget_factor.md), [`bt_total_budget()`](bt_total_budget.md) |
-| Referred to by | none |
+| Referred to by | [`.realized_total_density()`](dot-realized_total_density.md) |
 | Name also occurs in | none |
 
 ## Model and estimand of the realized total

@@ -4,7 +4,7 @@
 | | |
 | --- | --- |
 | Function | `.budget_density_at_zero()` in [R/total-budget.R](../../R/total-budget.R) |
-| Refers to | [`.budget_factor()`](dot-budget_factor.md) |
+| Refers to | [`.budget_factor()`](dot-budget_factor.md), [`.realized_total_density()`](dot-realized_total_density.md) |
 | Referred to by | none |
 | Name also occurs in | `.budget_law_evaluate()` |
 
@@ -22,7 +22,8 @@ The limit of $`f_Y(y)`$ of [`.budget_factor()`](dot-budget_factor.md) for $`y\to
 3. So the density is zero for a smallest order above one, infinite below
    one or if several factors have order one, and otherwise finite.
    Such a limit has a closed form if $`T`$ is the factor of order one.
-   If a share or a direction is, the value is missing.
+   If a share or a direction is, the value is missing, except for the realized total without
+   sure terms ([`.realized_total_density()`](dot-realized_total_density.md)).
 4. If $`T`$ is the factor of order one, the limit is
    $`f_T(0)\mathrm E|Q|^{-1}`$. If $`Q`$ has both signs, only half of the
    draws contribute on each side of zero, and the mean of both limits is returned.

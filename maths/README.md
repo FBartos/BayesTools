@@ -511,6 +511,7 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | [`bt_total_budget_total()`](functions/bt_total_budget_total.md) | Prior of the realized total |
 | [`.budget_factor()`](functions/dot-budget_factor.md) | Priors of the coordinates of a divided total |
 | [`.realized_share_density()`](functions/dot-realized_share_density.md) | Density of the realized share over sets of open terms |
+| [`.realized_total_density()`](functions/dot-realized_total_density.md) | Density of the realized total with and without open terms |
 | [`.budget_density_at_zero()`](functions/dot-budget_density_at_zero.md) | Limit of the prior density at zero in a divided total |
 | [`.simulate_budget_contrast()`](functions/dot-simulate_budget_contrast.md) | Prior of a contrast with coordinates of a divided total |
 | [`bt_total_budget_draws()`](functions/bt_total_budget_draws.md) | Total, explained and residual SD of draws of a divided total |

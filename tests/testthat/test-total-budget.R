@@ -914,11 +914,30 @@ test_that("the conditional densities of a removed share agree with integration o
   exact <- vapply(tau, function(tau) {
     stats::integrate(function(a) {
       total <- 1 - (1 - tau) * sin(a)^2
-      stats::dbeta(tau^2 / total^2, .5, .5) * 2 * tau / total^3 * .75 * total * 2 * sqrt(1 - tau) * cos(a)
+      stats::dbeta(tau^2 / total^2, .5, .5) * 2 * tau / total^2 * .75 * total * 2 * sqrt(1 - tau) * cos(a)
     }, 0, pi / 2, rel.tol = 1e-9)$value
   }, 0)
   none <- bt_total_budget_polar(pole, "total", cbind(mu_x = 0, mu_z = 0, tau = tau), character(), flat)
   expect_equal(exp(none$log_kernel(1:4, tau)), exact, tolerance = 1e-5)
+  # One of two terms: (RX, R(1 - X), 1 - R) is uniform, so that R* is uniform and T* = T * beta(4, 1)
+  pole <- budget(prior("beta", list(2, 1)), prior("beta", list(5, .5)))
+  one <- bt_total_budget_polar(pole, "total", cbind(mu_x = .6 * sqrt(.5 / pole$basis$x$moment[1]), mu_z = 0, tau = .6 * sqrt(.5)), "x", flat)
+  expect_equal(exp(one$log_kernel(1, .6)), stats::dbeta(.6, 4, 1.5), tolerance = 1e-5)
+  # The density of an SD is zero below zero.
+  density <- .removed_residual(budget(prior("beta", list(1, 1)), half))
+  expect_equal(exp(density(c(-1, 0, .1, 0, -.1), NULL, NULL))[c(1, 2, 4, 5)], c(0, 1, 1, 0) * 4 * stats::dnorm(0, 0, .5), tolerance = 1e-5)
+})
+
+test_that("the prior of a total without the shares of excluded terms is exact near zero", {
+  design <- bt_design(~ x, data.frame(x = c(-1, 0, 1, 2)))
+  law <- function(share, total) bt_total_budget_total(bt_total_budget(design, prior_R2(share, inclusion = .5, gate_action = "remove"), total))
+  # Without the term the total is T * sqrt(1 - R).
+  unit <- prior("uniform", list(0, 1))
+  for (b in c(.6, .7, 1, 2)) {
+    exact <- function(t) .5 + .5 * b / (b - .5) * (1 - t^(2 * b - 1))
+    expect_equal(exp(bt_log_density(law(prior("beta", list(1, b)), unit), c(0, .01, .5))), exact(c(0, .01, .5)), tolerance = 1e-5)
+  }
+  expect_equal(exp(bt_log_density(law(prior("beta", list(1, .5)), prior("uniform", list(.2, .8))), c(0, 1e-6, .1))), rep(log(4) / .6 / 2, 3), tolerance = 1e-5)
 })
 
 test_that("the prior of a share does not depend on the names and keeps the range of a single term", {
@@ -935,6 +954,8 @@ test_that("the prior of a share does not depend on the names and keeps the range
     law <- bt_total_budget_share(bt_total_budget(bt_design(~ year, data), prior_R2(prior("uniform", list(.2, .8)), inclusion = .5, gate_action = action), half))
     expect_equal(c(law$lower, bt_quantile(law, c(0, .5))), c(.2, .2, .5), tolerance = 1e-6)
   }
+  law <- bt_total_budget_share(bt_total_budget(bt_design(~ year, data), prior_R2(prior("uniform", list(.35, .8))), half))
+  expect_equal(exp(bt_log_density(law, c(.34, .35, .8, .81))), c(0, 1, 1, 0) / .45)
 })
 
 test_that("a part of the residual uses the same draws as its unit variance", {
