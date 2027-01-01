@@ -1,12 +1,4 @@
-// The log weight of every model under the dilution prior of bt_gate_dilution().
-//
-// The terms of one group read the same predictors. The columns of a group lose
-// the span of its included lower terms and become orthonormal, and the weight
-// is the determinant of the cross-product of the columns of all groups. This is
-// det(all) / prod_g [det(lower_g, own_g) / det(lower_g)] with the determinants
-// of the cross-products of the original columns, because the changes of basis
-// are block triangular in the order of the groups.
-
+// The R function bt_gate_dilution() defines the model weights.
 #define R_NO_REMAP
 #include <Rinternals.h>
 #include <R_ext/Error.h>
@@ -19,12 +11,12 @@
 
 namespace {
 
-// Orthogonalizes columns one after another and keeps the logarithms of their
-// squared distances from the span of the preceding ones.
+// See Orthogonal::sum() for the native dilution calculation.
 class Orthogonal {
 public:
   Orthogonal(const double* x, std::size_t rows) : x_(x), rows_(rows) {}
   // Keeps the columns that the last sequence began with as well
+  // See Orthogonal::sum() for the column order.
   void set(const std::vector<int>& columns) {
     std::size_t same = 0;
     while (same < columns.size() && same < columns_.size() && columns[same] == columns_[same]) ++same;
@@ -33,6 +25,41 @@ public:
     q_.resize(same*rows_);
     for (std::size_t j = same; j < columns.size(); ++j) add(columns[j]);
   }
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Log determinant contributed by a group of terms
+  //'
+  //' Computes the unpowered log weight for `bt_gate_dilution()` in R.
+  //'
+  //' @section Model and estimand of the native dilution factor:
+  //' For each row of `active` with full-rank design, group terms with identical
+  //' predictor sets. Let \eqn{Q_g} span group \eqn{g} after removing included
+  //' strict subsets, with orthonormal columns. Concatenate the groups into
+  //' \eqn{Q}. The native result is \eqn{\log\det(Q^\top Q)}. R multiplies
+  //' this by `power` before adding it to the log prior mass.
+  //'
+  //' @section Derivation:
+  //' 1. Use the determinant identity in `bt_gate_dilution()`. In `add` subtract
+  //'    projections onto preceding orthonormal columns of `x`. The squared
+  //'    length `size` is the squared diagonal of the triangular QR factor.
+  //'    Thus `sum(from)` accumulates the change in log Gram determinant from
+  //'    appending the remaining columns to the first `from` columns.
+  //' 2. Start with `all.sum(0)` for all included columns. For each present
+  //'    `group` put its included `strict` subsets first (`below` columns),
+  //'    then its own columns, using `owner`. Subtract `part.sum(below)`.
+  //'    Reuse a result only for the same group and included set (`key`).
+  //'
+  //' @section What must not change:
+  //' Project out only included lower terms. Orthogonalize terms reading
+  //' the same predictors together even when the first such term is absent.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' * `tests/testthat/test-gate-prior.R`
+  //' * `tests/testthat/test-maths-allocation-gates.R`
+  //' @noRd
   double sum(std::size_t from) const {
     double out = 0.;
     for (std::size_t j = from; j < logs_.size(); ++j) out += logs_[j];
@@ -40,6 +67,7 @@ public:
   }
 
 private:
+  // See Orthogonal::sum() for the squared residual lengths.
   void add(int column) {
     std::vector<double> v(x_ + rows_*column, x_ + rows_*(column + 1));
     for (std::size_t j = 0; j < columns_.size(); ++j) {
@@ -66,6 +94,7 @@ private:
 // 'active' has a row per model and a column per term, 'owner' the term of each
 // column of 'x', 'group' the first term of the group of each term, and 'strict'
 // marks the terms (rows) that are lower than a term (columns).
+// See Orthogonal::sum() for the native calculation and bt_gate_dilution() in R for the prior.
 extern "C" SEXP bt_gate_dilution(SEXP active, SEXP x, SEXP owner, SEXP group, SEXP strict) {
   const std::size_t models = Rf_nrows(active), terms = Rf_ncols(active), rows = Rf_nrows(x), columns = Rf_ncols(x);
   SEXP out = PROTECT(Rf_allocVector(REALSXP, models));

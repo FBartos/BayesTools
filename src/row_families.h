@@ -8,12 +8,9 @@
 #include <stdexcept>
 #include <vector>
 
-// Likelihoods whose parameters all have a linear predictor. A family is the
-// normalized log density of one row given the predictors of its parameters.
-// The first parameter is the mean on the scale of its link, and all others
-// have the link of the data: log(theta) or log(theta - 1). The predictor of a
-// Gaussian SD can also spread the variances around their average only, the
-// square of a scalar parameter.
+// Row likelihoods given predictors and scalars. The family determines the
+// meaning and link of mu, the first parameter. For averaged Gaussian rows
+// Data::gather() normalizes the scales before applying the precision weights.
 namespace bt {
 namespace rows {
 
@@ -28,6 +25,7 @@ constexpr double kLogTwoPi = 1.837877066409345483560659472811235279;
 constexpr double kLogPi = 1.144729885849400174143427351353058712;
 
 // log Gamma(a + b) - log Gamma(a) without the rounding error of two large terms
+// See bt::rows::log_density() for the likelihood and constants.
 inline double log_rising(double a, double b) {
   if (a < 1000.) return std::lgamma(a + b) - std::lgamma(a);
   return (a + b - .5)*std::log1p(b/a) + b*(std::log(a) - 1.) + (1./(a + b) - 1./a)/12.;
@@ -69,6 +67,42 @@ struct Data {
 
   // The predictors of all parameters by rows, from the stacked linear
   // predictors and the scalars
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Parameters of each observation
+  //'
+  //' Gathers parameters for `bt_row_loglik()` and the JAGS likelihood.
+  //'
+  //' @section Model and estimand of the Gaussian scale with an average:
+  //' Let \eqn{y_i\sim N(\mu_i,\sigma_i^2/w_i)} conditionally, with
+  //' \eqn{w_i} from `size`. For `average` \eqn{A>0}, preserve the log
+  //' scale differences \eqn{x_i-x_j} while enforcing
+  //' \deqn{\sum_i w_i\sigma_i^2=A^2\sum_i w_i.}
+  //' For other parameters simply recover the supplied predictor or scalar.
+  //'
+  //' @section Derivation:
+  //' 1. Write \eqn{\log\sigma_i=x_i+c}. Substitution gives `shift`
+  //'    \deqn{c=\log A-\tfrac12\log\left[\sum_i w_i e^{2x_i}/\sum_i w_i\right].}
+  //' 2. `scalar[0]` holds \eqn{\log A}. `log_average` subtracts
+  //'    `top` \eqn{=\max x_i} inside the exponent and adds it back after
+  //'    halving the logarithm. `out` then holds the actual log scales.
+  //'
+  //' @section What must not change:
+  //' Average the unadjusted squared scales with weights before dividing
+  //' by the observation weights to get the sampling variances.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' * `tests/testthat/test-rows.R`
+  //' * `tests/testthat/test-maths-likelihood-kernels.R`
+  //'
+  //' @param eta,length Stacked predictors and their length.
+  //' @param scalar,scalars Encoded constants and their number.
+  //' @param out Destination in row order.
+  //' @return Fills `out` with all parameters of each row.
+  //' @noRd
   void gather(const double* eta, std::size_t length, const double* scalar, std::size_t scalars, std::vector<double>& out) const {
     out.resize(n*m);
     for (std::size_t j = 0; j < m; ++j) {
@@ -85,6 +119,7 @@ struct Data {
   }
 
   // Half the logarithm of the weighted average of exp(2 x)
+  // Weighted scale normalization in bt::rows::Data::gather().
   double log_average(const double* x) const {
     const double top = *std::max_element(x, x + n);
     double sum = 0., all = 0.;
@@ -99,6 +134,7 @@ struct Data {
 // The part of the log density of a row that depends on the data only. The
 // size of a gamma or inverse Gaussian response is its logarithm. A beta
 // response y enters as log(y) and log(1 - y).
+// See bt::rows::log_density() for the likelihood and constants.
 inline double constant(Law law, double y, double size) {
   switch (law) {
   case Law::kGaussian: return .5*(std::log(size) - kLogTwoPi);
@@ -117,6 +153,7 @@ inline double constant(Law law, double y, double size) {
 // A positive parameter and its logarithm
 struct Positive {
   double value, log;
+  // See bt::rows::log_density() for the likelihood and constants.
   Positive(double eta, Link link) : value(std::exp(eta)), log(eta) {
     if (link == Link::kLogMinusOne) {
       log = std::log1p(value);
@@ -126,38 +163,47 @@ struct Positive {
 };
 
 // log(1 + exp(x)) and log(1 - exp(-x)) for x > 0
+// See bt::rows::log_density() for the likelihood and constants.
 inline double softplus(double x) { return std::max(x, 0.) + std::log1p(std::exp(-std::abs(x))); }
+// See bt::rows::log_density() for the likelihood and constants.
 inline double log_complement(double x) { return x > .6931471805599453 ? std::log1p(-std::exp(-x)) : std::log(-std::expm1(-x)); }
 
 // The logarithms of a probability and of its complement
 struct Probability {
   double yes, no;
+  // See bt::rows::log_density() for the likelihood and constants.
   Probability(double eta, Link link) : yes(link == Link::kLogit ? -softplus(-eta) : eta), no(link == Link::kLogit ? -softplus(eta) : log_complement(-eta)) {}
 };
 
 // a log(a) - a - log Gamma(a)
+// See bt::rows::log_density() for the likelihood and constants.
 inline double gamma_kernel(double a, double log_a) {
   return a < 1000. ? a*(log_a - 1.) - std::lgamma(a) : .5*(log_a - kLogTwoPi) - 1./(12.*a);
 }
 
 // Counts with the log mean m, without -log(y!)
+// See bt::rows::log_density() for the likelihood and constants.
 inline double log_poisson(double y, double m) { return (y > 0. ? y*m : 0.) - std::exp(m); }
+// See bt::rows::log_density() for the likelihood and constants.
 inline double log_negbinomial(double y, double m, const Positive& shape) {
   // The rate relative to the shape decides which terms are small.
   const double z = m - shape.log, up = softplus(z);
   return (y > 0. ? log_rising(shape.value, y) + y*(z - up) : 0.) - shape.value*up;
 }
 // 'zero' and 'own' are the log densities of no count and of y
+// See bt::rows::log_density() for the likelihood and constants.
 inline double inflated(double y, double zero, double own, const Probability& extra) {
   if (y > 0.) return extra.no + own;
   const double other = extra.no + zero, top = std::max(extra.yes, other);
   return top + std::log1p(std::exp(std::min(extra.yes, other) - top));
 }
+// See bt::rows::log_density() for the likelihood and constants.
 inline double hurdle(double y, double zero, double own, const Probability& none) {
   return y > 0. ? none.no + own - log_complement(-zero) : none.yes;
 }
 
 // log(F(high) - F(low)) of the logistic or normal distribution function
+// See bt::rows::log_density() for the likelihood and constants.
 inline double log_interval(double low, double high, bool logit) {
   if (!(high > low)) return -HUGE_VAL;
   if (logit) return log_complement(high - low) - softplus(-high) - softplus(low);
@@ -171,6 +217,93 @@ inline double log_interval(double low, double high, bool logit) {
 }
 
 // Log density of row i without its constant given the predictors of the row
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
+//' Conditional laws of distributional regression
+//'
+//' Shared by `bt_row_loglik()`, the JAGS graph and predictor updates.
+//'
+//' @section Model and estimand of a normalized observation:
+//' Condition on one row's parameters in `bt_rows()`. The target is its
+//' log density or mass on the original response scale. Return the part
+//' that remains after removing the data term `constant` \eqn{C}.
+//' Write \eqn{m} for the location, mean or base count mean and \eqn{a}
+//' for `shape`. Gaussian and Student responses use identity location
+//' and scale \eqn{\sigma}. Positive responses and base counts use
+//' \eqn{m=e^{x_0}}. Beta proportions use \eqn{m=\mathrm{logit}^{-1}(x_0)}.
+//' The binomial with complementary log-log link has
+//' \eqn{p=1-\exp(-e^{x_0})}. Ordinal location is \eqn{x_0}.
+//' Predictors for positive parameters use log links except that Student
+//' \eqn{\nu=1+e^{x_2}}. A scalar \eqn{\nu>0} admits \eqn{\nu\le1},
+//' where the mean is undefined. Extra zero probabilities use log odds.
+//' `Positive` and `Probability` read non-threshold scalars as logarithms.
+//'
+//' @section Derivation:
+//' 1. For Gaussian weight \eqn{d}, standardize by \eqn{\sigma/\sqrt d}.
+//'    For Student errors standardize by \eqn{\sigma}. With
+//'    \eqn{z=(y-m)/\sigma} and \eqn{R(a,b)=\log\Gamma(a+b)-\log\Gamma(a)},
+//'    the full scores including the scale Jacobians are
+//'    \deqn{\ell_N=\underbrace{\tfrac12\log[d/(2\pi)]}_{C}-\log\sigma-dz^2/2,}
+//'    \deqn{\ell_t=\underbrace{-\tfrac12\log\pi}_{C}+R(\nu/2,1/2)-\tfrac12\log\nu-\log\sigma-\tfrac{\nu+1}{2}\log(1+z^2/\nu).}
+//' 2. Gamma shape \eqn{a} and rate \eqn{a/m} give density
+//'    \eqn{(a/m)^a y^{a-1}\exp(-ay/m)/\Gamma(a)}. With `r`
+//'    \eqn{=\log(y/m)}, collect terms as
+//'    \deqn{\ell=\underbrace{-\log y}_{C}+[a\log a-a-\log\Gamma(a)]+a[r-(e^r-1)].}
+//'    For the inverse Gaussian of mean \eqn{m} and variance \eqn{m^3/a},
+//'    replace \eqn{(y-m)^2/m^2} by the square of `r` \eqn{=y/m-1}:
+//'    \deqn{\ell=\underbrace{-\tfrac12\log(2\pi y^3)}_{C}+\tfrac12\log a-ar^2/(2y).}
+//' 3. Put \eqn{\alpha=m\phi,\ \beta=(1-m)\phi}. The beta density
+//'    \eqn{y^{\alpha-1}(1-y)^{\beta-1}/B(\alpha,\beta)} gives
+//'    \deqn{\ell=\underbrace{-\log y-\log(1-y)}_{C}+\alpha\log y+\beta\log(1-y)-\log B(\alpha,\beta).}
+//'    For beta-binomial data integrate the binomial mass over that beta
+//'    probability. The resulting beta function ratio gives, for `size` \eqn{n},
+//'    \deqn{\ell=\underbrace{\log\binom{n}{y}}_{C}+R(\alpha,y)+R(\beta,n-y)-R(\phi,n).}
+//'    The complementary log-log binomial has the same \eqn{C} plus
+//'    \eqn{y\log p-(n-y)e^{x_0}} since \eqn{\log(1-p)=-e^{x_0}}.
+//'    Direct exponentiation can give `NaN` on overflow when \eqn{y=n}
+//'    or \eqn{-\infty} on underflow when \eqn{y>0}, even though the
+//'    failure term vanishes for \eqn{y=n} and \eqn{\log p\sim x_0} as
+//'    \eqn{x_0\to-\infty}.
+//' 4. Write \eqn{f} for the base count mass. Poisson gives
+//'    \eqn{\log f(y)=-\log(y!)+yx_0-m}. Negative binomial has
+//'    variance \eqn{m+m^2/a}. Its count and shape factors are
+//'    \eqn{[m/(m+a)]^y[a/(m+a)]^a}. Thus for `z` \eqn{=x_0-\log a}
+//'    and `up` \eqn{=\log(1+e^z)},
+//'    \deqn{\log f(y)=\underbrace{-\log(y!)}_{C}+R(a,y)+y(z-\mathrm{up})-a\,\mathrm{up}.}
+//'    `inflated` mixes a point mass at zero with this Poisson or negative
+//'    binomial law. `hurdle` conditions the base count on being positive.
+//'    For probability \eqn{p} (`zi` or `hu`) their masses are
+//'    \deqn{p\,1_{y=0}+(1-p)f(y),\qquad p\,1_{y=0}+(1-p)1_{y>0}f(y)/[1-f(0)].}
+//'    The omitted factorial is one at zero. `log_complement` computes
+//'    \eqn{\log(1-e^{-x})} and `softplus` computes \eqn{\log(1+e^x)}.
+//' 5. For ordered categories set \eqn{\tau_0=-\infty,\tau_K=\infty}.
+//'    The cumulative probability uses logistic or normal CDF \eqn{F}
+//'    at \eqn{h_k=\mathrm{disc}(\tau_k-x_0)} with \eqn{\mathrm{disc}=e^{x_1}}.
+//'    Subtraction gives \eqn{F(h_k)-F(h_{k-1})} and \eqn{C=0}.
+//'    For `low` \eqn{=l} and `high` \eqn{=h}, the logistic difference
+//'    factors as \eqn{F(h)F(-l)(1-e^{l-h})}. For probit, reflect a
+//'    positive interval before subtracting CDFs on the log scale.
+//' 6. `log_rising` and `gamma_kernel` use Stirling's expansion from
+//'    \eqn{a=1000}. Insert
+//'    \eqn{\log\Gamma(a)\simeq(a-1/2)\log a-a+\log(2\pi)/2+1/(12a)}
+//'    and collect the log ratio as \eqn{\log(1+b/a)} in \eqn{R}.
+//'
+//' @section What must not change:
+//' Add \eqn{C} exactly once. Out-of-order thresholds give zero likelihood
+//' for the whole model. Hurdle normalization applies only to positive counts.
+//'
+//' @section Decisions:
+//' None recorded
+//'
+//' @section Checks:
+//' * `tests/testthat/test-rows.R`
+//' * `tests/testthat/test-maths-likelihood-kernels.R`
+//'
+//' @param d Response data, family and links.
+//' @param i Zero-based row.
+//' @param x Gathered parameters of that row.
+//' @return Log density or log mass minus its data constant.
+//' @noRd
 inline double log_density(const Data& d, std::size_t i, const double* x) {
   const double y = d.y[i];
   switch (d.law) {

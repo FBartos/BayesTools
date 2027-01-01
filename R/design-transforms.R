@@ -21,7 +21,17 @@
   out <- lapply(seq_along(names), function(i) {
     get(names[i], envir = if (names[i] %in% .transform_splines) asNamespace("splines") else if (in_stats[i]) asNamespace("stats") else baseenv())
   })
-  list2env(c(stats::setNames(out, names), typed = .transform_typed, smooth_part = .smooth_part), parent = emptyenv())
+  own <- list("+" = .transform_double(`+`), "-" = .transform_double(`-`), "*" = .transform_double(`*`), typed = .transform_typed, smooth_part = .smooth_part)
+  list2env(utils::modifyList(stats::setNames(out, names), own), parent = emptyenv())
+}
+
+# Sums and products of integers, which can overflow
+.transform_double <- function(operator) {
+  function(e1, e2) {
+    if (missing(e2)) return(operator(e1))
+    if (is.integer(e1) && is.integer(e2)) e1 <- as.double(e1)
+    operator(e1, e2)
+  }
 }
 
 # ifelse() has the type of the branches that the rows select. Its values take
@@ -31,9 +41,11 @@
   if (is.character(value) || type == "logical" && !is.logical(value)) {
     stop("ifelse() has ", type, " values in the training data and other values in the new data.", call. = FALSE)
   }
-  if (type == "numeric") as.double(value) else value
+  if (type == "logical") return(value)
+  if (type == "integer" && all(.transform_whole(value), na.rm = TRUE)) as.integer(value) else as.double(value)
 }
 
+# See `.transform_bind()` for evaluation of the trained expression.
 .transform_eval <- function(call, data) {
   value <- suppressWarnings(eval(call, data, .transform_functions()))
   if (inherits(value, "AsIs")) class(value) <- setdiff(class(value), "AsIs")
@@ -78,6 +90,58 @@
   node
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Predictor calls conditional on the training data
+#'
+#' `.transform_design()` binds the call for `.transform_values()` before
+#' `bt_design()` applies outer centering and scaling.
+#'
+#' @section Model and estimand of transformed predictors:
+#' For training data \eqn{D} and call \eqn{f} the predictor at a row \eqn{x}
+#' is \eqn{f(x;\theta_D)}, where \eqn{\theta_D} contains all quantities
+#' learned from other rows. It must have the same coordinates whether
+#' evaluated alone or with any other prediction rows.
+#'
+#' @section Derivation:
+#' 1. `visit` replaces constants and summaries by their training values.
+#'    For example a centered square becomes \eqn{(x-\bar x_D)^2}.
+#'    Remaining pointwise operations combine row values with fixed arguments.
+#' 2. For `scale()` store \eqn{(x-c_D)/s_D} using the training attributes.
+#'    The defaults are the mean and sample SD. Without centering the default
+#'    divisor is \eqn{\sqrt{\sum_i x_i^2/\max(1,n-1)}}. Omitted operations
+#'    contribute zero center or unit divisor. Factor calls keep fitted levels.
+#' 3. Before outer scaling, a single predictor's orthogonal polynomials of
+#'    degrees one through \eqn{k} are orthonormal under the unweighted training
+#'    sum and orthogonal to the constant. `coefs` stores the recurrence.
+#'    For several predictors, `polym()` forms products of the marginal bases
+#'    up to total degree \eqn{k}. These need not be jointly orthogonal.
+#'    Raw polynomials use powers and their products.
+#'    For `ns()` and `bs()` store interior and boundary knots and the basis
+#'    options. Penalized terms use `.smooth_basis()`.
+#' 4. `.transform_restore()` restores input types and levels. Evaluating
+#'    `bound` gives a row per input in the saved coordinate order. Each
+#'    numeric output column then follows the outer design rule.
+#'
+#' @section What must not change:
+#' Compute calls on original inputs. Design frequencies do not refit
+#' polynomial or regression spline knots or enter ordinary summary calls.
+#' They can affect the separate smooth projection and outer standardization.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-design-transforms.R` and `tests/testthat/test-design-smooths.R`.
+#'
+#' @param call Predictor expression.
+#' @param label Written predictor name.
+#' @param data Training inputs.
+#' @param sources Input column names.
+#' @param parsing Formula coding mode.
+#' @param weights Optional frequencies for the smooth projection.
+#' @return A call with its training constants and basis parameters fixed.
+#' @noRd
 .transform_bind <- function(call, label, data, sources, parsing, weights = NULL) {
   evaluate <- function(node) {
     tryCatch(.transform_eval(node, data), error = function(e) .transform_stop(label, conditionMessage(e)))
@@ -141,7 +205,7 @@
     if (name == "cut" && length(node$breaks) < 2L) .transform_stop(label, "Supply the break points of cut(), not their number.")
     if (name == "ifelse") {
       value <- evaluate(node)
-      node <- call("typed", node, if (is.character(value)) "character" else if (is.numeric(value)) "numeric" else "logical")
+      node <- call("typed", node, if (is.character(value)) "character" else if (is.integer(value)) "integer" else if (is.numeric(value)) "numeric" else "logical")
     } else if (name == "poly") {
       # poly() reads a second predictor with one row as the degree.
       if (sum(rows) > 1L) node[[1L]] <- quote(polym)
@@ -176,9 +240,14 @@
     if (is.logical(x)) "logical" else if (is.numeric(x) && (!is.object(x) || inherits(x, "AsIs"))) "numeric" else "other"
 }
 
+# Values that an integer column can have
+.transform_whole <- function(x) x == trunc(x) & abs(x) <= .Machine$integer.max
+
 # The data columns of a call with the types and levels of the training data. A
 # comparison or poly() of an ordered factor depends on all of its levels, and
-# not on those of the new data.
+# not on those of the new data. As text, 100000 is "100000" in an integer column
+# and "1e+05" in a double one.
+# See `.transform_bind()` for restoration of fitted types and levels.
 .transform_restore <- function(transform, data) {
   missing <- setdiff(transform$sources, names(data))
   if (length(missing)) .design_stop(paste("Missing design columns:", paste(missing, collapse = ", ")))
@@ -191,7 +260,11 @@
         if (type == "numeric") "numeric" else "categorical", " values of ", name, ".")
     }
     levels <- transform$levels[[name]]
-    if (is.null(levels)) return(x)
+    if (is.null(levels)) {
+      if (now != "numeric") return(x)
+      integer <- if (is.null(transform$types)) is.integer(x) else name %in% transform$integer && all(.transform_whole(x))
+      return(if (integer) as.integer(x) else as.double(x))
+    }
     x <- as.character(x)
     if (!all(x %in% levels)) .design_stop(paste("Missing or unknown factor level for", name), "BayesTools_design_level")
     switch(type, character = x, logical = x == "TRUE", factor(x, levels = levels, ordered = type == "ordered"))
@@ -199,13 +272,26 @@
 }
 
 # Coordinates of one transformed predictor: a numeric vector or matrix, or a
-# categorical vector
-.transform_values <- function(transform, data) {
+# categorical vector. With 'unknown', a value without a fitted level is missing.
+# See `.transform_bind()` for evaluation with training quantities held fixed.
+.transform_values <- function(transform, data, unknown = FALSE) {
   columns <- .transform_restore(transform, data)
   label <- transform$label
   n <- nrow(data)
-  value <- tryCatch(.transform_eval(transform$bound, columns), error = function(e) .transform_stop(label, conditionMessage(e)))
-  if (is.logical(value) && anyNA(value)) value <- as.double(value)
+  # Numbers as text have the format of the session that built the design.
+  old <- options(transform$text)
+  on.exit(options(old))
+  evaluate <- function(columns) {
+    tryCatch(.transform_eval(transform$bound, columns), error = function(e) .transform_stop(label, conditionMessage(e)))
+  }
+  # Fractions in an integer column do not change the text of its other rows.
+  groups <- if (n && length(transform$integer)) split(seq_len(n), lapply(data[transform$integer], .transform_whole), drop = TRUE)
+  if (length(groups) > 1L) {
+    parts <- lapply(unname(groups), function(rows) evaluate(.transform_restore(transform, data[rows, , drop = FALSE])))
+    back <- order(unlist(groups))
+    value <- if (is.matrix(parts[[1L]])) do.call(rbind, parts)[back, , drop = FALSE] else do.call(c, parts)[back]
+  } else value <- evaluate(columns)
+  if (!unknown && is.logical(value) && anyNA(value)) value <- as.double(value)
   if (is.numeric(value)) {
     if (length(dim(value)) == 2L && ncol(value) > 1L) {
       value <- matrix(value, nrow(value), dimnames = list(NULL, colnames(value)))
@@ -215,15 +301,23 @@
     if (bad) .transform_stop(label, "It has no finite value in ", bad, " of ", n, " rows.")
   } else {
     if (!.design_categorical(value) || length(value) != n) .transform_stop(label, "It needs one value per row.")
-    if (anyNA(value)) .design_stop(paste("Missing or unknown factor level for", label), "BayesTools_design_level")
+    if (!unknown && anyNA(value)) {
+      given <- identical(transform$call[[1L]], quote(factor)) && "levels" %in% names(match.call(base::factor, transform$call))
+      .design_stop(paste0("Missing or unknown factor level for ", label, if (given)
+        ". If the value is one of the stated levels, use its spelling in as.character(), by default \"100000\" for an integer and \"1e+05\" for another number"),
+        "BayesTools_design_level")
+    }
   }
   value
 }
 
+# See `.transform_bind()` for the fitted predictor stored in the design.
 .transform_design <- function(call, label, data, parsing = "declared", weights = NULL) {
   transform <- list(label = label, call = call, sources = .transform_sources(call, label, names(data)))
   columns <- .transform_restore(transform, data)
   transform$types <- vapply(columns, .transform_type, "")
+  transform$integer <- names(columns)[vapply(columns, is.integer, NA)]
+  transform$text <- options("scipen", "OutDec")
   # New rows with a level that the training data do not have are refused, as
   # for a factor that is a predictor itself.
   transform$levels <- lapply(columns[transform$types != "numeric"], function(x) {
@@ -236,6 +330,9 @@
 
 # The predictors of a formula as calls or data columns. Without data, only the
 # data columns that each of them needs.
+# See `.transform_bind()` for the calls whose levels or numeric columns are counted.
+#' @rdname design
+#' @order 7
 bt_formula_axes <- function(formula, data = NULL, columns = names(data)) {
   if (!is.null(data)) .design_data(data)
   spec <- .design_terms(formula, data, columns)
@@ -254,6 +351,8 @@ bt_formula_axes <- function(formula, data = NULL, columns = names(data)) {
 # The names in 'known' of terms that a user wrote with another order of the
 # variables or other spaces, also with the suffix of a coefficient, as in
 # poly(x,2)1. Terms without a match keep their names.
+#' @rdname design
+#' @order 9
 bt_match_terms <- function(terms, known) {
   if (!is.character(terms) || !is.character(known) || anyNA(c(terms, known))) .design_stop("Supply character term names.")
   # as in the labels of terms(), which have no 2L and no outer parentheses

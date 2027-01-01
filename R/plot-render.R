@@ -38,6 +38,8 @@
   x
 }
 
+#' @rdname bt_plot_core
+#' @order 15
 theme_bayestools <- function(base_size = 11, base_family = "",
                              legend_position = "bottom", ...) {
   ggplot2::theme_classic(base_size = base_size, base_family = base_family) +
@@ -250,6 +252,8 @@ theme_bayestools <- function(base_size = 11, base_family = "",
   "ann", "fg", "xpd", "lend", "ljoin", "lmitre", "lwd.ticks"
 )
 
+#' @rdname bt_plot_core
+#' @order 17
 bt_draw_plot.bt_plot_spec <- function(data, plot_type = "base", ...,
                                       add = FALSE, xlim = NULL, ylim = NULL, ylim2 = NULL,
                                       main = NULL, xlab = NULL, ylab = NULL, ylab2 = NULL,
@@ -381,6 +385,8 @@ bt_draw_plot.bt_plot_spec <- function(data, plot_type = "base", ...,
   as.character(.bt_norm_colour(val))[1L]
 }
 
+#' @rdname bt_plot_core
+#' @order 16
 bt_device_state <- function() .bt_active_base_state()
 
 .bt_active_base_state <- function() {
@@ -517,6 +523,31 @@ bt_device_state <- function() .bt_active_base_state()
   make.unique(keys, sep = "_")
 }
 
+# Ticks labelled 'Inf' show the infinity sign. Plotmath has it on every graphics device.
+.bt_axis_labels <- function(labels) {
+  if (!is.character(labels) || !any(labels %in% c("Inf", "-Inf"))) return(labels)
+  as.expression(lapply(labels, function(label) {
+    switch(label, `Inf` = quote(infinity), `-Inf` = quote(-infinity), label)
+  }))
+}
+
+# The parts of the x-axis line around a gap, which is not drawn. A tick that is alone
+# on one side of the gap, such as 'Inf', has a short line of its own.
+.bt_axis_parts <- function(ax) {
+  gap <- ax$gap
+  limits <- range(ax$limits)
+  tolerance <- 1e-9 * diff(limits)
+  if (length(gap) != 2L || gap[1L] < limits[1L] - tolerance || gap[2L] > limits[2L] + tolerance) return(NULL)
+  inside <- ax$ticks[ax$ticks >= limits[1L] - tolerance & ax$ticks <= limits[2L] + tolerance]
+  below <- inside[inside <= gap[1L] + tolerance]
+  above <- inside[inside >= gap[2L] - tolerance]
+  if (!length(below) || !length(above)) return(NULL)
+  parts <- rbind(c(min(below), gap[1L]), c(gap[2L], max(above)))
+  alone <- c(-1, 1) * min(.012 * diff(limits), .25 * diff(gap))
+  for (i in 1:2) if (diff(parts[i, ]) <= tolerance) parts[i, ] <- gap[i] + alone
+  parts
+}
+
 .bt_draw_base_axis <- function(side, ax, las, cex.axis, axis_extra = list()) {
   # Default axes use floating pretty enclosing ticks.
   # Once xlim/ylim is specified explicitly (non-categorical / non-fixed ticks),
@@ -538,9 +569,16 @@ bt_device_state <- function() .bt_active_base_state()
                                    las = ax_las, cex.axis = cex.axis), ax_clean), quote = TRUE)
   } else {
     ticks <- .bt_or(ax$ticks, graphics::axTicks(side))
-    labs <- .bt_or(ax$labels, .bt_format_ticks(ticks))
-    do.call(graphics::axis, c(list(side = side, at = ticks, labels = labs,
-                                   las = ax_las, cex.axis = cex.axis), axis_extra), quote = TRUE)
+    labs <- .bt_axis_labels(.bt_or(ax$labels, .bt_format_ticks(ticks)))
+    parts <- .bt_axis_parts(ax)
+    if (is.null(parts)) {
+      do.call(graphics::axis, c(list(side = side, at = ticks, labels = labs,
+                                     las = ax_las, cex.axis = cex.axis), axis_extra), quote = TRUE)
+    } else {
+      for (i in 1:2) do.call(graphics::axis, c(list(side = side, at = parts[i, ], labels = FALSE, lwd.ticks = 0), ax_clean), quote = TRUE)
+      do.call(graphics::axis, c(list(side = side, at = ticks, labels = labs, lwd = 0, lwd.ticks = lwd_ticks_val,
+                                     las = ax_las, cex.axis = cex.axis), ax_clean), quote = TRUE)
+    }
   }
 }
 
@@ -906,6 +944,9 @@ bt_device_state <- function() .bt_active_base_state()
   gg_layers
 }
 
+#' @rdname bt_plot_core
+#' @order 27
+#' @method ggplot_add bt_gg_overlay
 ggplot_add.bt_gg_overlay <- function(object, plot, ...) {
   host_ratio <- attr(plot, "bt_spike_ratio", exact = TRUE)
   if (is.null(host_ratio)) host_ratio <- attr(plot, "robma_spike_ratio", exact = TRUE)
@@ -1010,9 +1051,9 @@ ggplot_add.bt_gg_overlay <- function(object, plot, ...) {
   x_is_std <- isTRUE(ax_x$explicit) && !isTRUE(ax_x$categorical) && is.null(ax_x$fixed_ticks)
   y_is_std <- isTRUE(ax_y$explicit) && !isTRUE(ax_y$categorical) && is.null(ax_y$fixed_ticks)
   x_breaks <- if (x_is_std) ggplot2::waiver() else ax_x$ticks
-  x_labels <- if (x_is_std) ggplot2::waiver() else .bt_or(ax_x$labels, ggplot2::waiver())
+  x_labels <- if (x_is_std) ggplot2::waiver() else .bt_axis_labels(.bt_or(ax_x$labels, ggplot2::waiver()))
   y_breaks <- if (y_is_std) ggplot2::waiver() else ax_y$ticks
-  y_labels <- if (y_is_std) ggplot2::waiver() else .bt_or(ax_y$labels, ggplot2::waiver())
+  y_labels <- if (y_is_std) ggplot2::waiver() else .bt_axis_labels(.bt_or(ax_y$labels, ggplot2::waiver()))
 
   x_scale <- if (isTRUE(ax_x$reverse)) {
     ggplot2::scale_x_reverse(breaks = x_breaks, labels = x_labels,
@@ -1066,6 +1107,13 @@ ggplot_add.bt_gg_overlay <- function(object, plot, ...) {
     }
   }
 
+  x_parts <- if (identical(frame, "floating")) .bt_axis_parts(ax_x)
+  if (!is.null(x_parts)) {
+    # The guide cannot leave out a part of the line.
+    edge <- if (isTRUE(ax_y$reverse)) Inf else -Inf
+    chart <- chart + ggplot2::annotate("segment", x = x_parts[, 1L], xend = x_parts[, 2L], y = edge, yend = edge, linewidth = 0.9)
+  }
+
   leg_pos <- if (has_legend) .bt_or(spec$legend$position, "bottom") else "none"
   use_theme <- if (!is.null(theme)) theme else theme_bayestools(legend_position = leg_pos)
   chart <- chart + use_theme
@@ -1074,6 +1122,7 @@ ggplot_add.bt_gg_overlay <- function(object, plot, ...) {
   if (!is.null(cex.axis)) extra_theme$axis.text <- ggplot2::element_text(size = ggplot2::rel(0.9 * cex.axis))
   if (!is.null(cex.lab))  extra_theme$axis.title <- ggplot2::element_text(size = ggplot2::rel(cex.lab))
   if (!is.null(cex.main)) extra_theme$plot.title <- ggplot2::element_text(size = ggplot2::rel(cex.main))
+  if (!is.null(x_parts)) extra_theme$axis.line.x <- ggplot2::element_blank()
   if (identical(frame, "box")) {
     extra_theme$panel.border <- ggplot2::element_rect(colour = "black", fill = NA, linewidth = 0.45)
     extra_theme$axis.line <- ggplot2::element_blank()

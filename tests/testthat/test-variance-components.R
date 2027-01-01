@@ -3,7 +3,7 @@ test_that("a uniform partition retains the coordinates of the random intercepts"
   p <- bt_program()
   budget <- bt_r2_budget(p, prior_R2(), design, c(x = 1),
                          list(g = "random_intercept", h = "random_intercept", i = "random_intercept"))
-  ids <- budget$weights$random_intercept
+  ids <- budget$weight_ids$random_intercept
   expect_length(ids, 2L)
   expect_equal(p$priors[[ids[1L]]]$parameters, list(alpha = 1, beta = 2))
   expect_equal(p$priors[[ids[2L]]]$parameters, list(alpha = 1, beta = 1))

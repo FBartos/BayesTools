@@ -22,7 +22,7 @@ bt_model(syntax, data, priors, nodes = names(priors), groups = names(priors), nu
 bt_regression(design, likelihood, data, priors, nulls = list(), derived = character(),
     scale = NULL, auxiliary = list(), component_scales = NULL, auxiliary_charts = NULL,
     aliases = NULL, expanded = FALSE, gaussian = NULL,
-    gate_prior = NULL)
+    gate_prior = NULL, improper = NULL, budget = NULL)
 
 bt_fit(model, ..., samplers = NULL)
 
@@ -79,7 +79,9 @@ order, or \code{character()} for a constant scale.}
 \item{aliases}{Optional named character vector mapping additional scalar nodes to ungated regression coefficients. Each alias shares its source's law, sampled value and bridge coordinate.}
 \item{expanded}{Logical; if \code{TRUE}, \code{priors} and \code{nulls} are already keyed by resolved coefficient and parameter IDs rather than formula term names.}
 \item{gaussian}{Optional binding of a \code{\link{bt_gaussian}()} likelihood of the same design. It replaces the predictor and the observation statements; \code{likelihood} then holds only the definitions it uses, or \code{character()}.}
+\item{budget}{Optional \code{\link{bt_total_budget}()} that divides a total SD between the terms of the design and an auxiliary residual SD.}
 \item{gate_prior}{Optional joint prior of gates of this model from \code{\link{bt_gate_prior}()}, or a list of independent ones for different gates. By default all gates are independent.}
+\item{improper}{Optional character vector of JAGS distributions, named by parameters with an improper prior from \code{\link{prior_jeffreys}()} that cannot be excluded. Each replaces the distribution of its parameter in the program. Its density must be that of the declared prior times a factor, which can depend on data and on other parameters. \code{\link{bt_bridge}()} then needs a \code{log_likelihood} that includes the factor. With a \code{scale} design, the prior of \code{tau} can use the relative standard deviations \code{relative[i]}.}
 \item{auxiliary_charts}{Optional named list for sampling a standard
 normal auxiliary in centered coordinates. Each entry gives the scalar
 JAGS names \code{node} for the sampled value, \code{mean} for its center
@@ -90,7 +92,7 @@ innovation, so evidence calculations integrate its standard normal law.}
 \item{auxiliary}{Named scalar laws for latent coordinates, in compiler order.}
 \item{syntax}{A JAGS model block without declarations for the priors supplied here.}
 \item{data}{Named list of numeric arrays. In a regression the predictor supplies X and N.}
-\item{priors}{Named list of prior laws, one per coordinate.}
+\item{priors}{Named list of prior laws, one per coordinate. In a regression the name can also be a term of the design. The law of a term must fit its contrasts, as in \code{\link{bt_expand_priors}()}. A \code{prior()} under the ID of a coefficient, such as \code{mu_b} or \code{mu_f[1]}, is not checked. A contrast stated by \code{prior_factor()} has to agree with the design there too.}
 \item{nodes}{Distinct scalar JAGS names in prior order.}
 \item{groups}{One inclusion group per coordinate.}
 \item{nulls}{Named list of null laws. A gate applies to every coordinate in its group.}
