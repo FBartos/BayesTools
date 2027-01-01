@@ -22,11 +22,12 @@
 #'    one, and one for most log or logit links. With \eqn{N} trials in total, \eqn{\{1-\exp(-e^x)\}^N} changes within
 #'    \eqn{1/\log N}, and \eqn{\Phi(x)^N} within \eqn{1/\sqrt{2\log N}}.
 #' 3. A product of densities without a concave logarithm can have several modes. Each lies between zero and the values of
-#'    \eqn{z} at which single rows peak, and the nodes cover all of these within ten prior SDs.
+#'    \eqn{z} at which single rows peak, and the nodes cover all of these within ten prior SDs. For Student errors \eqn{P} is at least
+#'    \eqn{1+\sum_jM_j^2/s_j^2}, because another mode can be narrower than the one of step 2.
 #' 4. Nodes are added on each side until every integrand decreases and is below \eqn{e^{-20}} of its maximum.
 #' 5. The weights of `nodes` are the normalized second integrand, so that they average functions of \eqn{z} over
-#'    \eqn{p(z\mid y_{-i})}. With a log link the square of the mean is proportional to \eqn{e^{2M_iz}}, and the rule of step 4 also
-#'    applies to its product with the second integrand.
+#'    \eqn{p(z\mid y_{-i})}. With a log link the square of the mean is proportional to \eqn{e^{2M_iz}}, and the variance
+#'    of an inverse Gaussian response to \eqn{e^{3M_iz}}. The rule of step 4 also applies to the product with the second integrand.
 #' 6. Poisson and logit rows depend on \eqn{z} through \eqn{e^{c_j+M_jz}}, which changes by a constant factor between nodes.
 #'
 #' @section What must not change:

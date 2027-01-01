@@ -81,8 +81,9 @@ extern "C" SEXP bt_deleted_rows(SEXP law, SEXP y, SEXP size, SEXP center, SEXP l
       weight.resize(nodes ? draws : 0);
       bt::deleted::Rows rows(Rf_asInteger(law), REAL(y), REAL(size), n, m);
       bt::deleted::Integrand integrand(rows, INTEGER(own), count, n);
-      // averages of the squared mean need nodes where the likelihood is negligible
-      const std::size_t moments = nodes && rows.log_link() ? count : 0, width = count + 1;
+      // averages of the squared mean and of the variance need nodes where the likelihood is negligible
+      const double power = rows.power();
+      const std::size_t moments = nodes && power > 0. ? count : 0, width = count + 1;
       double trials = 0.;
       for (std::size_t i = 0; i < n; ++i) trials += REAL(size)[i];
       trials = std::max(1., std::log(trials));
@@ -125,6 +126,12 @@ extern "C" SEXP bt_deleted_rows(SEXP law, SEXP y, SEXP size, SEXP center, SEXP l
           height = next;
           if (!half && std::abs(move) < .3) break;
         }
+        if (rows.student()) {
+          // Another mode can be narrower. No mode is narrower than that of rows that all peak there.
+          double most_precise = 1.;
+          for (std::size_t i = 0; i < n; ++i) most_precise += std::pow(M[i]/rows.unit(i, trials), 2);
+          precision = std::max(precision, most_precise);
+        }
         const double step = std::min(.84/std::sqrt(precision), .7/std::max(widest, 1e-300));
 
         // Nodes between all possible modes are needed.
@@ -150,7 +157,7 @@ extern "C" SEXP bt_deleted_rows(SEXP law, SEXP y, SEXP size, SEXP center, SEXP l
           z.push_back(node);
           value.insert(value.end(), last.begin(), last.end());
           std::copy(last.begin(), last.end(), now.begin());
-          for (std::size_t k = 0; k < moments; ++k) now[width + k] = last[k + 1] + 2.*M[INTEGER(own)[k] - 1]*node;
+          for (std::size_t k = 0; k < moments; ++k) now[width + k] = last[k + 1] + power*M[INTEGER(own)[k] - 1]*node;
         };
         integrand.side();
         evaluate(center_node, 0);
@@ -186,7 +193,7 @@ extern "C" SEXP bt_deleted_rows(SEXP law, SEXP y, SEXP size, SEXP center, SEXP l
         for (std::size_t q = 0; q < size_z; ++q) {
           bool use = false;
           for (std::size_t k = 0; k < width; ++k) use = use || value[q*width + k] > top[k] - 18.;
-          for (std::size_t k = 0; k < moments; ++k) use = use || value[q*width + k + 1] + 2.*M[INTEGER(own)[k] - 1]*z[q] > top[width + k] - 18.;
+          for (std::size_t k = 0; k < moments; ++k) use = use || value[q*width + k + 1] + power*M[INTEGER(own)[k] - 1]*z[q] > top[width + k] - 18.;
           if (!use) continue;
           at[s].push_back(z[q]);
           for (std::size_t k = 1; k < width; ++k) weight[s].push_back(std::exp(value[q*width + k] - top[k])/sum[k]);

@@ -103,11 +103,14 @@ public:
       law_ == rows::Law::kZeroInflatedPoisson || law_ == rows::Law::kZeroInflatedNegBinomial || law_ == rows::Law::kHurdleNegBinomial;
   }
 
-  // Whether the mean of a row is the exponential of its location
-  bool log_link() const {
-    if (latent_) return family_ == reduced::Family::kPoisson || family_ == reduced::Family::kNegBinomial;
-    return law_ == rows::Law::kNegBinomial || law_ == rows::Law::kGamma || law_ == rows::Law::kInverseGaussian ||
-      (law_ >= rows::Law::kZeroInflatedPoisson && law_ <= rows::Law::kHurdleNegBinomial);
+  bool student() const { return latent_ ? family_ == reduced::Family::kStudent : law_ == rows::Law::kStudent; }
+
+  // The highest power of the exponential of a location in the mean, its square and the variance of a row, zero without a log link
+  double power() const {
+    if (latent_) return family_ == reduced::Family::kPoisson || family_ == reduced::Family::kNegBinomial ? 2. : 0.;
+    if (law_ == rows::Law::kInverseGaussian) return 3.;
+    return law_ == rows::Law::kNegBinomial || law_ == rows::Law::kGamma ||
+      (law_ >= rows::Law::kZeroInflatedPoisson && law_ <= rows::Law::kHurdleNegBinomial) ? 2. : 0.;
   }
 
   // Poisson and logit rows have terms y*eta - size*g(exp(eta)). Exponentials

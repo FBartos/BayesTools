@@ -115,6 +115,16 @@ test_that("the start does not matter for several modes and steep likelihoods", {
   density <- function(x, j) stats::dt((y[j] - x) / .06, 4, log = TRUE) - log(.06)
   out <- bt_deleted_loglik(y, "student", matrix(0, 12, 4), matrix(1, 12, 4), deleted = 1, start = c(-1, 0, 1, 4), parameters = list(sigma = rep(.06, 4), nu = rep(4, 4)))
   expect_lt(max(abs(out - deleted_reference(density, numeric(12), rep(1, 12), 1)[["score"]])), 1e-3)
+  # the other mode is narrower than the one of the start
+  sd <- rep(c(.5, .05), c(37, 10))
+  y <- c(-1 + seq(-.02, .02, length.out = 37), 1 + seq(-.002, .002, length.out = 10))
+  density <- function(x, j) stats::dt((y[j] - x) / sd[j], 4, log = TRUE) - log(sd[j])
+  z <- seq(-8, 8, by = .0005)
+  terms <- vapply(seq_along(y), density, z, x = z)
+  total <- rowSums(terms) - z^2 / 2
+  exact <- max(total) + log(sum(exp(total - max(total)))) - vapply(c(1, 38), function(j) max(total - terms[, j]) + log(sum(exp(total - terms[, j] - max(total - terms[, j])))), 0)
+  out <- bt_deleted_loglik(y, "student", matrix(0, 47, 3), matrix(1, 47, 3), deleted = c(1, 38), start = c(-1, 0, 1), parameters = list(sigma = matrix(sd, 47, 3), nu = rep(4, 3)))
+  expect_lt(max(abs(out - exact)), 1e-5)
   # an inverse Gaussian density falls steeply below its peak
   y <- c(7.7, 8.9, 9.3)
   density <- function(x, j) .5 * log(39.6 / (2 * pi * y[j]^3)) - 39.6 * (y[j] - exp(x))^2 / (2 * exp(2 * x) * y[j])
@@ -137,4 +147,7 @@ test_that("nodes average the square of a mean with a log link", {
   out <- bt_deleted_loglik(0, "poisson", matrix(-1), matrix(3), nodes = TRUE)
   mean <- exp(-1 + 3 * out$z[, 1])
   expect_equal(c(sum(out$weights * mean), sum(out$weights * mean^2)), exp(c(-1 + 4.5, -2 + 18)), tolerance = 1e-6)
+  # and the variance of an inverse Gaussian response, which has the cube of the mean
+  out <- bt_deleted_loglik(1, "inverse_gaussian", matrix(-1), matrix(3), parameters = list(shape = 2), nodes = TRUE)
+  expect_equal(sum(out$weights * exp(3 * (-1 + 3 * out$z[, 1]))), exp(-3 + 40.5), tolerance = 1e-6)
 })
