@@ -8,8 +8,8 @@ each supported gate, even if the chain visited only one state.
 | --- | --- |
 | Function | `bt_gaussian_inclusion()` in [R/gaussian-ordinate.R](../../R/gaussian-ordinate.R) |
 | Refers to | [`.configuration_laws()`](dot-configuration_laws.md), [`bt_mean_mcse()`](bt_mean_mcse.md) |
-| Referred to by | [`.configuration_laws()`](dot-configuration_laws.md), [`bt_gaussian_conditional()`](bt_gaussian_conditional.md) |
-| Name also occurs in | `src/gaussian-nodes.cpp` |
+| Referred to by | [`.configuration_laws()`](dot-configuration_laws.md), [`bt::gaussian_joint_update()`](bt__gaussian_joint_update.md), [`bt_gaussian_conditional()`](bt_gaussian_conditional.md) |
+| Name also occurs in | `src/gaussian-nodes.cpp`, `src/gaussian_joint.h` |
 
 ## Model and estimand of posterior inclusion odds
 

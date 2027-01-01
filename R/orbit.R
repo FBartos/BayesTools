@@ -1,6 +1,41 @@
-# Bind only the independent primitive laws. Reading their names from the
-# model's bindings keeps user IDs separate from the internal JAGS nodes.
-# See orbit_proposal() for the model and derivation.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Coordinates of an R-squared orbit
+#'
+#' Binds primitive prior IDs to the joint proposal in `orbit_proposal()`.
+#'
+#' @section Model and estimand of the declared orbit:
+#' Given the gates and other coordinates, let \eqn{r\sim\mathrm{Beta}(a,b)}
+#' be independent of the mutually independent amounts
+#' \eqn{X_j\sim\mathrm{Gamma}(\alpha_j,1)}. For open indicators \eqn{z_j}
+#' the proposal preserves the active variance
+#' \deqn{W=\frac{r}{1-r}\frac{\sum_j z_j X_j}{\sum_j X_j},}
+#' and the relative open amounts when any are open. The corrected step
+#' must preserve the product of those priors times the full likelihood.
+#'
+#' @section Derivation:
+#' 1. Read `a` and `b` from the direct `r2` site and `alpha` from the
+#'    unit-rate Gamma sites in `amounts` order. Resolve `gates` in that
+#'    order. A missing key means always open and a repeated key gives
+#'    the same indicator to several amounts.
+#' 2. The conditional law and Jacobian in `orbit_proposal()` give prior
+#'    reversibility at fixed \eqn{W}. Only the common scale changes if
+#'    all are open. With none open redraw the independent priors.
+#'
+#' @section What must not change:
+#' The sites themselves stay ungated. Other observations may depend on
+#' individual amounts or on \eqn{r}, so keep the full likelihood ratio.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' * `tests/testthat/test-orbit.R`
+#' * `maths/checks/covariance-orbit.wl`
+#'
+#' @name bt_r2_orbit
+#' @noRd
+NULL
 #' Declare an R-squared allocation for joint sampling
 #'
 #' Identify a beta-distributed total and the independent gamma amounts whose

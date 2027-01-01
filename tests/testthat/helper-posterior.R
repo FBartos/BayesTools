@@ -4,7 +4,9 @@ expect_same_posterior <- function(model, joint, reference = NULL) {
     fit <- bt_fit(model, chains = 2, sample = sample, burnin = 1000, adapt = 1000, seed = 2, silent = TRUE,
                   samplers = c(list(gates = TRUE, blocks = TRUE), gaussian))
     x <- as.matrix(fit$population)
-    scales <- intersect(grep("sigma|scale|local", colnames(x)), which(apply(x, 2, min) > 0))
+    # A gate that is open in every draw is no scale.
+    positive <- apply(x, 2, function(v) min(v) > 0 && any(v != 1))
+    scales <- intersect(grep("sigma|scale|local", colnames(x)), which(positive))
     x[, scales] <- log(x[, scales])
     x[, -scales] <- tanh(x[, -scales])
     x <- cbind(x, fit$events[, names(model$gates)], x[, 2L] * x[, 3L])

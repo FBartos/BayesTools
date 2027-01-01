@@ -7,8 +7,8 @@ Binds [`prior_R2()`](prior_R2.md) to the design for [`bt_r2_coefficients()`](bt_
 | --- | --- |
 | Function | `bt_r2_budget()` in [R/r2-budget.R](../../R/r2-budget.R) |
 | Refers to | [`bt_r2_coefficients()`](bt_r2_coefficients.md), [`bt_r2_draws()`](bt_r2_draws.md), [`bt_r2_sds()`](bt_r2_sds.md), [`prior_R2()`](prior_R2.md) |
-| Referred to by | [`bt_program()`](bt_program.md), [`bt_r2_atoms()`](bt_r2_atoms.md), [`bt_r2_draws()`](bt_r2_draws.md), [`bt_r2_gate_prior()`](bt_r2_gate_prior.md), [`bt_r2_law()`](bt_r2_law.md), [`bt_r2_sds()`](bt_r2_sds.md), [`prior_R2()`](prior_R2.md) |
-| Name also occurs in | none |
+| Referred to by | [`bt::budget::log_parts()`](bt__budget__log_parts.md), [`bt_program()`](bt_program.md), [`bt_r2_atoms()`](bt_r2_atoms.md), [`bt_r2_draws()`](bt_r2_draws.md), [`bt_r2_gate_prior()`](bt_r2_gate_prior.md), [`bt_r2_law()`](bt_r2_law.md), [`bt_r2_sds()`](bt_r2_sds.md), [`prior_R2()`](prior_R2.md) |
+| Name also occurs in | `src/budget_sweep.h` |
 
 ## Model and estimand of allocated variance in residual units
 

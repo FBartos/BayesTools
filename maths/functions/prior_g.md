@@ -7,8 +7,8 @@
 | --- | --- |
 | Function | `prior_g()` in [R/structured-laws.R](../../R/structured-laws.R) |
 | Refers to | none |
-| Referred to by | [`.structured_bridge()`](dot-structured_bridge.md), [`.structured_recipe()`](dot-structured_recipe.md), [`bt_structured_rng()`](bt_structured_rng.md) |
-| Name also occurs in | none |
+| Referred to by | [`.structured_bridge()`](dot-structured_bridge.md), [`.structured_recipe()`](dot-structured_recipe.md), [`bt::normal::whiten()`](bt__normal__whiten.md), [`bt_structured_rng()`](bt_structured_rng.md) |
+| Name also occurs in | `src/normal_sweep.h` |
 
 ## Model and estimand of the shared g prior
 

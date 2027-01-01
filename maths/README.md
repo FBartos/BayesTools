@@ -14,6 +14,15 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | --- | --- |
 | [`bt_variance_allocation()`](functions/bt_variance_allocation.md) | Nested allocations of random-effect variance |
 
+## R/autofit.R
+
+| Name | Computes |
+| --- | --- |
+| [`bt_check_convergence()`](functions/bt_check_convergence.md) | Failure and growth of the retained sample |
+| [`bt_extension_draws()`](functions/bt_extension_draws.md) | Additional draws per chain |
+| [`bt_autoextend()`](functions/bt_autoextend.md) | Stopping rule for sample extension |
+| [`bt_autofit()`](functions/bt_autofit.md) | Warm-up screening before posterior sampling |
+
 ## R/averaged-loglik.R
 
 | Name | Computes |
@@ -67,6 +76,12 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | [`bt_gate()`](functions/bt_gate.md) | Prior for an optional term |
 | [`bt_rescale()`](functions/bt_rescale.md) | Change the scale of a prior |
 | [`prior_R2()`](functions/prior_R2.md) | Prior allocation of explained variance |
+
+## R/cells.R
+
+| Name | Computes |
+| --- | --- |
+| [`bt_term_cells()`](functions/bt_term_cells.md) | Contrasts of the cells of one term |
 
 ## R/covariance.R
 
@@ -131,6 +146,12 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | [`post_prob.bt_bridge_result()`](functions/post_prob.bt_bridge_result.md) | Posterior model probabilities by repetition |
 | [`as.data.frame.bt_bf_repetitions()`](functions/as.data.frame.bt_bf_repetitions.md) | Spread of repeated Bayes factors |
 
+## R/expressions.R
+
+| Name | Computes |
+| --- | --- |
+| [`bt_affine()`](functions/bt_affine.md) | Affine coordinates of a hypothesis |
+
 ## R/gate-prior.R
 
 | Name | Computes |
@@ -166,6 +187,12 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | [`bt_shape_ordinate()`](functions/bt_shape_ordinate.md) | Posterior ordinate of the likelihood shape |
 | [`.hermite_rule()`](functions/dot-hermite_rule.md) | Standard normal quadrature |
 | [`bt_group_loglik()`](functions/bt_group_loglik.md) | Marginal log likelihood of a whole group |
+
+## R/groups.R
+
+| Name | Computes |
+| --- | --- |
+| [`bt_match_groups()`](functions/bt_match_groups.md) | Shared random effects in prediction |
 
 ## R/hypothesis.R
 
@@ -300,6 +327,12 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | --- | --- |
 | [`bt_reflect_kde()`](functions/bt_reflect_kde.md) | Reflected Gaussian kernel on a grid |
 | [`bt_beta_product_log_pdf()`](functions/bt_beta_product_log_pdf.md) | Log densities of nested beta shares |
+
+## R/orbit.R
+
+| Name | Computes |
+| --- | --- |
+| [`bt_r2_orbit()`](functions/bt_r2_orbit.md) | Coordinates of an R-squared orbit |
 
 ## R/ordered-beta.R
 
@@ -446,6 +479,12 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | [`.draw_condition()`](functions/dot-draw_condition.md) | Conditioning joint model and row masses |
 | [`bt_samples()`](functions/bt_samples.md) | Joint projection and optional resampling |
 
+## R/selection.R
+
+| Name | Computes |
+| --- | --- |
+| [`selection_model()`](functions/selection_model.md) | Population and weighting rule for publication |
+
 ## R/smoothed-density.R
 
 | Name | Computes |
@@ -512,11 +551,44 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | --- | --- |
 | [`bt::solve_bridge_core()`](functions/bt__solve_bridge_core.md) | Bridge fixed point and uncertainty of log evidence |
 
+## src/bt_covariance_factors.h
+
+| Name | Computes |
+| --- | --- |
+| [`bt::evaluate_covariance_factors()`](functions/bt__evaluate_covariance_factors.md) | Random coefficient covariance factors for one draw |
+
 ## src/bt_summaries.h
 
 | Name | Computes |
 | --- | --- |
 | [`bt::weighted_summaries()`](functions/bt__weighted_summaries.md) | Moments and inverse CDF of a discrete population |
+
+## src/budget-sweep.cpp
+
+| Name | Computes |
+| --- | --- |
+| [`bt_budget_chain()`](functions/bt_budget_chain.md) | Standalone Gaussian budget chain |
+
+## src/budget_sweep.h
+
+| Name | Computes |
+| --- | --- |
+| [`bt::budget::Envelope::build()`](functions/bt__budget__Envelope__build.md) | Piecewise exponential proposal for a length |
+| [`bt::budget::log_half_moment()`](functions/bt__budget__log_half_moment.md) | Gaussian integral along a ray |
+| [`bt::budget::conditional()`](functions/bt__budget__conditional.md) | Conditional log length of one variance part |
+| [`bt::budget::Directions::prepare()`](functions/bt__budget__Directions__prepare.md) | Proposal density for a vector direction |
+| [`bt::budget::update_fixed()`](functions/bt__budget__update_fixed.md) | Fixed gate, direction and length under a Gaussian likelihood |
+| [`bt::budget::refresh_closed()`](functions/bt__budget__refresh_closed.md) | Joint update of units with no open part |
+| [`bt::budget::log_parts()`](functions/bt__budget__log_parts.md) | Joint prior of the log variances in a budget |
+| [`bt::budget::slice()`](functions/bt__budget__slice.md) | Slice update on a line |
+| [`bt::budget::independent()`](functions/bt__budget__independent.md) | Independent Student proposal for one coordinate |
+| [`bt::budget::rescale()`](functions/bt__budget__rescale.md) | Joint change of scale of coefficients and variances |
+
+## src/gate-dilution.cpp
+
+| Name | Computes |
+| --- | --- |
+| [`Orthogonal::sum()`](functions/Orthogonal__sum.md) | Log determinant contributed by a group of terms |
 
 ## src/gaussian-nodes.cpp
 
@@ -526,6 +598,16 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | [`LatentSampler::update()`](functions/LatentSampler__update.md) | Update of the latent rows and their shape |
 | [`BetaLogit::randomSample()`](functions/BetaLogit__randomSample.md) | Draw on the logit scale of a beta law |
 | [`bt_gaussian_conditional()`](functions/bt_gaussian_conditional.md) | Conditional coefficient contrasts and configuration weights |
+
+## src/gaussian_joint.h
+
+| Name | Computes |
+| --- | --- |
+| [`bt::GaussianWhitening::apply()`](functions/bt__GaussianWhitening__apply.md) | Whitening a Gaussian proposal |
+| [`bt::GaussianClusters::integrate()`](functions/bt__GaussianClusters__integrate.md) | Integrating one shared innovation per cluster |
+| [`bt::gaussian_collapsed()`](functions/bt__gaussian_collapsed.md) | Gaussian likelihood conditional on the gates |
+| [`bt::gaussian_slope()`](functions/bt__gaussian_slope.md) | Score and information for an additive slope |
+| [`bt::gaussian_joint_update()`](functions/bt__gaussian_joint_update.md) | Joint update of Gaussian gates and slabs |
 
 ## src/gaussian_reduced.h
 
@@ -566,6 +648,25 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | --- | --- |
 | [`bt::log_gamma::Mixture::draw()`](functions/bt__log_gamma__Mixture__draw.md) | Normal component of a negative log gamma error |
 
+## src/normal-sweep.cpp
+
+| Name | Computes |
+| --- | --- |
+| [`bt_normal_chain()`](functions/bt_normal_chain.md) | Standalone chain for a fixed Gaussian likelihood |
+
+## src/normal_sweep.h
+
+| Name | Computes |
+| --- | --- |
+| [`bt::normal::Scale::log_density()`](functions/bt__normal__Scale__log_density.md) | Mixing precision of a Student or Laplace coefficient |
+| [`bt::normal::whiten()`](functions/bt__normal__whiten.md) | Coordinates of a shared g prior |
+| [`bt::normal::ScaleDensity::operator()`](functions/bt__normal__ScaleDensity__operator.md) | Integrated likelihood of a scale |
+| [`bt::normal::Rescaled::operator()`](functions/bt__normal__Rescaled__operator.md) | Coefficient density at fixed physical effects |
+| [`bt::normal::Sweep::gain()`](functions/bt__normal__Sweep__gain.md) | Collapsed odds of a coefficient unit |
+| [`bt::normal::Sweep::swap()`](functions/bt__normal__Sweep__swap.md) | Exchange of two inclusion units |
+| [`bt::normal::Sweep::scale()`](functions/bt__normal__Sweep__scale.md) | Conditional density of a log scale |
+| [`bt::normal::Sweep::run()`](functions/bt__normal__Sweep__run.md) | Joint sweep of conditionally normal coefficients |
+
 ## src/orbit.h
 
 | Name | Computes |
@@ -593,6 +694,29 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | --- | --- |
 | [`bt::rows::Data::gather()`](functions/bt__rows__Data__gather.md) | Parameters of each observation |
 | [`bt::rows::log_density()`](functions/bt__rows__log_density.md) | Conditional laws of distributional regression |
+
+## src/row_nodes.h
+
+| Name | Computes |
+| --- | --- |
+| [`bt::rows::Predict::evaluate()`](functions/bt__rows__Predict__evaluate.md) | Realized predictor in the row graph |
+| [`bt::rows::Density::logDensity()`](functions/bt__rows__Density__logDensity.md) | Joint log likelihood of the observed rows |
+| [`bt::rows::Normals::logDensity()`](functions/bt__rows__Normals__logDensity.md) | Joint prior of the group innovations |
+
+## src/row_updates.h
+
+| Name | Computes |
+| --- | --- |
+| [`bt::rows::Conditional::sum()`](functions/bt__rows__Conditional__sum.md) | Likelihood of a single predictor |
+| [`bt::rows::Conditional::gaussian_rows()`](functions/bt__rows__Conditional__gaussian_rows.md) | Exact Gaussian block for location |
+| [`bt::rows::Approximation::excess()`](functions/bt__rows__Approximation__excess.md) | Correction of a quadratic proposal |
+| [`bt::rows::Approximation::fit()`](functions/bt__rows__Approximation__fit.md) | Adaptation of the proposal rows |
+| [`bt::rows::Effects::center()`](functions/bt__rows__Effects__center.md) | Moving coefficients at fixed group predictors |
+| [`bt::rows::Effects::update()`](functions/bt__rows__Effects__update.md) | One group given all other effects |
+| [`bt::rows::Effects::elliptical()`](functions/bt__rows__Effects__elliptical.md) | Elliptical slice update of a group |
+| [`bt::rows::Effects::propose()`](functions/bt__rows__Effects__propose.md) | Joint gate and innovation proposal |
+| [`bt::rows::Effects::approximate()`](functions/bt__rows__Effects__approximate.md) | Density correction for the gate proposal |
+| [`bt::rows::Effects::log_prior()`](functions/bt__rows__Effects__log_prior.md) | Scale and correlation updates in two coordinate systems |
 
 ## inst/include/BayesTools_cpp20.hpp
 

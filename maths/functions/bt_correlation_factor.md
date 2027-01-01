@@ -7,8 +7,8 @@ Adds correlation coordinates of [`bt_covariance()`](bt_covariance.md) to [`bt_pr
 | --- | --- |
 | Function | `bt_correlation_factor()` in [R/covariance.R](../../R/covariance.R) |
 | Refers to | [`bt_covariance()`](bt_covariance.md), [`bt_program()`](bt_program.md) |
-| Referred to by | [`bt_covariance()`](bt_covariance.md) |
-| Name also occurs in | none |
+| Referred to by | [`bt::evaluate_covariance_factors()`](bt__evaluate_covariance_factors.md), [`bt_covariance()`](bt_covariance.md) |
+| Name also occurs in | `src/bt_covariance_factors.h` |
 
 ## Model and estimand of the correlation factor in design order
 

@@ -7,8 +7,8 @@ Tests use the same conditional coefficients as the distributional sampler.
 | --- | --- |
 | Function | `bt_row_draws()` in [src/row-families.cpp](../../src/row-families.cpp) |
 | Refers to | [`bt::reduced::RowLaw::draw()`](bt__reduced__RowLaw__draw.md), [`bt::reduced::weigh()`](bt__reduced__weigh.md), [`bt_rows()`](bt_rows.md) |
-| Referred to by | none |
-| Name also occurs in | `src/jags-target.cpp`, `src/row-families.cpp` |
+| Referred to by | [`bt::rows::Conditional::gaussian_rows()`](bt__rows__Conditional__gaussian_rows.md) |
+| Name also occurs in | `src/jags-target.cpp`, `src/row-families.cpp`, `src/row_updates.h` |
 
 ## Model and estimand of Gaussian and Student location updates
 

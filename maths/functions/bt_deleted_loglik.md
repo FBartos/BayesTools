@@ -23,13 +23,20 @@ $`f_j`$ of the rows given their locations, the score of row $`i`$ is
 
 1. `bt_deleted_rows` evaluates both integrands at the same nodes $`a+kh`$ of the trapezoidal rule. The second sum leaves out
    the term of row $`i`$. Terms of $`\log f_i`$ without $`z`$ cancel except in row $`i`$, and `rest()` adds them.
-2. Newton steps from `start`, each at most five SDs $`P^{-1/2}`$, give a node $`a`$ near the maximum of the first log
-   integrand. Its curvature there is $`-P`$, and $`P`$ is at least one. The step is $`h=\min\{.84P^{-1/2},.7/\max_j(|M_j|/s_j)\}`$, as in [`bt_averaged_loglik()`](bt_averaged_loglik.md).
+2. Newton steps from `start`, each at most three prior SDs and halved until the integrand does not decrease, give a
+   node $`a`$ near a maximum of the first log integrand. Its curvature there is $`-P`$, and $`P`$ is at least one.
+   The step is $`h=\min\{.84P^{-1/2},.7/\max_j(|M_j|/s_j)\}`$, as in [`bt_averaged_loglik()`](bt_averaged_loglik.md).
    Here $`s_j`$ is the unit in which $`f_j`$ changes with its location: the scale $`\sigma`$ of Student errors,
-   $`1/\mathrm{disc}`$ of ordered categories, and one for a log, logit or similar link.
-3. Nodes are added on each side until every integrand decreases and is below $`e^{-20}`$ of its maximum.
-4. The weights of `nodes` are the normalized second integrand, so that they average any function of $`z`$ over
-   $`p(z\mid y_{-i})`$.
+   $`1/\mathrm{disc}`$ of ordered categories, $`\sqrt{y/\mathrm{shape}}`$ of an inverse Gaussian response if it is below
+   one, and one for most log or logit links. With $`N`$ trials in total, $`\{1-\exp(-e^x)\}^N`$ changes within
+   $`1/\log N`$, and $`\Phi(x)^N`$ within $`1/\sqrt{2\log N}`$.
+3. A product of densities without a concave logarithm can have several modes. Each lies between zero and the values of
+   $`z`$ at which single rows peak, and the nodes cover all of these within ten prior SDs.
+4. Nodes are added on each side until every integrand decreases and is below $`e^{-20}`$ of its maximum.
+5. The weights of `nodes` are the normalized second integrand, so that they average functions of $`z`$ over
+   $`p(z\mid y_{-i})`$. With a log link the square of the mean is proportional to $`e^{2M_iz}`$, and the rule of step 4 also
+   applies to its product with the second integrand.
+6. Poisson and logit rows depend on $`z`$ through $`e^{c_j+M_jz}`$, which changes by a constant factor between nodes.
 
 ## What must not change
 

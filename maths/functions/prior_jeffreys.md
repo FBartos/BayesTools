@@ -7,8 +7,8 @@ Declares kernels evaluated by [`bt_log_density()`](bt_log_density.md) and the JA
 | --- | --- |
 | Function | `prior_jeffreys()` in [R/laws.R](../../R/laws.R) |
 | Refers to | [`bt_log_density()`](bt_log_density.md) |
-| Referred to by | [`.compile_model()`](dot-compile_model.md), [`bt_law_jags()`](bt_law_jags.md), [`prior()`](prior.md) |
-| Name also occurs in | `src/gaussian-nodes.cpp` |
+| Referred to by | [`.compile_model()`](dot-compile_model.md), [`bt::normal::Sweep::run()`](bt__normal__Sweep__run.md), [`bt_law_jags()`](bt_law_jags.md), [`prior()`](prior.md) |
+| Name also occurs in | `src/gaussian-nodes.cpp`, `src/normal_sweep.h` |
 
 ## Model and estimand of one parameter with the others held fixed
 

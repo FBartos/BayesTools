@@ -7,7 +7,7 @@
 | --- | --- |
 | Function | `.rows_code()` in [R/rows.R](../../R/rows.R) |
 | Refers to | [`.threshold_orders()`](dot-threshold_orders.md), [`bt::reduced::linear_predictor()`](bt__reduced__linear_predictor.md), [`bt_regression()`](bt_regression.md), [`bt_row_loglik()`](bt_row_loglik.md), [`bt_rows()`](bt_rows.md) |
-| Referred to by | [`.threshold_orders()`](dot-threshold_orders.md), [`bt::reduced::linear_predictor()`](bt__reduced__linear_predictor.md), [`bt_regression()`](bt_regression.md) |
+| Referred to by | [`.threshold_orders()`](dot-threshold_orders.md), [`bt::reduced::linear_predictor()`](bt__reduced__linear_predictor.md), [`bt::rows::Conditional::gaussian_rows()`](bt__rows__Conditional__gaussian_rows.md), [`bt::rows::Density::logDensity()`](bt__rows__Density__logDensity.md), [`bt::rows::Effects::center()`](bt__rows__Effects__center.md), [`bt::rows::Effects::log_prior()`](bt__rows__Effects__log_prior.md), [`bt::rows::Effects::propose()`](bt__rows__Effects__propose.md), [`bt::rows::Normals::logDensity()`](bt__rows__Normals__logDensity.md), [`bt::rows::Predict::evaluate()`](bt__rows__Predict__evaluate.md), [`bt_regression()`](bt_regression.md) |
 | Name also occurs in | `bt_regression()` |
 
 ## Model and estimand of the row model given the effects

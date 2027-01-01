@@ -50,10 +50,12 @@ e^{l_s(z_t)}\varphi(z_t)\Big/\frac1M\sum_mq_m(z_t).
 
 One law is the distribution $`N(0,I)`$ of the effects, so that the ratios stay bounded for a bounded likelihood. The others
 are first the working model of each column of `weights`, with 64 nodes each, and then have the weighted moments of the nodes for each
-likelihood. The probabilities of $`u_t`$ are the fractional parts of $`t\sqrt{p_j}`$ with primes $`p_j`$, shifted by draw and law.
+likelihood, once with their covariance and once with three times this covariance. Without the wider laws the tails of a likelihood
+with publication weights are rarely sampled, and the averages are too small by more than their standard error shows. The probabilities of $`u_t`$ are the fractional parts of $`t\sqrt{p_j}`$ with primes $`p_j`$, with an irregular shift for each draw, law
+and number of nodes (`.lattice_shift()`), so that the errors average out over draws.
 The densities $`q_m`$ have integral one. `.lattice_controls()` regresses the ratios on $`q_m(z_t)/\frac1M\sum_mq_m(z_t)-1`$, which have
 mean zero, so that the average of a normal likelihood with the law $`q_m`$ is exact.
-Four interleaved parts of the nodes give the standard error, and draws with an error above .01 get 512 nodes, which double up to 4096 while the error is above .05.
+Four interleaved parts of the nodes give the standard error, and draws with an error above .01 get 512 nodes, which double up to 4096 while the error is above .02.
 
 ## What must not change
 
