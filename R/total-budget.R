@@ -1284,11 +1284,12 @@ bt_total_budget_density <- function(budget, draws, open = names(budget$terms)) {
 #'    \eqn{V_j=0} with \eqn{\alpha_j\ne d_j/2}, and the kinks of the priors.
 #' 3. The support is \eqn{\tau\ge0}, the range of \eqn{T} and the range of the share,
 #'    each a quadratic inequality in \eqn{s} that holds at zero.
-#'    `.quadratic_limits()` gives the nearest roots on both sides.
+#'    `.quadratic_limits()` gives the nearest roots on both sides. The range of the share
+#'    applies only with an open term.
 #' 4. Under removal with a closed term the declared total is larger than the realized one and the
 #'    declared share is larger than the realized one. Their lower limits \eqn{T_l} and \eqn{R_l} hold for some
 #'    variance of the closed terms if \eqn{\tau^2\ge T_l^2(1-R_u)} and
-#'    \eqn{\tau^2\le T_u^2(1-R_l)}.
+#'    \eqn{\tau^2\le T_u^2(1-R_l)}. The first one always holds if \eqn{R_u=1}.
 #'
 #' @section What must not change:
 #' The center and scale only choose a coordinate for the integration. The limits are
@@ -1340,14 +1341,16 @@ bt_total_budget_line <- function(budget, draws, direction, open = names(budget$t
   all <- rowSums(!open[, terms, drop = FALSE]) == 0
   removed <- budget$remove & !all
   constant <- function(x) cbind(rep(x, nrow(draws)), 0, 0)
+  # A limit that always holds is left out, because a rounding error would make it positive.
+  some <- rowSums(open[, terms, drop = FALSE]) > 0
   if (budget$total$lower > 0) {
-    limits <- c(limits, list(removed * (residual - constant(budget$total$lower^2 * (1 - budget$share$upper))) + (1 - removed) * (total - constant(budget$total$lower^2))))
+    limits <- c(limits, list(removed * (budget$share$upper < 1) * (residual - constant(budget$total$lower^2 * (1 - budget$share$upper))) + (1 - removed) * (total - constant(budget$total$lower^2))))
   }
   if (budget$total$upper < Inf) limits <- c(limits, list(cbind(rep(budget$total$upper^2, nrow(draws)), 0, 0) - total))
-  if (budget$share$upper < 1) limits <- c(limits, list(budget$share$upper * total - explained))
+  if (budget$share$upper < 1) limits <- c(limits, list(some * (budget$share$upper * total - explained)))
   if (budget$share$lower > 0) {
     # Without a term that leaves its part to the residual
-    known <- if (budget$redistribute) rowSums(open[, terms, drop = FALSE]) > 0 else all
+    known <- if (budget$redistribute) some else all
     limits <- c(limits, list(known * (explained - budget$share$lower * total)))
     if (budget$total$upper < Inf) limits <- c(limits, list(removed * (constant(budget$total$upper^2 * (1 - budget$share$lower)) - residual)))
   }
@@ -1467,8 +1470,10 @@ bt_total_budget_plan <- function(budget, x, draws, direction, open, log_kernel, 
       i <- i[use]
       value <- value[use]
       states <- if (is.matrix(open)) open[i, , drop = FALSE] else open
-      # A single moving coordinate has the value without the rounding error of 'x'.
-      moved <- draws[i, , drop = FALSE] - x[i] * direction[i, , drop = FALSE] + value * direction[i, , drop = FALSE]
+      # A coordinate that is a multiple of 'x' has the same multiple of the value, without a rounding error.
+      offset <- draws[i, , drop = FALSE] - x[i] * direction[i, , drop = FALSE]
+      offset[abs(offset) <= 4 * .Machine$double.eps * abs(draws[i, , drop = FALSE])] <- 0
+      moved <- offset + value * direction[i, , drop = FALSE]
       prior <- bt_total_budget_density(budget, moved, states)
       out[use] <- prior + log_kernel(i, value) + log_slope(i, u[use])
       out

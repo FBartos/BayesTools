@@ -928,20 +928,57 @@ test_that("the conditional densities of a removed share agree with integration o
   expect_equal(exp(density(c(-1, 0, .1, 0, -.1), NULL, NULL))[c(1, 2, 4, 5)], c(0, 1, 1, 0) * 4 * stats::dnorm(0, 0, .5), tolerance = 1e-5)
 })
 
+test_that("a coefficient does not cross the gap around zero of a share with a lower limit", {
+  design <- bt_design(~ x, data.frame(x = c(-1, 1, -1, 1)), scale = FALSE)
+  for (action in c("absorb", "redistribute", "remove")) {
+    budget <- bt_total_budget(design, prior_R2(prior("beta", list(1, .5), list(1e-8, 1)), inclusion = .5, gate_action = action), prior("beta", list(2, 1)))
+    x <- c(.25, .75, -.75)
+    line <- bt_total_budget_line(budget, cbind(mu_x = x, tau = .0003), cbind(mu_x = rep(1, 3), tau = 0), "x")
+    expect_true(all(x[1:2] + line[1:2, "lower"] > 0) && x[3] + line[3, "upper"] < 0)
+  }
+})
+
+test_that("the lower limit of a total with a share up to one is dropped only if an excluded share leaves the model", {
+  design <- bt_design(~ x + z, data.frame(x = c(-1, 1, -1, 1), z = c(-1, -1, 1, 1)), scale = FALSE)
+  open <- cbind(x = c(FALSE, TRUE, TRUE), z = c(FALSE, FALSE, TRUE), tau = TRUE)
+  draws <- cbind(mu_x = c(0, .15, .12), mu_z = c(0, 0, .09), tau = .4)
+  for (action in c("absorb", "redistribute", "remove")) {
+    budget <- bt_total_budget(design, prior_R2(inclusion = .5, gate_action = action), prior("uniform", list(.25, 1)))
+    plan <- bt_total_budget_plan(budget, 1.3 * draws[, "tau"], draws, cbind(mu_x = 0, mu_z = 0, tau = rep(1 / 1.3, 3)), open,
+                                 function(i, value) numeric(length(i)), lower = 0)
+    # The explained variance is .15^2 in the last two models.
+    expected <- if (action == "remove") c(0, 0, .2) else c(.25, .2, .2)
+    expect_equal(plan$limits$lower, 1.3 * expected, tolerance = 1e-12)
+    expect_identical(plan$limits$lower == 0, expected == 0)
+  }
+})
+
 test_that("the density of a residual SD integrates to one if it is infinite at zero", {
   design <- bt_design(~ x, data.frame(x = c(-1, 0, 1, 2)))
-  set.seed(1)
-  for (shape in c(.1, .5)) for (unit in list(NULL, 1, 1.3, 2)) {
-    scale <- if (is.null(unit)) 1 else unit
-    budget <- bt_total_budget(design, prior_R2(inclusion = .5, gate_action = "remove"), prior("gamma", list(shape, 1)),
-                              unit_variance = if (!is.null(unit)) list(ids = "g", node = "unitVariance", log_value = function(draws) 2 * log(draws[, "g"])))
-    tau <- stats::rgamma(50, shape) * sqrt(stats::runif(50)) / scale
-    plan <- bt_total_budget_plan(budget, tau, cbind(mu_x = 0, tau = tau, g = scale), cbind(mu_x = 0, tau = rep(1, 50)), character(),
+  # The density of weight * tau with an excluded term, where the share has a uniform prior up to 'upper'
+  check <- function(shape, upper = 1, unit = 1, weight = 1, n = 50) {
+    budget <- bt_total_budget(design, prior_R2(prior("beta", list(1, 1), list(0, upper)), inclusion = .5, gate_action = "remove"), prior("gamma", list(shape, 1)),
+                              unit_variance = list(ids = "g", node = "unitVariance", log_value = function(draws) 2 * log(draws[, "g"])))
+    tau <- stats::rgamma(n, shape) / unit * sqrt(1 - upper * stats::runif(n))
+    plan <- bt_total_budget_plan(budget, weight * tau, cbind(mu_x = 0, tau = tau, g = unit), cbind(mu_x = 0, tau = rep(1 / weight, n)), character(),
                                  function(i, value) numeric(length(i)), lower = 0)
+    expect_identical(range(plan$limits$lower), c(0, 0))
     at <- c(.05, .2)
-    exact <- vapply(at, function(t) stats::integrate(function(q) 2 * stats::dgamma(t / q, shape), 0, 1, rel.tol = 1e-9)$value, 0)
-    expect_equal(bt_ordinate(plan, at / scale)$values / scale, exact, tolerance = 1e-4)
+    exact <- vapply(at, function(t) stats::integrate(function(q) 2 / upper * stats::dgamma(t / q, shape), sqrt(1 - upper), 1, rel.tol = 1e-9)$value, 0)
+    expect_equal(bt_ordinate(plan, at * weight / unit)$values * weight / unit, exact, tolerance = 1e-4)
   }
+  set.seed(1)
+  for (shape in c(.1, .5)) for (unit in c(1, 1.3, 3)) check(shape, unit = unit)
+  for (upper in c(.5, .8)) for (unit in c(1, 1.3)) check(.1, upper, unit, n = 100)
+  for (weight in c(1.3, 3)) check(.1, weight = weight)
+  # A total with a positive lower limit, where a share up to one still lets the residual reach zero
+  budget <- bt_total_budget(design, prior_R2(prior("beta", list(1, .05)), inclusion = .5, gate_action = "remove"), prior("uniform", list(.25, 1)))
+  tau <- stats::runif(100, .25, 1) * sqrt(stats::rbeta(100, .05, 1))
+  plan <- bt_total_budget_plan(budget, 1.3 * tau, cbind(mu_x = 0, tau = tau), cbind(mu_x = 0, tau = rep(1 / 1.3, 100)), character(),
+                               function(i, value) numeric(length(i)), lower = 0)
+  expect_identical(range(plan$limits$lower), c(0, 0))
+  at <- c(.05, .2)
+  expect_equal(bt_ordinate(plan, 1.3 * at)$values * 1.3, .1 * at^-.9 * (1 - .25^.9) / (.75 * .9), tolerance = 1e-4)
 })
 
 test_that("the prior of a total without the shares of excluded terms is exact near zero", {
