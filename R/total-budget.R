@@ -38,7 +38,7 @@
 #' \eqn{j} over the rows of the design, but with equal weights of all levels of a factor with
 #' meandif or orthonormal contrasts (`.r2_basis()`), \eqn{u_j} a uniform
 #' direction on the unit sphere of its \eqn{d_j} columns, and \eqn{g_j} its
-#' inclusion. Under removal
+#' inclusion. Under absorption
 #' \deqn{V_j=T^2R\,g_j\phi_j,\qquad \beta_j=\sqrt{V_j}\,M_j^{-1/2}u_j,\qquad \tau^2=T^2-\sum_jV_j.}
 #' Under redistribution \eqn{g_j\phi_j/\sum_lg_l\phi_l} replaces \eqn{g_j\phi_j}
 #' if a term is open. So \eqn{\beta_j^\top M_j\beta_j=V_j} exactly, and
@@ -67,7 +67,7 @@
 #'
 #' @section What must not change:
 #' The prior of \eqn{T} does not depend on the terms, their number or their
-#' gates. Removal gives the share of an excluded term to the residual, so that the
+#' gates. The residual absorbs the share of an excluded term, so that the
 #' included terms keep their priors. The covariances between terms are not part of
 #' \eqn{T}.
 #'
@@ -109,6 +109,9 @@ bt_total_budget <- function(design, r2, total, inclusion = 1, total_inclusion = 
   if (!is.null(r2$weights) || !identical(r2$share, prior("beta", list(1, 1)))) {
     .total_unavailable("The division of a total SD has no 'share' or 'weights'.")
   }
+  if (identical(r2$gate_action, "remove")) {
+    .total_unavailable("With gate_action = 'remove' the total SD would shrink with every excluded term and lose its prior. Use 'absorb', which leaves the share to the residual SD, or 'redistribute'.")
+  }
   if (!is.null(r2$total_inclusion)) .total_unavailable("State the inclusion of the total SD by its own prior, not by 'total_inclusion'.")
   alpha <- r2$concentration
   if (is.null(names(alpha))) alpha <- stats::setNames(rep(alpha, length(own)), own)
@@ -118,7 +121,7 @@ bt_total_budget <- function(design, r2, total, inclusion = 1, total_inclusion = 
   basis <- lapply(stats::setNames(nm = own), function(term) .r2_basis(design, term, weights, "exact"))
   budget <- structure(list(id = id, total = total, share = r2$total, alpha = alpha[own], terms = terms, total_inclusion = total_inclusion,
                  weights = weights,
-                 redistribute = r2$gate_action == "redistribute" && any(terms < 1), columns = columns, basis = basis,
+                 redistribute = identical(r2$gate_action, "redistribute") && any(terms < 1), columns = columns, basis = basis,
                  ids = c(unlist(columns, use.names = FALSE), id)), class = "bt_total_budget")
   if (!is.null(unit_variance)) {
     fields <- c("ids", "node", "log_value")
@@ -349,7 +352,7 @@ bt_total_budget_part <- function(model, multiple = NULL, ids = character()) {
 #' term given \eqn{T>0}. Without an open term the share is zero.
 #'
 #' @section Derivation:
-#' 1. Under redistribution \eqn{R^*=R}. Under removal \eqn{R^*=RX} with
+#' 1. Under redistribution \eqn{R^*=R}. Under absorption \eqn{R^*=RX} with
 #'    \eqn{X=\sum_jg_j\phi_j}, see `.budget_share_density()`.
 #' 2. The weight is one minus the probability that all terms are closed while the
 #'    total is open, divided by `total_inclusion`. It is one if a term is always open.
@@ -1065,7 +1068,7 @@ bt_total_budget_draws <- function(budget, draws) {
 #'    multiplies the density by \eqn{\sqrt c}.
 #'
 #' @section What must not change:
-#' Under removal \eqn{f_{R^*}} depends on the closed terms. A closed total has no
+#' Under absorption \eqn{f_{R^*}} depends on the closed terms. A closed total has no
 #' continuous coordinate and returns zero on the log scale. Variances below
 #' \eqn{10^{-16}\tau^2} are raised to it, because the density at coefficients of zero
 #' can be zero, infinite or depend on the path.
@@ -1384,7 +1387,7 @@ bt_total_budget_plan <- function(budget, x, draws, direction, open, log_kernel, 
 #'    density of the angle behaves as \eqn{a^{2c-1}}, which is bounded for
 #'    \eqn{c\ge1/2} up to a logarithm if both factors of \eqn{R^*} have the order 1/2.
 #'    The other end is analogous.
-#' 4. Under removal \eqn{f_{R^*}} depends on the open terms, whose
+#' 4. Under absorption \eqn{f_{R^*}} depends on the open terms, whose
 #'    concentrations define the strata.
 #' 5. IWMDE uses the normalized conditional density, as in `bt_total_budget_plan()`.
 #'
@@ -1498,7 +1501,7 @@ bt_total_budget_polar <- function(budget, part = c("total", "R2"), draws, open, 
 #'
 #' @section Derivation:
 #' 1. Without closed terms or under redistribution \eqn{R^*=R}.
-#' 2. Under removal \eqn{R^*=RX} with
+#' 2. Under absorption \eqn{R^*=RX} with
 #'    \eqn{X=\sum_{j\in S}\phi_j\sim\mathrm{Beta}(a,b)}, where \eqn{a} and \eqn{b} are
 #'    the sums of the concentrations of the open and closed terms. \eqn{X}
 #'    and \eqn{R} are independent, so that

@@ -12,7 +12,7 @@ prior_R2(
   concentration = 1,
   share = prior("beta", list(1, 1)),
   inclusion = NULL,
-  gate_action = c("remove", "redistribute"),
+  gate_action = NULL,
   total_inclusion = NULL,
   kernel = "exact",
   dilution = 0,
@@ -55,7 +55,10 @@ in \code{terms}. They take precedence over \code{inclusion}.}
 
 \item{gate_action}{What happens to the share of an excluded term. With
 \code{"remove"} its variance leaves the model and the included terms keep
-their priors. With \code{"redistribute"} the included terms divide the whole
+their priors. With \code{"absorb"} the residual variance takes the share, so that
+the total stays as it is. This needs a prior of the total variance, as in \code{\link[=bt_total_budget]{bt_total_budget()}},
+where it is the default and \code{"remove"} is unavailable. Otherwise the default is
+\code{"remove"}. With \code{"redistribute"} the included terms divide the whole
 total in proportion to their shares, and the only included part of a term
 with a fixed and a random part has its whole share. The variances of every
 model then have the prior that they have without the excluded terms.}

@@ -311,7 +311,10 @@ NULL
 #'   in `terms`. They take precedence over `inclusion`.
 #' @param gate_action What happens to the share of an excluded term. With
 #'   `"remove"` its variance leaves the model and the included terms keep
-#'   their priors. With `"redistribute"` the included terms divide the whole
+#'   their priors. With `"absorb"` the residual variance takes the share, so that
+#'   the total stays as it is. This needs a prior of the total variance, as in [bt_total_budget()],
+#'   where it is the default and `"remove"` is unavailable. Otherwise the default is
+#'   `"remove"`. With `"redistribute"` the included terms divide the whole
 #'   total in proportion to their shares, and the only included part of a term
 #'   with a fixed and a random part has its whole share. The variances of every
 #'   model then have the prior that they have without the excluded terms.
@@ -398,10 +401,13 @@ NULL
 #' @order 1
 prior_R2 <- function(total = prior("beta", list(1,1)), concentration = 1,
                      share = prior("beta", list(1,1)), inclusion = NULL,
-                     gate_action = c("remove", "redistribute"), total_inclusion = NULL, kernel = "exact", dilution = 0,
+                     gate_action = NULL, total_inclusion = NULL, kernel = "exact", dilution = 0,
                      weights = NULL) {
   if (!.law_scalar(dilution) || dilution < 0) .law_error("Use finite nonnegative dilution.")
-  gate_action <- match.arg(gate_action)
+  actions <- c("absorb", "remove", "redistribute")
+  if (!is.null(gate_action) && !(is.character(gate_action) && length(gate_action) == 1L && gate_action %in% actions)) {
+    .law_error("Choose 'absorb', 'remove' or 'redistribute' for 'gate_action'.")
+  }
   .probability_law(total, "total", scalar = FALSE, open = TRUE)
   if (is.list(share) && !inherits(share, "bt_law")) {
     if (!length(share) || !.valid_ids(names(share))) .law_error("Name the prior of every share by its term.")

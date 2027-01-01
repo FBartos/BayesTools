@@ -21,7 +21,7 @@ $`j=1,\ldots,k`$. Let $`M_j`$ be the variance matrix of the columns of term
 $`j`$ over the rows of the design, but with equal weights of all levels of a factor with
 meandif or orthonormal contrasts ([`.r2_basis()`](dot-r2_basis.md)), $`u_j`$ a uniform
 direction on the unit sphere of its $`d_j`$ columns, and $`g_j`$ its
-inclusion. Under removal
+inclusion. Under absorption
 
 ```math
 V_j=T^2R\,g_j\phi_j,\qquad \beta_j=\sqrt{V_j}\,M_j^{-1/2}u_j,\qquad \tau^2=T^2-\sum_jV_j.
@@ -56,7 +56,7 @@ At $`T=0`$ all coefficients and $`\tau`$ are zero.
 ## What must not change
 
 The prior of $`T`$ does not depend on the terms, their number or their
-gates. Removal gives the share of an excluded term to the residual, so that the
+gates. The residual absorbs the share of an excluded term, so that the
 included terms keep their priors. The covariances between terms are not part of
 $`T`$.
 
