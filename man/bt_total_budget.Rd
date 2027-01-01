@@ -88,9 +88,9 @@ With the total \eqn{T}, the share \eqn{R^2} and the Dirichlet parts
 \eqn{\phi_j}{phi_j}, term \eqn{j} explains the variance \eqn{T^2 R^2 \phi_j}{T^2 R^2 phi_j}
 over the rows of the design, with equal weights of all levels of a factor with meandif or
 orthonormal contrasts as in a balanced design, and the residual variance is \eqn{T^2 (1 - R^2)}{T^2 (1 - R^2)}. The
-coefficients of a term have a uniform direction given this variance. The part of
-an excluded term belongs to the residual with \code{gate_action = "remove"} and
-to the included terms with \code{"redistribute"}.
+coefficients of a term have a uniform direction given this variance. By default the
+residual absorbs the part of an excluded term (\code{gate_action = "absorb"}). With
+\code{"redistribute"} the included terms divide it.
 
 Pass the declaration as \code{budget} to \code{\link{bt_regression}()}, where
 \code{id} is an auxiliary coordinate. The elements \code{priors} and

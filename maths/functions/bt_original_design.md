@@ -36,7 +36,8 @@ Completion introduces no new parameters or priors.
 
 ## Decisions
 
-None recorded
+* `2026-10-26-one-predictor-scale-per-summary`
+* `2026-10-26-unavailable-original-units-are-missing`
 
 ## Checks
 

@@ -27,7 +27,7 @@ Here $`\phi`$ is the division of $`R^*`$ between the open terms.
    density of the angle behaves as $`a^{2c-1}`$, which is bounded for
    $`c\ge1/2`$ up to a logarithm if both factors of $`R^*`$ have the order 1/2.
    The other end is analogous.
-4. Under removal $`f_{R^*}`$ depends on the open terms, whose
+4. Under absorption $`f_{R^*}`$ depends on the open terms, whose
    concentrations define the strata.
 5. IWMDE uses the normalized conditional density, as in [`bt_total_budget_plan()`](bt_total_budget_plan.md).
 

@@ -51,7 +51,7 @@ no density and applies no model-specific multiplier.
 
 ## Decisions
 
-None recorded
+`2026-10-26-one-predictor-scale-per-summary`
 
 ## Checks
 

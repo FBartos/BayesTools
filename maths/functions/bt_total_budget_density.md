@@ -45,7 +45,7 @@ multiplies the density by $`\sqrt c`$.
 
 ## What must not change
 
-Under removal $`f_{R^*}`$ depends on the closed terms. A closed total has no
+Under absorption $`f_{R^*}`$ depends on the closed terms. A closed total has no
 continuous coordinate and returns zero on the log scale. Variances below
 $`10^{-16}\tau^2`$ are raised to it, because the density at coefficients of zero
 can be zero, infinite or depend on the path.

@@ -385,6 +385,9 @@ bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list()
   # Without a part that can be included, the total has no effect and no gate.
   if (all(leaves$probability == 0)) r2["total_inclusion"] <- list(NULL)
   gated <- leaves$probability > 0 & leaves$probability < 1
+  if (identical(r2$gate_action, "absorb")) {
+    .r2_stop("With gate_action = 'absorb' the residual takes the share of excluded terms, which needs a prior of the total variance. Use 'remove' or 'redistribute'.")
+  }
   redistribute <- identical(r2$gate_action, "redistribute") && any(leaves$probability < 1)
   columns <- lapply(stats::setNames(nm = names(terms)), function(unit) which(design$terms == unit))
   coordinates <- lapply(columns, function(j) if (length(j)) paste0("coefficient", before + j))
