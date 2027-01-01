@@ -346,16 +346,6 @@ test_that("effects switch with proposals from an approximate likelihood", {
   sites <- setNames(lapply(parameters, function(id) list(node = id, id = id, role = "parameter", scale = 1)), parameters)
   program <- function(...) bt_sampler_program(model, list(list(method = "FactorSlice", nodes = parameters)), sites, effects = effects(...))
 
-  # A designated trade also runs between its regular turns.
-  shares <- function(pair = NULL) {
-    working <- list(y = y, mean = "mu[]", precision = "precision[]")
-    working$frequent <- pair
-    fit <- bt_fit(program(working), chains = 1L, sample = 40L, burnin = 0L, adapt = 500L, seed = 53L)
-    as.matrix(fit$population)[, "share"]
-  }
-  expect_true(any(shares() != shares(c(1L, 3L))))
-  expect_error(shares(c(1L, 1L)), "two different leaves")
-
   grid <- expand.grid(tau = (seq_len(50L) - .5)/16, share = (seq_len(20L) - .5)/20, split = (seq_len(20L) - .5)/20)
   variance <- grid$tau^2*cbind(grid$share, (1 - grid$share)*grid$split, (1 - grid$share)*(1 - grid$split))
   prior <- dnorm(grid$tau)*dbeta(grid$share, 1, 2)*dbeta(grid$split, 2, 1.5)

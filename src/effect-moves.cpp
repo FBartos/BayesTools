@@ -32,7 +32,6 @@
 #include <functional>
 #include <limits>
 #include <numeric>
-#include <optional>
 #include <stdexcept>
 #include <string>
 
@@ -191,7 +190,6 @@ class EffectMoves {
     std::unique_ptr<GraphView> view;
   };
   std::vector<Trade> trades_;
-  std::optional<std::size_t> frequent_;
   std::vector<std::pair<std::size_t, int>> replacements_;  // pair and the side that switches
   std::vector<std::size_t> periods_;                       // of the replacements
   std::vector<Vec> trade_widths_;
@@ -1019,10 +1017,7 @@ public:
           nodes.push_back(own.gate);
         }
         own.view = view(nodes);
-        if (own.view) {
-          if (block.leaf == plan_.frequent_sampled && m == plan_.frequent_integrated) frequent_ = trades_.size();
-          trades_.push_back(std::move(own));
-        }
+        if (own.view) trades_.push_back(std::move(own));
       }
     }
     if (!plan_.y.empty()) for (std::size_t k = 0; k < plan_.pairs.size(); ++k) for (int side = 0; side < 2; ++side) {
@@ -1072,10 +1067,7 @@ public:
       const auto move = pair.same ? &EffectMoves::exchange : &EffectMoves::transfer;
       run(pair_views_[k].get(), [&] { (this->*move)(pair, *pair_views_[k], chain, rng, pair_widths_[chain][k], adapt); });
     }
-    // Keep the rotation of replacements and trades. The designated
-    // trade runs once in every sweep, including its own turns.
-    auto run_trade = [&](std::size_t k) { trade(trades_[k], chain, rng, trade_widths_[chain][k], adapt); };
-    bool extra = frequent_.has_value();
+    // These evaluate the likelihood, so an update makes only one of them.
     const std::size_t turn = steps_[chain]/2;
     if (!replacements_.empty() && (trades_.empty() || steps_[chain] % 2)) {
       const std::size_t k = turn % replacements_.size();
@@ -1083,10 +1075,8 @@ public:
       if (turn/replacements_.size() % periods_[k] == 0) replace(plan_.pairs[own.first], own.second, *pair_views_[own.first], chain, rng);
     } else if (!trades_.empty()) {
       const std::size_t k = turn % trades_.size();
-      run_trade(k);
-      if (frequent_ == k) extra = false;
+      trade(trades_[k], chain, rng, trade_widths_[chain][k], adapt);
     }
-    if (extra) run_trade(*frequent_);
     checked = checks_[chain].back()++ < 20;
     run(tree_view_.get(), [&] { redraw(*tree_view_, chain, rng); });
   }
