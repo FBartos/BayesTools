@@ -16,11 +16,13 @@ one column per likelihood. Row \code{k} has the likelihood of draw \code{draw[k]
 of a row with an effect, divided by the SD of the row.}
 
 \item{weights}{Likelihood powers of the rows, one by default. A matrix has one column of powers per likelihood, for example
-with zeros for the rows that a likelihood lacks.}
+with zeros for the rows that a likelihood lacks. Supply it if the likelihoods have different rows and there are several effects,
+because the first nodes follow these powers.}
 }
 \value{
 A list with \code{values}, a matrix of log averages with one row per draw and one column per
-likelihood, and \code{error}, a matrix of their standard errors, or zeros for one effect.
+likelihood, and \code{error}, a matrix of their standard errors, or zeros for one effect. A likelihood that is zero at all
+nodes has the log average \code{-Inf}, as the positive part of a mean that is always negative.
 }
 \description{
 Integrate shared standard normal effects out of a likelihood at each posterior draw.

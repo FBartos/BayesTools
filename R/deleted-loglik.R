@@ -14,13 +14,20 @@
 #' @section Derivation:
 #' 1. `bt_deleted_rows` evaluates both integrands at the same nodes \eqn{a+kh} of the trapezoidal rule. The second sum leaves out
 #'    the term of row \eqn{i}. Terms of \eqn{\log f_i} without \eqn{z} cancel except in row \eqn{i}, and `rest()` adds them.
-#' 2. Newton steps from `start`, each at most five SDs \eqn{P^{-1/2}}, give a node \eqn{a} near the maximum of the first log
-#'    integrand. Its curvature there is \eqn{-P}, and \eqn{P} is at least one. The step is \eqn{h=\min\{.84P^{-1/2},.7/\max_j(|M_j|/s_j)\}}, as in `bt_averaged_loglik()`.
+#' 2. Newton steps from `start`, each at most three prior SDs and halved until the integrand does not decrease, give a
+#'    node \eqn{a} near a maximum of the first log integrand. Its curvature there is \eqn{-P}, and \eqn{P} is at least one.
+#'    The step is \eqn{h=\min\{.84P^{-1/2},.7/\max_j(|M_j|/s_j)\}}, as in `bt_averaged_loglik()`.
 #'    Here \eqn{s_j} is the unit in which \eqn{f_j} changes with its location: the scale \eqn{\sigma} of Student errors,
-#'    \eqn{1/\mathrm{disc}} of ordered categories, and one for a log, logit or similar link.
-#' 3. Nodes are added on each side until every integrand decreases and is below \eqn{e^{-20}} of its maximum.
-#' 4. The weights of `nodes` are the normalized second integrand, so that they average any function of \eqn{z} over
-#'    \eqn{p(z\mid y_{-i})}.
+#'    \eqn{1/\mathrm{disc}} of ordered categories, \eqn{\sqrt{y/\mathrm{shape}}} of an inverse Gaussian response if it is below
+#'    one, and one for most log or logit links. With \eqn{N} trials in total, \eqn{\{1-\exp(-e^x)\}^N} changes within
+#'    \eqn{1/\log N}, and \eqn{\Phi(x)^N} within \eqn{1/\sqrt{2\log N}}.
+#' 3. A product of densities without a concave logarithm can have several modes. Each lies between zero and the values of
+#'    \eqn{z} at which single rows peak, and the nodes cover all of these within ten prior SDs.
+#' 4. Nodes are added on each side until every integrand decreases and is below \eqn{e^{-20}} of its maximum.
+#' 5. The weights of `nodes` are the normalized second integrand, so that they average functions of \eqn{z} over
+#'    \eqn{p(z\mid y_{-i})}. With a log link the square of the mean is proportional to \eqn{e^{2M_iz}}, and the rule of step 4 also
+#'    applies to its product with the second integrand.
+#' 6. Poisson and logit rows depend on \eqn{z} through \eqn{e^{c_j+M_jz}}, which changes by a constant factor between nodes.
 #'
 #' @section What must not change:
 #' Both integrals use the same nodes, and the placement of the nodes has no effect on the target.
@@ -59,8 +66,9 @@ NULL
 #' All observations share one effect, but their loadings can differ. Any normal effects of a group have this form
 #' if `z` is the total effect of one observation, and `center` has the part of the other effects that is independent of it.
 #'
-#' The integrals use the trapezoidal rule with a step that resolves the density of every observation, and the
-#' nodes extend until the integrands are negligible.
+#' The integrals use the trapezoidal rule. Its step follows the scale on which the densities change, and the
+#' nodes extend until the integrands are negligible. Errors are typically below .001. The nodes suffice for averages
+#' of the response's mean and its square, and of probabilities, but not for every function of `z`.
 #'
 #' @returns A matrix of scores with one row per deleted observation and one column per draw. With `nodes`, a list with
 #' these `values`, the nodes `z` (nodes by draws), and their `weights` (deleted observations by draws by nodes),
@@ -94,10 +102,10 @@ bt_deleted_loglik <- function(y, family, center, loading, deleted = seq_along(y)
     law <- length(.row_families) + match(family, .latent_families)
     own <- list(negbinomial = "shape", student = c("sigma", "nu"))[[family]]
     binomial <- family %in% c("logit", "probit")
-    if (!is.numeric(y) || any(!is.finite(y)) || family != "student" && any(y < 0 | y != floor(y))) .model_stop("Supply one response of the family per observation.")
+    if (!is.numeric(y) || any(!is.finite(y)) || family != "student" && any(y < 0 | y != floor(y) | y >= 1e9)) .model_stop("Supply one response of the family per observation, and counts below 1e9.")
     if (!is.null(size) && !binomial) .model_stop("Only a binomial likelihood has a 'size', the number of trials.")
     size <- .gaussian_vector(size, n, "size", positive = TRUE)
-    if (binomial && any(size != floor(size) | y > size)) .model_stop("Supply whole numbers of trials in 'size', no smaller than the responses.")
+    if (binomial && any(size != floor(size) | size >= 1e9 | y > size)) .model_stop("Supply whole numbers of trials in 'size', no smaller than the responses.")
     response <- list(y = as.double(y), size = size)
   } else {
     response <- .row_response(y, family, size)
@@ -119,7 +127,14 @@ bt_deleted_loglik <- function(y, family, center, loading, deleted = seq_along(y)
     storage.mode(x) <- "double"
     x
   })
+  if (family %in% .row_ordered) {
+    thresholds <- lapply(parameters[-1L], function(x) if (is.matrix(x)) x else matrix(x, n, draws, byrow = TRUE))
+    if (any(unlist(Map(`-`, thresholds[-1L], thresholds[-length(thresholds)])) <= 0)) .model_stop("Supply increasing thresholds.")
+  }
   storage.mode(center) <- storage.mode(loading) <- "double"
-  out <- .Call(C_bt_deleted_rows, as.integer(law), response$y, response$size, center, loading, as.double(start), encoded, as.integer(deleted), nodes)
+  out <- tryCatch(
+    .Call(C_bt_deleted_rows, as.integer(law), response$y, response$size, center, loading, as.double(start), encoded, as.integer(deleted), nodes),
+    error = function(e) .model_stop(conditionMessage(e))
+  )
   if (nodes) stats::setNames(out, c("values", "z", "weights")) else out[[1L]]
 }

@@ -50,8 +50,9 @@ with their normal effect integrated out. Leave-one-out cross-validation of gener
 All observations share one effect, but their loadings can differ. Any normal effects of a group have this form
 if \code{z} is the total effect of one observation, and \code{center} has the part of the other effects that is independent of it.
 
-The integrals use the trapezoidal rule with a step that resolves the density of every observation, and the
-nodes extend until the integrands are negligible.
+The integrals use the trapezoidal rule. Its step follows the scale on which the densities change, and the
+nodes extend until the integrands are negligible. Errors are typically below .001. The nodes suffice for averages
+of the response's mean and its square, and of probabilities, but not for every function of \code{z}.
 }
 \examples{
 # four counts with a shared effect with an SD of .5 or 1

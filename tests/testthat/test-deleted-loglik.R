@@ -47,11 +47,25 @@ test_that("scores of deleted observations match their definition for every famil
     cloglog = list(counts, function(x, j, s) {
       lchoose(trials[j], counts[j]) + (if (counts[j]) counts[j] * log(-expm1(-exp(x))) else 0) - (trials[j] - counts[j]) * exp(x)
     }, size = trials),
+    zero_inflated_negbinomial = list(counts, function(x, j, s) {
+      log(extra[s] * (counts[j] == 0) + (1 - extra[s]) * stats::dnbinom(counts[j], size = shape[s], mu = exp(x)))
+    }, parameters = list(shape = shape, zi = extra)),
+    hurdle_poisson = list(counts, function(x, j, s) {
+      if (counts[j] == 0) return(rep(log(extra[s]), length(x)))
+      log1p(-extra[s]) + stats::dpois(counts[j], exp(x), log = TRUE) - log(-expm1(-exp(x)))
+    }, parameters = list(hu = extra)),
     cumulative_logit = list(c(1, 2, 3, 3, 1), function(x, j, s) {
       bounds <- c(-Inf, tau[s, ], Inf)
       k <- c(1, 2, 3, 3, 1)[j]
       log(logistic(bounds[k + 1], c(1, 3)[s], x) - logistic(bounds[k], c(1, 3)[s], x))
-    }, size = 3, parameters = list(disc = c(1, 3), threshold1 = tau[, 1], threshold2 = tau[, 2]))
+    }, size = 3, parameters = list(disc = c(1, 3), threshold1 = tau[, 1], threshold2 = tau[, 2])),
+    cumulative_probit = list(c(1, 2, 3, 3, 1), function(x, j, s) {
+      bounds <- c(-Inf, tau[s, ], Inf)
+      k <- c(1, 2, 3, 3, 1)[j]
+      # the smaller tails keep their digits
+      side <- ifelse(x > bounds[k], -1, 1)
+      log(abs(stats::pnorm(side * (bounds[k + 1] - x)) - stats::pnorm(side * (bounds[k] - x))))
+    }, size = 3, parameters = list(disc = c(1, 1), threshold1 = tau[, 1], threshold2 = tau[, 2]))
   )
   center <- matrix(c(.3, -.2, .5, 0, 1.2), 5, 2)
   loading <- cbind(c(.5, .5, .8, -.3, 1), c(1.5, .2, .9, 0, .7))
@@ -89,5 +103,38 @@ test_that("invalid deletions are refused", {
   expect_error(bt_deleted_loglik(1:2, "poisson", center, center[, 1:2]), "'center' and 'loading'", class = "bt_invalid_model")
   expect_error(bt_deleted_loglik(1:2, "negbinomial", center, center), "'shape'", class = "bt_invalid_model")
   expect_error(bt_deleted_loglik(1:2, "poisson", center, center, deleted = 3), "'deleted'", class = "bt_invalid_model")
+  expect_error(bt_deleted_loglik(1:2, "cumulative_logit", center, center, size = 3, parameters = list(disc = rep(1, 3), threshold1 = rep(1, 3), threshold2 = rep(0, 3))),
+               "increasing", class = "bt_invalid_model")
+  expect_error(bt_deleted_loglik(1:2, "poisson", center + 800, center), "not representable", class = "bt_invalid_model")
   expect_error(bt_deleted_loglik(1:2, "logit", center, center, size = c(1, 1)), "trials", class = "bt_invalid_model")
+})
+
+test_that("the start does not matter for several modes and steep likelihoods", {
+  # two clusters of responses in one group
+  y <- rep(c(-1, 1), each = 6) + rep(c(-.05, -.03, -.01, .01, .03, .05), 2)
+  density <- function(x, j) stats::dt((y[j] - x) / .06, 4, log = TRUE) - log(.06)
+  out <- bt_deleted_loglik(y, "student", matrix(0, 12, 4), matrix(1, 12, 4), deleted = 1, start = c(-1, 0, 1, 4), parameters = list(sigma = rep(.06, 4), nu = rep(4, 4)))
+  expect_lt(max(abs(out - deleted_reference(density, numeric(12), rep(1, 12), 1)[["score"]])), 1e-3)
+  # an inverse Gaussian density falls steeply below its peak
+  y <- c(7.7, 8.9, 9.3)
+  density <- function(x, j) .5 * log(39.6 / (2 * pi * y[j]^3)) - 39.6 * (y[j] - exp(x))^2 / (2 * exp(2 * x) * y[j])
+  out <- bt_deleted_loglik(y, "inverse_gaussian", matrix(1.3, 3, 5), matrix(2.5, 3, 5), deleted = 1, start = c(-4, -1, .3, 1, 5), parameters = list(shape = rep(39.6, 5)))
+  expect_lt(max(abs(out - deleted_reference(density, rep(1.3, 3), rep(2.5, 3), 1)[["score"]])), 1e-3)
+})
+
+test_that("many trials with the same outcome have exact scores", {
+  n <- 500
+  cases <- list(cloglog = list(log(log(n)), function(x, j) n * log(-expm1(-exp(x)))), probit = list(2.9, function(x, j) n * stats::pnorm(x, log.p = TRUE)),
+                logit = list(log(n), function(x, j) n * stats::plogis(x, log.p = TRUE)))
+  for (family in names(cases)) for (shift in c(-.5, 0, 1)) {
+    center <- cases[[family]][[1L]] + shift
+    exact <- deleted_reference(cases[[family]][[2L]], center, 2, 1)[["score"]]
+    expect_lt(abs(bt_deleted_loglik(n, family, matrix(center), matrix(2), size = n) - exact), 1e-5)
+  }
+})
+
+test_that("nodes average the square of a mean with a log link", {
+  out <- bt_deleted_loglik(0, "poisson", matrix(-1), matrix(3), nodes = TRUE)
+  mean <- exp(-1 + 3 * out$z[, 1])
+  expect_equal(c(sum(out$weights * mean), sum(out$weights * mean^2)), exp(c(-1 + 4.5, -2 + 18)), tolerance = 1e-6)
 })

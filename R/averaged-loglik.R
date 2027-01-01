@@ -27,10 +27,12 @@
 #'    \deqn{e^{l_s(z_t)}\varphi(z_t)\Big/\frac1M\sum_mq_m(z_t).}
 #'    One law is the distribution \eqn{N(0,I)} of the effects, so that the ratios stay bounded for a bounded likelihood. The others
 #'    are first the working model of each column of `weights`, with 64 nodes each, and then have the weighted moments of the nodes for each
-#'    likelihood. The probabilities of \eqn{u_t} are the fractional parts of \eqn{t\sqrt{p_j}} with primes \eqn{p_j}, shifted by draw and law.
+#'    likelihood, once with their covariance and once with three times this covariance. Without the wider laws the tails of a likelihood
+#'    with publication weights are rarely sampled, and the averages are too small by more than their standard error shows. The probabilities of \eqn{u_t} are the fractional parts of \eqn{t\sqrt{p_j}} with primes \eqn{p_j}, with an irregular shift for each draw, law
+#'    and number of nodes (`.lattice_shift()`), so that the errors average out over draws.
 #'    The densities \eqn{q_m} have integral one. `.lattice_controls()` regresses the ratios on \eqn{q_m(z_t)/\frac1M\sum_mq_m(z_t)-1}, which have
 #'    mean zero, so that the average of a normal likelihood with the law \eqn{q_m} is exact.
-#'    Four interleaved parts of the nodes give the standard error, and draws with an error above .01 get 512 nodes, which double up to 4096 while the error is above .05.
+#'    Four interleaved parts of the nodes give the standard error, and draws with an error above .01 get 512 nodes, which double up to 4096 while the error is above .02.
 #'
 #' @section What must not change:
 #' All columns of `log_lik` use the same nodes. Each column has its own law in the mixture, because the likelihood without some rows can be
@@ -59,7 +61,8 @@ NULL
 #' @param loadings An array of draws by rows by effects, or a matrix for one effect: the change of the mean
 #'   of a row with an effect, divided by the SD of the row.
 #' @param weights Likelihood powers of the rows, one by default. A matrix has one column of powers per likelihood, for example
-#'   with zeros for the rows that a likelihood lacks.
+#'   with zeros for the rows that a likelihood lacks. Supply it if the likelihoods have different rows and there are several effects,
+#'   because the first nodes follow these powers.
 #'
 #' @details
 #' `residual`, `loadings` and `weights` describe a normal approximation to the likelihood. They only place the nodes of the
@@ -72,7 +75,8 @@ NULL
 #' and `error` is the standard error of each log average. Only effects that change the mean of a row are integrated.
 #'
 #' @returns A list with `values`, a matrix of log averages with one row per draw and one column per
-#' likelihood, and `error`, a matrix of their standard errors, or zeros for one effect.
+#' likelihood, and `error`, a matrix of their standard errors, or zeros for one effect. A likelihood that is zero at all
+#' nodes has the log average `-Inf`, as the positive part of a mean that is always negative.
 #'
 #' @seealso [bt_group_loglik()] for generalized linear models.
 #'
@@ -113,7 +117,7 @@ bt_averaged_loglik <- function(log_lik, residual, loadings, weights = NULL) {
   basis <- if (dim(loadings)[3L] == 1L) list(matrix(1, n, 1L)) else .effect_basis(loadings)
   if (!length(basis)) {
     value <- evaluate(matrix(0, n, dim(loadings)[3L]), seq_len(n))
-    return(list(values = value, error = 0 * value))
+    return(list(values = value, error = matrix(0, n, ncol(value))))
   }
   r <- length(basis)
   W <- lapply(basis, function(b) {
@@ -128,7 +132,7 @@ bt_averaged_loglik <- function(log_lik, residual, loadings, weights = NULL) {
     largest <- do.call(pmax, c(list(0), lapply(seq_len(ncol(residual)), function(i) abs(W[[1L]][, i]))))
     value <- .line_average(function(z, draw) evaluate(basis[[1L]][draw, , drop = FALSE] * z, draw),
                            product(W[[1L]], residual)[, 1L] / precision[, 1L], pmin(.84 / sqrt(do.call(pmax, as.data.frame(precision))), .7 / largest))
-    return(list(values = value, error = 0 * value))
+    return(list(values = value, error = matrix(0, n, ncol(value))))
   }
   P <- lapply(seq_len(r), function(i) lapply(seq_len(i), function(j) product(W[[i]], W[[j]]) + (i == j)))
   b <- lapply(W, product, residual)
@@ -178,7 +182,6 @@ bt_averaged_loglik <- function(log_lik, residual, loadings, weights = NULL) {
       draw <- draw[more]
     }
   }
-  if (any(sum == -Inf)) .model_stop("The average of a likelihood over the effects is not representable.")
   sum + log(step) - .5 * log(2 * pi)
 }
 
@@ -276,10 +279,16 @@ bt_averaged_loglik <- function(log_lik, residual, loadings, weights = NULL) {
   }
 }
 
-.lattice_average <- function(log_lik, laws, tolerance = .05, nodes = c(64L, 512L, 1024L, 2048L, 4096L)) {
+# Irregular shifts of the nodes by draw, law and number of nodes. Errors with regular shifts do not average out over draws.
+.lattice_shift <- function(draw, law, size, r) {
+  x <- sin(outer(draw * 12.9898 + law * 37.719 + size * 4.1414, seq_len(r) * 78.233, `+`)) * 43758.5453
+  x - floor(x)
+}
+
+.lattice_average <- function(log_lik, laws, tolerance = .02, nodes = c(64L, 512L, 1024L, 2048L, 4096L)) {
   n <- nrow(laws[[1L]]$center)
   r <- ncol(laws[[1L]]$center)
-  slope <- sqrt(.first_primes(2L * r))
+  slope <- sqrt(.first_primes(r))
   draw <- seq_len(n)
   identity <- array(rep(diag(r), each = n), c(n, r, r))
   prior <- .normal_law(matrix(0, n, r), identity, identity)
@@ -297,8 +306,8 @@ bt_averaged_loglik <- function(log_lik, residual, loadings, weights = NULL) {
     for (k in seq_len(size)) {
       t <- (k - 1L) %% each + 1L
       law <- mixture[[(k - 1L) %/% each + 1L]]
-      # Shifts by draw and law, and four interleaved parts
-      x <- outer(draw + .5 * ((k - 1L) %/% each), slope[r + seq_len(r)]) + rep(t * slope[seq_len(r)], each = n)
+      if (t == 1L) shift <- .lattice_shift(draw, (k - 1L) %/% each, size, r)
+      x <- shift + rep(t * slope[seq_len(r)], each = n)
       z <- law$center + .row_product(law$root, stats::qnorm(pmin(pmax(x - floor(x), 1e-12), 1 - 1e-12)))
       density <- lapply(mixture, function(law) -law$log_det - .5 * rowSums(.row_product(law$inverse, z - law$center)^2))
       total <- Reduce(.log_add, density) - log(length(mixture))
@@ -316,7 +325,9 @@ bt_averaged_loglik <- function(log_lik, residual, loadings, weights = NULL) {
     for (s in seq_len(columns)) {
       x <- matrix(terms[, s, ], n)
       largest <- do.call(pmax, lapply(seq_len(size), function(k) x[, k]))
-      if (any(largest == -Inf)) .model_stop("The average of a likelihood over the effects is not representable.")
+      # A column can be zero at all nodes, as a part of a moment. Its average is zero.
+      zero <- largest == -Inf
+      x[zero, ] <- largest[zero] <- 0
       weight <- exp(x - largest)
       mean <- rowMeans(weight)
       plain <- .lattice_mean(weight)
@@ -324,10 +335,10 @@ bt_averaged_loglik <- function(log_lik, residual, loadings, weights = NULL) {
       fitted <- .lattice_mean(weight - controls(weight - mean))
       use <- fitted$error < plain$error & fitted$mean > .1 * mean
       value <- ifelse(use, fitted$mean, plain$mean)
-      values[draw, s] <- largest + log(value)
+      values[draw, s] <- ifelse(zero, -Inf, largest + log(value))
       error[draw, s] <- ifelse(use, fitted$error, plain$error) / value
       # The errors of the first nodes are less certain.
-      poor <- poor | error[draw, s] > if (is.null(working)) tolerance else tolerance / 5
+      poor <- poor | error[draw, s] > if (is.null(working)) tolerance else tolerance / 2
       shares[[s]] <- weight / (size * mean)
     }
     if (!any(poor) || size >= nodes[length(nodes)]) break
@@ -338,7 +349,7 @@ bt_averaged_loglik <- function(log_lik, residual, loadings, weights = NULL) {
       share <- shares[[s]][poor, , drop = FALSE]
       at <- function(i) matrix(Z[poor, i, ], sum(poor))
       effective <- 1 / rowSums(share^2)
-      good <- error[draw[poor], s] < tolerance / 10
+      good <- error[draw[poor], s] < tolerance / 4
       new <- ifelse(good, 0, effective / (effective + 10 * r))
       center <- vapply(seq_len(r), function(i) rowSums(share * at(i)), numeric(sum(poor)))
       dim(center) <- c(sum(poor), r)
@@ -351,6 +362,8 @@ bt_averaged_loglik <- function(log_lik, residual, loadings, weights = NULL) {
       root <- .row_cholesky(S)
       .normal_law(center, root, .inverse_lower(root))
     })
+    # A wider copy of each law covers likelihoods with heavier tails than a normal one.
+    laws <- c(laws, lapply(laws, function(law) .normal_law(law$center, sqrt(3) * law$root, law$inverse / sqrt(3))))
     working <- NULL
     prior <- lapply(list(center = prior$center, root = prior$root, inverse = prior$inverse), function(x) if (length(dim(x)) == 3L) x[poor, , , drop = FALSE] else x[poor, , drop = FALSE])
     prior$log_det <- 0

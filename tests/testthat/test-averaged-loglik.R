@@ -132,5 +132,39 @@ test_that("rows without effects and invalid inputs", {
   expect_error(bt_averaged_loglik(function(z, draw) 1:2, matrix(0, 4, 1), matrix(1, 4, 1)), "one row of values", class = "bt_invalid_model")
   expect_error(bt_averaged_loglik(function(z, draw) numeric(), matrix(0, 4, 1), matrix(1, 4, 1)), "one row of values", class = "bt_invalid_model")
   expect_error(bt_averaged_loglik(function(z, draw) 0 * draw, matrix(0, 4, 1), matrix(1, 4, 1), cbind(1, 0)), "number of columns", class = "bt_invalid_model")
-  expect_error(bt_averaged_loglik(function(z, draw) -Inf + 0 * draw, matrix(0, 4, 1), matrix(1, 4, 1)), "not representable", class = "bt_invalid_model")
+})
+
+test_that("a likelihood that is zero at all nodes has a zero average", {
+  # The second column is a part of a moment. No effects, one effect and two effects that change the means
+  for (loadings in list(array(0, c(3, 2, 2)), matrix(1, 3, 2), array(rep(c(1, 0, .5, 1), each = 3), c(3, 2, 2)))) {
+    out <- bt_averaged_loglik(function(z, draw) cbind(-.5 * rowSums(z^2), -Inf), matrix(.3, 3, 2), loadings)
+    expect_true(all(out$values[, 2] == -Inf) && all(is.finite(out$values[, 1])) && all(is.finite(out$error)))
+  }
+})
+
+test_that("averages over four effects have little bias with strong publication weights", {
+  # Four independent cell means, so that the average is a product of integrals over one effect.
+  set.seed(1)
+  cell <- rep(1:4, each = 10)
+  se <- stats::runif(40, .09, .15)
+  cut <- se * stats::qnorm(.95)
+  sd <- sqrt(se^2 + .05^2)
+  loadings <- .24 * diag(4)[cell, ]
+  y <- stats::rnorm(40, .1 + drop(loadings %*% stats::rnorm(4)), sd)
+  hidden <- which(y < cut & stats::runif(40) > .05)
+  y[hidden] <- cut[hidden] + stats::rexp(length(hidden), 20)
+  row <- function(mean, i) {
+    stats::dnorm(y[i], mean, sd[i], log = TRUE) + log(ifelse(y[i] > cut[i], 1, .05)) - log(.05 + .95 * stats::pnorm(mean - cut[i], sd = sd[i]))
+  }
+  z <- seq(-10, 10, .005)
+  exact <- sum(vapply(1:4, function(k) {
+    l <- rowSums(vapply(which(cell == k), function(i) row(.1 + .24 * z, i), z)) + stats::dnorm(z, log = TRUE)
+    max(l) + log(sum(exp(l - max(l))) * .005)
+  }, 0))
+  out <- bt_averaged_loglik(function(z, draw) {
+    mean <- .1 + tcrossprod(z, loadings)
+    rowSums(vapply(1:40, function(i) row(mean[, i], i), numeric(length(draw))))
+  }, matrix((y - .1) / sd, 60, 40, byrow = TRUE), array(rep(loadings / sd, each = 60), c(60, 40, 4)))
+  expect_lt(abs(mean(out$values) - exact), .006)
+  expect_lt(sqrt(mean((out$values - exact)^2)), .03)
 })

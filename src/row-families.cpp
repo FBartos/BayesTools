@@ -70,110 +70,144 @@ extern "C" SEXP bt_deleted_rows(SEXP law, SEXP y, SEXP size, SEXP center, SEXP l
   const bool nodes = Rf_asLogical(keep) == TRUE;
   SEXP out = PROTECT(Rf_allocVector(VECSXP, 3));
   SET_VECTOR_ELT(out, 0, Rf_allocMatrix(REALSXP, static_cast<int>(count), static_cast<int>(draws)));
-  std::vector<std::vector<double>> at(nodes ? draws : 0), weight(nodes ? draws : 0);
-  std::size_t most = 0;
-  guarded([&] {
-    using bt::rows::Vec;
-    bt::deleted::Rows rows(Rf_asInteger(law), REAL(y), REAL(size), n, m);
-    Vec eta(n), term(n), value, top(count + 1), z;
-    for (std::size_t s = 0; s < draws; ++s) {
-      const double *c = REAL(center) + n*s, *M = REAL(loading) + n*s, origin = REAL(start)[s];
-      for (std::size_t j = 0; j < m; ++j) {
-        SEXP own_values = VECTOR_ELT(parameters, static_cast<int>(j));
-        const bool by_row = Rf_isMatrix(own_values);
-        for (std::size_t i = 0; i < n; ++i) rows.x[i*(m + 1) + j + 1] = REAL(own_values)[by_row ? i + n*s : s];
-      }
-      rows.update();
-      value.clear();
-      z.clear();
-      // log integrands at a node
-      const auto evaluate = [&](double node) {
-        for (std::size_t i = 0; i < n; ++i) eta[i] = c[i] + M[i]*node;
-        rows.values(eta.data(), term.data());
-        z.push_back(node);
-        value.resize(value.size() + count + 1);
-        double* last = value.data() + value.size() - count - 1;
-        bt::deleted::sums(term, INTEGER(own), count, last);
-        for (std::size_t k = 0; k <= count; ++k) last[k] -= .5*node*node;
-      };
-      // Newton steps from the start place the nodes near the maximum.
-      double widest = 0.;
-      for (std::size_t i = 0; i < n; ++i) widest = std::max(widest, std::abs(M[i])/rows.unit(i));
-      const double h = 1e-3/std::max(1., widest);
-      const auto joint = [&](double node) {
-        for (std::size_t i = 0; i < n; ++i) eta[i] = c[i] + M[i]*node;
-        rows.values(eta.data(), term.data());
-        double sum = -.5*node*node;
-        for (double v : term) sum += v;
-        return sum;
-      };
-      double middle_node = origin, precision = 1.;
-      for (int k = 0; k < 50; ++k) {
-        const double middle = joint(middle_node), below = joint(middle_node - h), above = joint(middle_node + h);
-        if (!std::isfinite(middle)) throw std::domain_error("The likelihood is not representable at the sampled effects.");
-        const double slope = (above - below)/(2.*h);
-        precision = (2.*middle - below - above)/(h*h);
-        if (!std::isfinite(precision) || !std::isfinite(slope)) {
-          precision = 1.;
-          break;
+  char message[512] = "";
+  {
+    // Every owner of memory ends before the error.
+    std::vector<std::vector<double>> at, weight;
+    std::size_t most = 0;
+    try {
+      using bt::rows::Vec;
+      at.resize(nodes ? draws : 0);
+      weight.resize(nodes ? draws : 0);
+      bt::deleted::Rows rows(Rf_asInteger(law), REAL(y), REAL(size), n, m);
+      bt::deleted::Integrand integrand(rows, INTEGER(own), count, n);
+      // averages of the squared mean need nodes where the likelihood is negligible
+      const std::size_t moments = nodes && rows.log_link() ? count : 0, width = count + 1;
+      double trials = 0.;
+      for (std::size_t i = 0; i < n; ++i) trials += REAL(size)[i];
+      trials = std::max(1., std::log(trials));
+      Vec value, z, last(width), top(width + moments), before(width + moments), now(width + moments);
+      for (std::size_t s = 0; s < draws; ++s) {
+        const double *c = REAL(center) + n*s, *M = REAL(loading) + n*s;
+        for (std::size_t j = 0; j < m; ++j) {
+          SEXP own_values = VECTOR_ELT(parameters, static_cast<int>(j));
+          const bool by_row = Rf_isMatrix(own_values);
+          for (std::size_t i = 0; i < n; ++i) rows.x[i*(m + 1) + j + 1] = REAL(own_values)[by_row ? i + n*s : s];
         }
-        precision = std::max(precision, 1.);
-        // in units of the SD of the normal approximation
-        const double move = std::max(-5., std::min(5., slope/std::sqrt(precision)));
-        middle_node += move/std::sqrt(precision);
-        if (std::abs(move) < .3) break;
-      }
-      const double step = std::min(.84/std::sqrt(precision), .7/std::max(widest, 1e-300));
-      value.clear();
-      z.clear();
-      evaluate(middle_node);
-      std::copy(value.begin(), value.end(), top.begin());
-      for (int side = -1; side < 2; side += 2) {
-        std::size_t last = 0;
-        for (int k = 1;; ++k) {
-          if (k > 50000) throw std::domain_error("The likelihood is too narrow for its average over an effect.");
-          evaluate(middle_node + side*k*step);
-          const std::size_t now = z.size() - 1;
-          bool more = false;
-          for (std::size_t j = 0; j <= count; ++j) {
-            const double v = value[now*(count + 1) + j];
-            top[j] = std::max(top[j], v);
-            more = more || v > top[j] - 20. || v > value[last*(count + 1) + j];
+        rows.update();
+        integrand.set(c, M);
+
+        // Newton steps from the start place the first node near a maximum.
+        double widest = 0.;
+        for (std::size_t i = 0; i < n; ++i) widest = std::max(widest, std::abs(M[i])/rows.unit(i, trials));
+        const double h = 1e-3/std::max(1., widest);
+        double center_node = REAL(start)[s], precision = 1., height = integrand.joint(center_node);
+        if (!std::isfinite(height)) throw std::domain_error("The likelihood is not representable at the start of an integral.");
+        for (int k = 0; k < 100; ++k) {
+          double slope;
+          integrand.derivatives(center_node, height, h, slope, precision);
+          if (!std::isfinite(precision) || !std::isfinite(slope)) {
+            precision = 1.;
+            break;
           }
-          last = now;
-          if (!more) break;
+          precision = std::max(precision, 1.);
+          // in units of the SD of the normal approximation
+          const double move = slope/std::sqrt(precision);
+          if (std::abs(move) < .05) break;
+          double part = std::max(-3., std::min(3., slope/precision)), next = height;
+          int half = 0;
+          for (; half < 40; ++half, part *= .5) {
+            next = integrand.joint(center_node + part);
+            if (next >= height) break;
+          }
+          if (half == 40) break;
+          center_node += part;
+          height = next;
+          if (!half && std::abs(move) < .3) break;
         }
+        const double step = std::min(.84/std::sqrt(precision), .7/std::max(widest, 1e-300));
+
+        // Nodes between all possible modes are needed.
+        double low = center_node, high = center_node;
+        if (rows.several_modes()) {
+          const double bound = std::max(10., std::abs(center_node) + 5.);
+          const auto cover = [&](double x) {
+            low = std::min(low, x);
+            high = std::max(high, x);
+          };
+          cover(0.);
+          for (std::size_t i = 0; i < n; ++i) {
+            const double x = M[i] != 0. ? (rows.peak(i) - c[i])/M[i] : 0.;
+            if (std::abs(x) <= bound) cover(x);
+          }
+        }
+
+        value.clear();
+        z.clear();
+        integrand.begin(center_node, step);
+        const auto evaluate = [&](double node, int direction) {
+          integrand.next(node, direction, last.data());
+          z.push_back(node);
+          value.insert(value.end(), last.begin(), last.end());
+          std::copy(last.begin(), last.end(), now.begin());
+          for (std::size_t k = 0; k < moments; ++k) now[width + k] = last[k + 1] + 2.*M[INTEGER(own)[k] - 1]*node;
+        };
+        integrand.side();
+        evaluate(center_node, 0);
+        top = now;
+        const Vec first = now;
+        for (int side = -1; side < 2; side += 2) {
+          integrand.side();
+          before = first;
+          for (int k = 1;; ++k) {
+            if (k > 50000) throw std::domain_error("The likelihood is too narrow for its average over an effect.");
+            const double node = center_node + side*k*step;
+            evaluate(node, side);
+            bool more = side < 0 ? node > low : node < high;
+            for (std::size_t j = 0; j < now.size(); ++j) {
+              top[j] = std::max(top[j], now[j]);
+              more = more || now[j] > top[j] - 20. || now[j] > before[j];
+            }
+            before = now;
+            if (!more) break;
+          }
+        }
+
+        // log sums over the nodes
+        const std::size_t size_z = z.size();
+        Vec sum(width, 0.);
+        for (std::size_t q = 0; q < size_z; ++q) for (std::size_t k = 0; k < width; ++k) sum[k] += std::exp(value[q*width + k] - top[k]);
+        for (std::size_t k = 0; k < count; ++k) {
+          const std::size_t i = INTEGER(own)[k] - 1;
+          REAL(VECTOR_ELT(out, 0))[k + count*s] = top[0] + std::log(sum[0]) - top[k + 1] - std::log(sum[k + 1]) + rows.rest(i);
+        }
+        if (!nodes) continue;
+        // Nodes that matter for any deletion, for the density of a deleted row, or for the square of its mean
+        for (std::size_t q = 0; q < size_z; ++q) {
+          bool use = false;
+          for (std::size_t k = 0; k < width; ++k) use = use || value[q*width + k] > top[k] - 18.;
+          for (std::size_t k = 0; k < moments; ++k) use = use || value[q*width + k + 1] + 2.*M[INTEGER(own)[k] - 1]*z[q] > top[width + k] - 18.;
+          if (!use) continue;
+          at[s].push_back(z[q]);
+          for (std::size_t k = 1; k < width; ++k) weight[s].push_back(std::exp(value[q*width + k] - top[k])/sum[k]);
+        }
+        most = std::max(most, at[s].size());
       }
-      // log sums over the nodes
-      const std::size_t size_z = z.size();
-      Vec sum(count + 1, 0.);
-      for (std::size_t q = 0; q < size_z; ++q) for (std::size_t k = 0; k <= count; ++k) sum[k] += std::exp(value[q*(count + 1) + k] - top[k]);
-      for (std::size_t k = 0; k < count; ++k) {
-        const std::size_t i = INTEGER(own)[k] - 1;
-        REAL(VECTOR_ELT(out, 0))[k + count*s] = top[0] + std::log(sum[0]) - top[k + 1] - std::log(sum[k + 1]) + rows.rest(i);
-      }
-      if (!nodes) continue;
-      // Nodes that matter for any deletion, or for the density of a deleted row
-      for (std::size_t q = 0; q < size_z; ++q) {
-        bool use = false;
-        for (std::size_t k = 0; k <= count; ++k) use = use || value[q*(count + 1) + k] > top[k] - 18.;
-        if (!use) continue;
-        at[s].push_back(z[q]);
-        for (std::size_t k = 1; k <= count; ++k) weight[s].push_back(std::exp(value[q*(count + 1) + k] - top[k])/sum[k]);
-      }
-      most = std::max(most, at[s].size());
+    } catch (const std::exception& e) {
+      std::snprintf(message, sizeof(message), "%s", e.what());
     }
-  });
-  if (nodes) {
-    SET_VECTOR_ELT(out, 1, Rf_allocMatrix(REALSXP, static_cast<int>(most), static_cast<int>(draws)));
-    SET_VECTOR_ELT(out, 2, Rf_alloc3DArray(REALSXP, static_cast<int>(count), static_cast<int>(draws), static_cast<int>(most)));
-    std::fill(REAL(VECTOR_ELT(out, 1)), REAL(VECTOR_ELT(out, 1)) + most*draws, 0.);
-    std::fill(REAL(VECTOR_ELT(out, 2)), REAL(VECTOR_ELT(out, 2)) + most*draws*count, 0.);
-    for (std::size_t s = 0; s < draws; ++s) for (std::size_t q = 0; q < at[s].size(); ++q) {
-      REAL(VECTOR_ELT(out, 1))[q + most*s] = at[s][q];
-      for (std::size_t k = 0; k < count; ++k) REAL(VECTOR_ELT(out, 2))[k + count*(s + draws*q)] = weight[s][q*count + k];
+    if (nodes && !message[0]) {
+      SET_VECTOR_ELT(out, 1, Rf_allocMatrix(REALSXP, static_cast<int>(most), static_cast<int>(draws)));
+      SET_VECTOR_ELT(out, 2, Rf_alloc3DArray(REALSXP, static_cast<int>(count), static_cast<int>(draws), static_cast<int>(most)));
+      std::fill(REAL(VECTOR_ELT(out, 1)), REAL(VECTOR_ELT(out, 1)) + most*draws, 0.);
+      std::fill(REAL(VECTOR_ELT(out, 2)), REAL(VECTOR_ELT(out, 2)) + most*draws*count, 0.);
+      for (std::size_t s = 0; s < draws; ++s) for (std::size_t q = 0; q < at[s].size(); ++q) {
+        REAL(VECTOR_ELT(out, 1))[q + most*s] = at[s][q];
+        for (std::size_t k = 0; k < count; ++k) REAL(VECTOR_ELT(out, 2))[k + count*(s + draws*q)] = weight[s][q*count + k];
+      }
     }
   }
+  if (message[0]) Rf_error("%s", message);
   UNPROTECT(1);
   return out;
 }

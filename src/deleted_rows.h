@@ -4,6 +4,8 @@
 #include "group_quadrature.h"
 #include "row_families.h"
 
+#include <limits>
+
 // Log density of a row given the other rows, averaged over one normal effect
 // of all rows. See `bt_deleted_loglik()` in R for the integrals and the rule.
 namespace bt {
@@ -62,12 +64,58 @@ public:
     }
   }
 
-  // The scale on which the density of row i changes with its location
-  double unit(std::size_t i) const {
-    if (latent_ ? family_ == reduced::Family::kStudent : law_ == rows::Law::kGaussian || law_ == rows::Law::kStudent) return sd(i);
-    if (!latent_ && (law_ == rows::Law::kCumulativeLogit || law_ == rows::Law::kCumulativeProbit)) return std::exp(-x[i*(m_ + 1) + 1]);
-    return 1.;
+  // The scale on which the density of row i changes with its location.
+  // 'total' is the log of the number of trials of all rows, at least one.
+  double unit(std::size_t i, double total) const {
+    if (latent_) {
+      if (family_ == reduced::Family::kProbit) return 1./std::sqrt(2.*total);
+      return family_ == reduced::Family::kStudent ? sd(i) : 1.;
+    }
+    const double second = m_ ? x[i*(m_ + 1) + 1] : 0.;
+    switch (law_) {
+    case rows::Law::kGaussian: case rows::Law::kStudent: return std::exp(second);
+    case rows::Law::kCumulativeLogit: case rows::Law::kCumulativeProbit: return std::exp(-second);
+    case rows::Law::kInverseGaussian: return std::min(1., std::sqrt(y_[i])*std::exp(-.5*second));
+    case rows::Law::kCloglog: return 1./total;
+    default: return 1.;
+    }
   }
+
+  // The location at which the density of row i peaks, for families whose
+  // products can have several modes. NaN without a peak.
+  double peak(std::size_t i) const {
+    const double none = std::numeric_limits<double>::quiet_NaN();
+    if (latent_) return family_ == reduced::Family::kStudent ? y_[i] : none;
+    switch (law_) {
+    case rows::Law::kStudent: return y_[i];
+    case rows::Law::kInverseGaussian: return std::log(y_[i]);
+    case rows::Law::kBeta: return y_[i] - size_[i];
+    case rows::Law::kBetaBinomial: return y_[i] > 0. && y_[i] < size_[i] ? std::log(y_[i]/(size_[i] - y_[i])) : none;
+    case rows::Law::kZeroInflatedPoisson: case rows::Law::kZeroInflatedNegBinomial: case rows::Law::kHurdleNegBinomial:
+      return y_[i] > 0. ? std::log(y_[i]) : none;
+    default: return none;
+    }
+  }
+
+  bool several_modes() const {
+    if (latent_) return family_ == reduced::Family::kStudent;
+    return law_ == rows::Law::kStudent || law_ == rows::Law::kInverseGaussian || law_ == rows::Law::kBeta || law_ == rows::Law::kBetaBinomial ||
+      law_ == rows::Law::kZeroInflatedPoisson || law_ == rows::Law::kZeroInflatedNegBinomial || law_ == rows::Law::kHurdleNegBinomial;
+  }
+
+  // Whether the mean of a row is the exponential of its location
+  bool log_link() const {
+    if (latent_) return family_ == reduced::Family::kPoisson || family_ == reduced::Family::kNegBinomial;
+    return law_ == rows::Law::kNegBinomial || law_ == rows::Law::kGamma || law_ == rows::Law::kInverseGaussian ||
+      (law_ >= rows::Law::kZeroInflatedPoisson && law_ <= rows::Law::kHurdleNegBinomial);
+  }
+
+  // Poisson and logit rows have terms y*eta - size*g(exp(eta)). Exponentials
+  // at equidistant nodes are products, without a call per node.
+  bool exponential() const { return latent_ && (family_ == reduced::Family::kPoisson || family_ == reduced::Family::kLogit); }
+  bool poisson() const { return family_ == reduced::Family::kPoisson; }
+  double response(std::size_t i) const { return y_[i]; }
+  double trials(std::size_t i) const { return size_[i]; }
 
 private:
   double sd(std::size_t i) const { return m_ > 1 || !latent_ ? std::exp(x[i*(m_ + 1) + 1]) : 1.; }
@@ -92,7 +140,8 @@ inline void sums(const std::vector<double>& term, const int* own, std::size_t si
   out[0] = total;
   for (std::size_t k = 0; k < size; ++k) {
     const std::size_t i = own[k] - 1;
-    if (std::isfinite(total)) {
+    // A difference of large terms has no digits.
+    if (term[i] > -1e6 && std::isfinite(total)) {
       out[k + 1] = total - term[i];
     } else {
       out[k + 1] = 0.;
@@ -100,6 +149,106 @@ inline void sums(const std::vector<double>& term, const int* own, std::size_t si
     }
   }
 }
+
+// The integrands of one draw: the log likelihood of all rows, or of all rows
+// but one, with the kernel -z^2/2 of the effect
+class Integrand {
+public:
+  Integrand(Rows& rows, const int* own, std::size_t count, std::size_t n) :
+    rows_(rows), own_(own), count_(count), n_(n), eta_(n), term_(n), level_(n), up_(n), down_(n) {}
+
+  // The locations c + M z of a draw
+  void set(const double* c, const double* M) { c_ = c; M_ = M; }
+
+  // Log integrand of all rows
+  double joint(double z) {
+    for (std::size_t i = 0; i < n_; ++i) eta_[i] = c_[i] + M_[i]*z;
+    rows_.values(eta_.data(), term_.data());
+    double sum = -.5*z*z;
+    for (double v : term_) sum += v;
+    return sum;
+  }
+
+  // Slope and negative curvature of the joint log integrand, whose value at z is 'middle'
+  void derivatives(double z, double middle, double h, double& slope, double& precision) {
+    if (rows_.exponential()) {
+      slope = -z;
+      precision = 1.;
+      for (std::size_t i = 0; i < n_; ++i) {
+        const double e = std::exp(c_[i] + M_[i]*z), p = rows_.poisson() ? e : e < 1e300 ? e/(1. + e) : 1.;
+        const double size = rows_.poisson() ? 1. : rows_.trials(i);
+        slope += M_[i]*(rows_.response(i) - size*p);
+        precision += M_[i]*M_[i]*size*(rows_.poisson() ? p : p*(1. - p));
+      }
+      return;
+    }
+    const double below = joint(z - h), above = joint(z + h);
+    slope = (above - below)/(2.*h);
+    precision = (2.*middle - below - above)/(h*h);
+  }
+
+  // Nodes from a + k h on continue from the exponentials at a.
+  void begin(double a, double h) {
+    if (!rows_.exponential()) return;
+    first_.resize(n_);
+    linear_ = across_ = 0.;
+    for (std::size_t i = 0; i < n_; ++i) {
+      first_[i] = std::exp(c_[i] + M_[i]*a);
+      up_[i] = std::exp(M_[i]*h);
+      down_[i] = 1./up_[i];
+      linear_ += rows_.response(i)*c_[i];
+      across_ += rows_.response(i)*M_[i];
+    }
+  }
+  void side() { if (rows_.exponential()) level_ = first_; }
+
+  // All integrands at the next node z in direction -1 or 1, or at the first node
+  void next(double z, int direction, double* out) {
+    bool fast = rows_.exponential();
+    if (fast) {
+      const double* ratio = direction > 0 ? up_.data() : down_.data();
+      if (direction) for (std::size_t i = 0; i < n_; ++i) level_[i] *= ratio[i];
+      double total = linear_ + across_*z;
+      if (rows_.poisson()) {
+        double sum = 0.;
+        for (std::size_t i = 0; i < n_; ++i) sum += level_[i];
+        total -= sum;
+      } else {
+        double product = 1.;
+        for (std::size_t i = 0; i < n_; ++i) {
+          const double v = 1. + level_[i], size = rows_.trials(i);
+          if (size == 1. && v < 1e100) {
+            product *= v;
+            if (product > 1e200) { total -= std::log(product); product = 1.; }
+          } else total -= size*std::log1p(level_[i]);
+        }
+        total -= std::log(product);
+      }
+      out[0] = total;
+      fast = std::isfinite(total);
+      for (std::size_t k = 0; fast && k < count_; ++k) {
+        const std::size_t i = own_[k] - 1;
+        const double term = rows_.response(i)*(c_[i] + M_[i]*z) - (rows_.poisson() ? level_[i] : rows_.trials(i)*std::log1p(level_[i]));
+        out[k + 1] = total - term;
+        fast = term > -1e6;
+      }
+    }
+    if (!fast) {
+      for (std::size_t i = 0; i < n_; ++i) eta_[i] = c_[i] + M_[i]*z;
+      rows_.values(eta_.data(), term_.data());
+      sums(term_, own_, count_, out);
+    }
+    for (std::size_t k = 0; k <= count_; ++k) out[k] -= .5*z*z;
+  }
+
+private:
+  Rows& rows_;
+  const int* own_;
+  std::size_t count_, n_;
+  const double *c_ = nullptr, *M_ = nullptr;
+  double linear_ = 0., across_ = 0.;
+  std::vector<double> eta_, term_, level_, up_, down_, first_;
+};
 
 }  // namespace deleted
 }  // namespace bt
