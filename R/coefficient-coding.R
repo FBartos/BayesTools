@@ -84,14 +84,18 @@
 #' 2. `"raw"` is the identity. A treatment or independent column is the
 #'    indicator of one level, so its coefficient belongs to that level.
 #'    Columns of other codings have no level and are numbered.
-#' 3. An ordered unit has increments \eqn{\beta_j=T s_j} with
+#' 3. Rows multiply `basis`, so that they apply to the fitted coefficients.
+#' 4. An ordered unit has increments \eqn{\beta_j=T s_j} with
 #'    \eqn{\sum_j s_j=1} in `units`. The row of ones gives the total
 #'    \eqn{\sum_j\beta_j=T}. The sampled shares \eqn{s_j} are listed in `shares`
-#'    with their monitors, because they are ratios of coefficients.
+#'    with their monitors, because they are ratios of coefficients. A basis that
+#'    only multiplies a unit by a constant keeps its shares. A change of the origin
+#'    adds other coefficients to the increments. They are then neither
+#'    \eqn{T s_j} nor shares of a total, and the unit reports its columns.
 #'
 #' @section What must not change:
-#' Multiply the draws of all coefficients jointly and in the units that are
-#' reported. A change of the origin moves coefficients between terms.
+#' Multiply the draws of all coefficients jointly. A change of the origin moves
+#' coefficients between terms.
 #'
 #' @section Decisions:
 #' `2027-01-01-two-modes-of-factor-summaries`
@@ -111,6 +115,9 @@ NULL
 #'   quantities only. The contrasts and priors of the model stay the same.
 #' @param units Structured prior units of these terms from `fit$model$structured$units`.
 #'   With `coding = "raw"` ordered terms have their total and shares.
+#' @param basis Matrix that maps fitted coefficients, its columns, to those of
+#'   `design`, its rows, such as the basis of [bt_original_design()]. By default
+#'   `design` is the fitted one.
 #'
 #' @details
 #' Square brackets contain a level and braces a design column. Centered
@@ -120,7 +127,11 @@ NULL
 #' their levels, `o[b]`, or the total `o{total}` and the shares `o[share: b]`.
 #' Interactions join the names of their predictors, as in `f[dif: a]:x`.
 #'
-#' @returns A list with the `matrix` of reported rows by design coefficients,
+#' In original units of centered predictors the coefficients of an ordered factor
+#' can include those of its interactions. They have no total and shares then, and
+#' the raw coding has the columns `o{1}`, the steps between adjacent levels.
+#'
+#' @returns A list with the `matrix` of reported rows by fitted coefficients,
 #'   their `labels` and `terms`, and the `cells` metadata of [bt_term_cells()].
 #'   `shares` lists the sampled shares of ordered terms with the names of their
 #'   draws, or is `NULL`.
@@ -130,18 +141,33 @@ NULL
 #' design <- bt_design(~ f * x, data, contrast = c(f = "meandif"))
 #' bt_coefficients(design)$labels
 #' bt_coefficients(design, "raw")$labels
-bt_coefficients <- function(design, coding = c("effects", "raw"), units = NULL) {
+bt_coefficients <- function(design, coding = c("effects", "raw"), units = NULL, basis = NULL) {
   .design_check(design)
   coding <- match.arg(coding)
   ids <- design$ids
+  if (is.null(basis)) {
+    basis <- diag(length(ids))
+    dimnames(basis) <- list(ids, ids)
+  }
+  if (!is.matrix(basis) || !is.numeric(basis) || any(!is.finite(basis)) || is.null(colnames(basis)) || !identical(rownames(basis), ids)) {
+    .model_stop("Supply a finite 'basis' with a named row for each coefficient of 'design' and a named column for each fitted coefficient.")
+  }
+  # Whether the basis multiplies the increments of a unit by one constant
+  scaled <- function(unit) {
+    own <- basis[unit$ids, , drop = FALSE]
+    inside <- colnames(basis) %in% unit$ids
+    if (sum(inside) != length(unit$ids) || any(own[, !inside] != 0)) return(FALSE)
+    own <- own[, unit$ids, drop = FALSE]
+    all(abs(own - diag(own[1L, 1L], length(unit$ids))) <= 1e-10 * abs(own[1L, 1L]))
+  }
   blocks <- lapply(unique(design$terms), function(term) {
     own <- ids[design$terms == term]
     if (coding == "effects") {
       term_cells <- bt_term_cells(design, term)
       return(list(matrix = term_cells$block, cells = term_cells$cells))
     }
-    ordered <- Filter(function(unit) unit$law$distribution == "ordered" && identical(unit$label, term), units)
-    if (!length(ordered)) {
+    ordered <- Filter(function(unit) unit$law$distribution == "ordered" && all(unit$ids %in% own), units)
+    if (!length(ordered) || !all(vapply(ordered, scaled, NA))) {
       return(list(matrix = diag(length(own)),
                   cells = do.call(rbind, Map(.column_axes, id = own, row = seq_along(own),
                                              MoreArgs = list(design = design, term = term)))))
@@ -166,8 +192,9 @@ bt_coefficients <- function(design, coding = c("effects", "raw"), units = NULL) 
   for (i in seq_along(blocks)) {
     matrix[offset[i] + seq_len(size[i]), design$terms == unique(design$terms)[i]] <- blocks[[i]]$matrix
   }
+  matrix <- matrix %*% basis
   labels <- bt_format_cell(cells)
-  dimnames(matrix) <- list(labels, ids)
+  rownames(matrix) <- labels
   list(matrix = matrix, labels = labels, terms = terms, cells = cells,
        shares = do.call(rbind, lapply(blocks, `[[`, "shares")))
 }
@@ -266,7 +293,8 @@ bt_random_units <- function(design) {
 #' 5. A change of the origin adds the coefficients of other terms to a level. In
 #'    `.same_variance()` the levels keep one SD if their weights have equal
 #'    lengths in every group of columns with a common SD and no covariances
-#'    between these groups enter. Otherwise the quantity is in `omitted`.
+#'    between these groups enter. Otherwise the SD and the multiple correlation are
+#'    in `omitted`.
 #'
 #' @section What must not change:
 #' The prior of \eqn{\sigma} belongs to the contrast columns in both codings.
@@ -308,9 +336,10 @@ NULL
 #'
 #' @returns `bt_random_coefficients()` returns a list with a record for each
 #'   quantity: its type (`"sd"`, `"cor"` or `"total"`), the names of the
-#'   coefficients in `term`, and the weights `left` and `right` of the fitted
-#'   coefficients. Its attribute `omitted` names the factors without a common
-#'   standard deviation. `bt_random_units()` returns the units of centered factors for
+#'   coefficients in `term`, the weights `left` and `right` of the fitted
+#'   coefficients, and the fitted columns `own` of each coefficient in `term`. Its
+#'   attribute `omitted` has the type and the names of the standard deviations and
+#'   multiple correlations that have no single value in these units. `bt_random_units()` returns the units of centered factors for
 #'   the argument `units` of [bt_covariance()].
 #' @seealso [bt_coefficients()], [bt_covariance()]
 #' @examples
@@ -343,7 +372,10 @@ bt_random_coefficients <- function(design, structure = c("us", "diag", "id"), co
     own
   })
   single <- vapply(elements, function(own) .same_variance(own$rows, groups, structure), NA)
-  sds <- lapply(elements[single], function(own) list(type = "sd", term = own$label, left = own$rows[1L, , drop = FALSE]))
+  sds <- lapply(elements[single], function(own) {
+    list(type = "sd", term = own$label, left = own$rows[1L, , drop = FALSE], own = list(own$columns))
+  })
+  omitted <- lapply(elements[!single], function(own) list(type = "sd", term = own$label))
   pairs <- list()
   for (j in seq_along(elements)) for (i in seq_len(j - 1L)) {
     left <- elements[[i]]
@@ -356,17 +388,20 @@ bt_random_coefficients <- function(design, structure = c("us", "diag", "id"), co
     for (a in seq_along(left$cells)) for (b in seq_along(right$cells)) {
       if (.zero_covariance(left$rows[a, ], right$rows[b, ], groups, structure)) next
       pairs[[length(pairs) + 1L]] <- list(type = "cor", term = c(left$cells[a], right$cells[b]),
-                                          left = left$rows[a, , drop = FALSE], right = right$rows[b, , drop = FALSE])
+                                          left = left$rows[a, , drop = FALSE], right = right$rows[b, , drop = FALSE],
+                                          own = list(left$columns, right$columns))
     }
     if (right$centered && length(left$columns) == 1L) {
       x <- basis[left$columns, , drop = FALSE]
       directions <- basis[right$columns, , drop = FALSE]
-      if (!.same_variance(directions, groups, structure, TRUE)) next
       if (all(apply(directions, 1L, .zero_covariance, y = x[1L, ], groups = groups, structure = structure))) next
-      pairs[[length(pairs) + 1L]] <- list(type = "total", term = c(left$label, right$label), left = x, right = directions)
+      total <- list(type = "total", term = c(left$label, right$label))
+      if (.same_variance(directions, groups, structure, TRUE)) {
+        pairs[[length(pairs) + 1L]] <- c(total, list(left = x, right = directions, own = list(left$columns, right$columns)))
+      } else omitted[[length(omitted) + 1L]] <- total
     }
   }
-  structure(c(sds, pairs), omitted = vapply(elements[!single], `[[`, "", "label"))
+  structure(c(sds, pairs), omitted = omitted)
 }
 
 #' @param quantity One record of `bt_random_coefficients()`.

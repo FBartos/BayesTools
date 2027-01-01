@@ -82,6 +82,15 @@ test_that("raw coefficients of ordered factors are their total and shares", {
   expect_equal(raw$matrix["g{total}", ], effects$matrix["g[c]", ])
   # Without the units of the prior the increments are numbered columns.
   expect_identical(bt_coefficients(design, "raw")$labels[2:3], c("g{1}", "g{2}"))
+  # Centering adds the interaction to the increments of g. Those of g:x only change their units.
+  original <- bt_original_design(design, d)
+  expect_false(all(original$basis[design$terms == "g", design$terms == "g:x"] == 0))
+  shifted <- bt_coefficients(original$design, "raw", model$structured$units, original$basis)
+  expect_identical(shifted$labels, c("intercept", "g{1}", "g{2}", "g{total}:x"))
+  expect_null(shifted$shares)
+  reported <- bt_coefficients(original$design, basis = original$basis)
+  expect_equal(reported$matrix, bt_coefficients(original$design)$matrix %*% original$basis)
+  expect_error(bt_coefficients(original$design, basis = unname(original$basis)), class = "bt_invalid_model")
 })
 
 test_that("random effects list every level and no correlation that is fixed", {
@@ -218,13 +227,15 @@ test_that("a change of units or origin keeps only the quantities that stay one n
   expect_true(all(c("sd(f)", "sd(f:x)") %in% quantity_names(rows)))
   plan <- bt_covariance(design$matrix, diag(nrow(d)), "diag", design = design, units = bt_random_units(design))
   expect_error(bt_random_law(rows[[match("sd(f)", quantity_names(rows))]], plan), class = "BayesTools_random_prior_unavailable")
-  expect_identical(attr(rows, "omitted"), character())
+  expect_identical(attr(rows, "omitted"), list())
 
   # Correlated effects of levels that are coded by indicators
   design <- bt_design(~ f + f:x, d, contrast = "meandif", random = TRUE, formula_parsing = "R")
   skip_if(nrow(bt_basis(design)) != length(design$ids))
   rows <- bt_random_coefficients(design, "us", basis = bt_basis(design))
-  expect_identical(attr(rows, "omitted"), "f")
+  omitted <- quantity_names(attr(rows, "omitted"))
+  expect_identical(omitted[[1L]], "sd(f)")
+  expect_true(all(startsWith(omitted[-1L], "total(")))
   expect_false("sd(f)" %in% quantity_names(rows))
   expect_true("sd(f)" %in% quantity_names(bt_random_coefficients(design, "us")))
 })
