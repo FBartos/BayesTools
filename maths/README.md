@@ -77,6 +77,14 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | --- | --- |
 | [`bt_term_cells()`](functions/bt_term_cells.md) | Contrasts of the cells of one term |
 
+## R/coefficient-coding.R
+
+| Name | Computes |
+| --- | --- |
+| [`bt_coefficients()`](functions/bt_coefficients.md) | Reported coefficients of a design |
+| [`bt_random_coefficients()`](functions/bt_random_coefficients.md) | Reported SDs and correlations of random coefficients |
+| [`bt_random_law()`](functions/bt_random_law.md) | Priors of reported random coefficients |
+
 ## R/covariance.R
 
 | Name | Computes |

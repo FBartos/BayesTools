@@ -48,7 +48,7 @@ test_that("bt_term_cells and bt_format_cell produce predictor-attached canonical
   }
 })
 
-test_that("bt_grid_cells and bt_resolve_cell handle canonical, reversed, numeric, and legacy selectors", {
+test_that("bt_grid_cells and bt_resolve_cell handle canonical, reversed and numeric selectors", {
   df <- expand.grid(
     alloc = factor(c("systematic", "alternate", "random"), levels = c("systematic", "alternate", "random")),
     rep   = 1:4
@@ -61,25 +61,22 @@ test_that("bt_grid_cells and bt_resolve_cell handle canonical, reversed, numeric
 
   target_row <- match("alloc[alternate]:ablat[-1SD]", gc$labels)
   target_val <- gc$cells$value[gc$cells$row == target_row & gc$cells$predictor == "ablat"]
-  # Canonical, spaced, reversed axis order, +1SD/mean aliases, and legacy forms all resolve cleanly
+  # Canonical, spaced, reversed axis order, +1SD and mean all resolve cleanly
   expect_identical(bt_resolve_cell("alloc[alternate]:ablat[-1SD]", gc$cells), target_row)
   expect_identical(bt_resolve_cell("alloc[alternate] : ablat[-1SD]", gc$cells), target_row)
   expect_identical(bt_resolve_cell("ablat[-1SD]:alloc[alternate]", gc$cells), target_row)
-  expect_identical(bt_resolve_cell("alloc:ablat[alternate,-1SD]", gc$cells), target_row)
-  expect_identical(bt_resolve_cell("alloc:ablat[alternate, -1SD]", gc$cells), target_row)
-  expect_identical(bt_resolve_cell("alloc:ablat[ablat=-1SD, alloc=alternate]", gc$cells), target_row)
   expect_identical(bt_resolve_cell(sprintf("alloc[alternate]:ablat[%.2f]", target_val), gc$cells), target_row)
   expect_identical(bt_resolve_cell("alloc[alternate]:ablat[mean]", gc$cells),
                    match("alloc[alternate]:ablat[0SD]", gc$labels))
   expect_identical(bt_resolve_cell("alloc[alternate]:ablat[+1SD]", gc$cells),
                    match("alloc[alternate]:ablat[1SD]", gc$labels))
 
-  # Reject dif: on treatment/marginal axes; reject legacy when aliases = FALSE
+  # Reject dif: on treatment/marginal axes and values that do not follow their predictor
   c_tr <- bt_term_cells(d, "alloc:ablat")
-  expect_identical(bt_resolve_cell("alloc:ablat[random]", c_tr$cells),
+  expect_identical(bt_resolve_cell("ablat:alloc[random]", c_tr$cells),
                    match("alloc[random]:ablat", c_tr$labels))
   expect_error(bt_resolve_cell("alloc[dif: random]:ablat", c_tr$cells), class = "BayesTools_cell_unknown")
-  expect_error(bt_resolve_cell("alloc:ablat[random]", c_tr$cells, aliases = FALSE), class = "BayesTools_cell_unknown")
+  expect_error(bt_resolve_cell("alloc:ablat[random]", c_tr$cells), class = "BayesTools_cell_unknown")
 
   # Ambiguous rounded numeric alias is refused
   amb_grid <- data.frame(

@@ -17,7 +17,7 @@ bt_format_cell(cells, style = c("canonical", "table"))
 
 bt_parse_cell(text)
 
-bt_resolve_cell(selector, cells, aliases = TRUE)
+bt_resolve_cell(selector, cells)
 }
 \arguments{
 \item{design}{A design object created by \code{\link{bt_design}}.}
@@ -33,8 +33,6 @@ bt_resolve_cell(selector, cells, aliases = TRUE)
 \item{style}{Output label format: \code{"canonical"} (colon-separated) or \code{"table"} (comma-separated).}
 
 \item{text, selector}{Single character cell selector string.}
-
-\item{aliases}{Logical; if \code{TRUE}, accept backward-compatible legacy trailing-bracket selectors in addition to canonical predictor-attached selectors.}
 }
 \value{
 \code{bt_term_cells()} and \code{bt_grid_cells()} return a list containing
@@ -44,13 +42,13 @@ summaries and the \code{term}. Term cells include the contrast \code{block} and 
 Such rows are omitted by default. Grid cells include the grid \code{data}
 and \code{table_labels}.
 \code{bt_format_cell()} returns a character vector of formatted cell labels.
-\code{bt_parse_cell()} returns the input \code{raw}, predictor-attached \code{axes} and
-a \code{legacy} interpretation when available. \code{bt_resolve_cell()} returns the matched integer row index
+\code{bt_parse_cell()} returns the input \code{raw} and its predictor-attached \code{axes}.
+\code{bt_resolve_cell()} returns the matched integer row index
 or signals a classed \code{BayesTools_cell_error}.
 }
 \description{
 Construct structured predictor-axis metadata for regression terms and
 marginal-means grids, format canonical predictor-attached labels (such as
 \code{alloc[random]:ablat} or \code{alloc[dif: random]:ablat}), and parse or
-resolve canonical and backward-compatible legacy cell selectors.
+resolve cell selectors.
 }

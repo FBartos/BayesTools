@@ -1,5 +1,5 @@
-# Canonical predictor-attached cell labels, structured cell metadata,
-# and backward-compatible selector resolution shared across BayesToolsVerse.
+# Canonical predictor-attached cell labels, structured cell metadata
+# and selector resolution shared across BayesToolsVerse.
 
 .bt_cell_stop <- function(message, class = "BayesTools_cell_input") {
   stop(errorCondition(message, class = c(class, "BayesTools_cell_error", "bt_error"), call = NULL))
@@ -210,6 +210,8 @@ bt_format_cell <- function(cells, style = c("canonical", "table")) {
       role <- as.character(sub$role[k])
       lvl <- sub$level[k]
       if (identical(role, "slope") || is.na(lvl)) return(pred)
+      if (identical(role, "column")) return(paste0(pred, "{", lvl, "}"))
+      if (identical(role, "share")) return(paste0(pred, "[share: ", .bt_quote_cell_token(lvl, is_dif = TRUE), "]"))
       is_dif <- identical(role, "dif")
       tok <- .bt_quote_cell_token(lvl, is_dif = is_dif)
       if (is_dif) paste0(pred, "[dif: ", tok, "]") else paste0(pred, "[", tok, "]")
@@ -260,7 +262,7 @@ NULL
 #' Construct structured predictor-axis metadata for regression terms and
 #' marginal-means grids, format canonical predictor-attached labels (such as
 #' `alloc[random]:ablat` or `alloc[dif: random]:ablat`), and parse or
-#' resolve canonical and backward-compatible legacy cell selectors.
+#' resolve cell selectors.
 #'
 #' @param design A design object created by \code{\link{bt_design}}.
 #' @param term Single character string naming a declared term in `design`.
@@ -269,7 +271,6 @@ NULL
 #' @param cells Structured cell metadata data frame with columns `row`, `axis`, `predictor`, `role`, `level`, `value` and `reference`.
 #' @param style Output label format: `"canonical"` (colon-separated) or `"table"` (comma-separated).
 #' @param text,selector Single character cell selector string.
-#' @param aliases Logical; if `TRUE`, accept backward-compatible legacy trailing-bracket selectors in addition to canonical predictor-attached selectors.
 #'
 #' @returns `bt_term_cells()` and `bt_grid_cells()` return a list containing
 #' canonical `labels`, structured `cells` metadata, `rows`
@@ -278,8 +279,8 @@ NULL
 #' Such rows are omitted by default. Grid cells include the grid `data`
 #' and `table_labels`.
 #' `bt_format_cell()` returns a character vector of formatted cell labels.
-#' `bt_parse_cell()` returns the input `raw`, predictor-attached `axes` and
-#' a `legacy` interpretation when available. `bt_resolve_cell()` returns the matched integer row index
+#' `bt_parse_cell()` returns the input `raw` and its predictor-attached `axes`.
+#' `bt_resolve_cell()` returns the matched integer row index
 #' or signals a classed `BayesTools_cell_error`.
 #' @name bt_cells
 #' @aliases bt_term_cells
@@ -500,8 +501,6 @@ bt_parse_cell <- function(text) {
   raw <- .bt_strip_backticks(trimws(text))
   raw <- trimws(raw)
 
-  # First check legacy single trailing bracket over a compound ':' term, e.g.
-  # "alloc:ablat[random]", "alloc:ablat[alternate, -1SD]", "f1:f2[f2=high,f1=low]".
   parts <- .bt_split_outside(raw, ":")
   parts <- vapply(parts, function(p) trimws(.bt_strip_backticks(p)), character(1L), USE.NAMES = FALSE)
   if (any(!nzchar(parts))) {
@@ -513,13 +512,7 @@ bt_parse_cell <- function(text) {
     .bt_cell_stop(paste0("Unbalanced or malformed brackets in cell selector '", text, "'."))
   }
 
-  has_br <- vapply(parsed_parts, `[[`, logical(1L), "has_bracket")
-  # Detect legacy compound form: >1 colon-separated axis AND ONLY the final axis
-  # has a bracket AND its bracket contains a comma, key=value, or belongs to a
-  # compound term when matching against non-last factor axes.
-  # Note: "alloc:ablat[random]" is syntactically identical to attached (slope alloc +
-  # bracketed ablat[random]), so we record BOTH interpretations cleanly!
-  axes_attached <- lapply(seq_along(parts), function(k) {
+  axes <- lapply(seq_along(parts), function(k) {
     pr <- parsed_parts[[k]]
     pred <- .bt_strip_backticks(pr$prefix)
     if (!pr$has_bracket) {
@@ -537,40 +530,9 @@ bt_parse_cell <- function(text) {
     list(predictor = pred, has_value = TRUE, value = uq2$value, dif = is_dif, quoted = uq2$quoted)
   })
 
-  legacy <- NULL
-  if (length(parts) >= 2L && !any(has_br[-length(parts)]) && isTRUE(has_br[length(parts)])) {
-    term_axes <- vapply(parsed_parts, function(p) .bt_strip_backticks(p$prefix), character(1L), USE.NAMES = FALSE)
-    inner <- parsed_parts[[length(parts)]]$inner
-    # Check comma-separated entries (outside quotes)
-    raw_items <- .bt_split_outside(inner, ",")
-    items <- lapply(raw_items, function(it) {
-      kv <- .bt_split_outside(it, "=")
-      if (length(kv) == 2L) {
-        key <- trimws(.bt_strip_backticks(kv[1L]))
-        uq <- .bt_unquote_token(kv[2L])
-        is_dif <- !uq$quoted && grepl("^dif:\\s*", uq$value)
-        val <- if (is_dif) .bt_unquote_token(sub("^dif:\\s*", "", uq$value))$value else uq$value
-        list(key = key, value = val, dif = is_dif, quoted = uq$quoted)
-      } else {
-        uq <- .bt_unquote_token(it)
-        is_dif <- !uq$quoted && grepl("^dif:\\s*", uq$value)
-        val <- if (is_dif) .bt_unquote_token(sub("^dif:\\s*", "", uq$value))$value else uq$value
-        list(key = NULL, value = val, dif = is_dif, quoted = uq$quoted)
-      }
-    })
-    legacy <- list(
-      term_axes = term_axes,
-      raw_inner = inner,
-      items = items,
-      all_named = all(vapply(items, function(it) !is.null(it$key), logical(1L))),
-      any_named = any(vapply(items, function(it) !is.null(it$key), logical(1L)))
-    )
-  }
-
   list(
     raw = text,
-    axes = axes_attached,
-    legacy = legacy
+    axes = axes
   )
 }
 
@@ -629,15 +591,12 @@ bt_parse_cell <- function(text) {
 
 #' @rdname bt_cells
 #' @order 5
-bt_resolve_cell <- function(selector, cells, aliases = TRUE) {
+bt_resolve_cell <- function(selector, cells) {
   if (!is.character(selector) || length(selector) != 1L || is.na(selector) || !nzchar(trimws(selector))) {
     .bt_cell_stop("Supply a nonempty character cell selector.")
   }
   if (!is.data.frame(cells) || !nrow(cells)) {
     .bt_cell_stop("No cells available to resolve selector against.", "BayesTools_cell_unknown")
-  }
-  if (!(isTRUE(aliases) || isFALSE(aliases))) {
-    .bt_cell_stop("Set 'aliases' to TRUE or FALSE.")
   }
 
   row_ids <- unique(cells$row)
@@ -680,74 +639,6 @@ bt_resolve_cell <- function(selector, cells, aliases = TRUE) {
     if (length(approx_rows) == 1L) return(approx_rows)
     if (length(approx_rows) > 1L) {
       .bt_cell_stop(paste0("Ambiguous numeric cell selector '", selector, "'. Matching canonical labels: ",
-                           paste(canon_labels[as.character(approx_rows)], collapse = ", "), "."),
-                    "BayesTools_cell_ambiguous")
-    }
-  }
-
-  # 3. Backward-compatible legacy single-trailing-bracket form
-  if (isTRUE(aliases) && !is.null(parsed$legacy)) {
-    leg <- parsed$legacy
-    if (leg$any_named && !leg$all_named) {
-      .bt_cell_stop(paste0("Mix of named and positional values in cell selector '", selector,
-                           "'. Use canonical labels such as: ", valid_msg, "."),
-                    "BayesTools_cell_input")
-    }
-    exact_rows <- integer(0)
-    approx_rows <- integer(0)
-    for (rid in row_ids) {
-      sub <- cells[cells$row == rid, , drop = FALSE]
-      sub <- sub[order(sub$axis), , drop = FALSE]
-      if (nrow(sub) != length(leg$term_axes) || !setequal(sub$predictor, leg$term_axes)) next
-      valued_idx <- which(sub$role != "slope")
-      if (!length(valued_idx)) next
-      if (leg$all_named) {
-        keys <- vapply(leg$items, `[[`, character(1L), "key")
-        if (anyDuplicated(keys) || length(keys) != length(valued_idx) ||
-            !setequal(keys, sub$predictor[valued_idx])) next
-        ord <- match(sub$predictor[valued_idx], keys)
-        statuses <- vapply(seq_along(valued_idx), function(k) {
-          it <- leg$items[[ord[k]]]
-          ax_sp <- list(predictor = sub$predictor[valued_idx[k]], has_value = TRUE,
-                        value = it$value, dif = it$dif, quoted = it$quoted)
-          .bt_match_axis_value(ax_sp, sub[valued_idx[k], , drop = FALSE])
-        }, character(1L))
-      } else {
-        # Positional legacy: match either full raw inner string (for single valued axis
-        # whose level may contain commas) or comma-split tuple aligned to valued axes in term order.
-        if (length(valued_idx) == 1L) {
-          uq <- .bt_unquote_token(leg$raw_inner)
-          is_dif <- !uq$quoted && grepl("^dif:\\s*", uq$value)
-          val <- if (is_dif) .bt_unquote_token(sub("^dif:\\s*", "", uq$value))$value else uq$value
-          ax_sp <- list(predictor = sub$predictor[valued_idx[1L]], has_value = TRUE,
-                        value = val, dif = is_dif, quoted = uq$quoted)
-          statuses <- .bt_match_axis_value(ax_sp, sub[valued_idx[1L], , drop = FALSE])
-        } else {
-          if (length(leg$items) != length(valued_idx)) next
-          # Enforce declared term order for positional tuples
-          if (!identical(sub$predictor, leg$term_axes)) next
-          statuses <- vapply(seq_along(valued_idx), function(k) {
-            it <- leg$items[[k]]
-            ax_sp <- list(predictor = sub$predictor[valued_idx[k]], has_value = TRUE,
-                          value = it$value, dif = it$dif, quoted = it$quoted)
-            .bt_match_axis_value(ax_sp, sub[valued_idx[k], , drop = FALSE])
-          }, character(1L))
-        }
-      }
-      if (all(statuses != "none")) {
-        if (all(statuses == "exact")) exact_rows <- c(exact_rows, rid)
-        else approx_rows <- c(approx_rows, rid)
-      }
-    }
-    if (length(exact_rows) == 1L) return(exact_rows)
-    if (length(exact_rows) > 1L) {
-      .bt_cell_stop(paste0("Ambiguous legacy cell selector '", selector, "'. Use a canonical label: ",
-                           paste(canon_labels[as.character(exact_rows)], collapse = ", "), "."),
-                    "BayesTools_cell_ambiguous")
-    }
-    if (length(approx_rows) == 1L) return(approx_rows)
-    if (length(approx_rows) > 1L) {
-      .bt_cell_stop(paste0("Ambiguous legacy cell selector '", selector, "'. Use a canonical label: ",
                            paste(canon_labels[as.character(approx_rows)], collapse = ", "), "."),
                     "BayesTools_cell_ambiguous")
     }
