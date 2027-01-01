@@ -1,4 +1,40 @@
-# Capture the column name, not its contents or its calling environment.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Population and weighting rule for publication
+#'
+#' Declare the selected law that the fitting package must normalize.
+#'
+#' @section Model and estimand of the publication event:
+#' Let \eqn{P_c} be the joint law of candidate results \eqn{Y} given the
+#' parameters and the realized sources \eqn{c} marked `condition`. For
+#' publication weight \eqn{W} the selected law is
+#' \deqn{P_c^*(dy)=W(y)P_c(dy)/Z_c,\qquad Z_c=E_{P_c}[W(Y)]>0.}
+#'
+#' @section Derivation:
+#' 1. The three source settings specify which effects and sampling errors
+#'    to average over in \eqn{P_c}. Retain the others as shifts. The known
+#'    sampling error is one vector including all its covariances.
+#' 2. For eligible indices \eqn{I} with weights \eqn{w_i} and publication
+#'    groups \eqn{B}, `weight_rule` chooses between
+#' \deqn{W_{\rm product}=\prod_{i\in I}w_i,\qquad
+#' W_{\rm best}=\prod_{B:B\cap I\ne\varnothing}w_{i_B},
+#' \quad i_B\in\arg\min_{i\in B\cap I}p_i.}
+#' 3. `group` stores a column name for the best rule. The product over
+#'    all indices is invariant to the partition. If all sources are fixed,
+#'    \eqn{Z_c=W(y)} and any positive weight cancels.
+#'
+#' @section What must not change:
+#' Publication groups do not imply independence. Zero acceptance leaves
+#' the law undefined. This function returns the declaration only.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-phase-ab-contracts.R` checks the stored choices.
+#' @name selection_model
+#' @noRd
+NULL
 #' Declare the publication event and its population
 #'
 #' Specify which sources of variation to integrate in the selection

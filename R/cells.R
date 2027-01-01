@@ -218,6 +218,43 @@ bt_format_cell <- function(cells, style = c("canonical", "table")) {
   }, character(1L))
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Contrasts of the cells of one term
+#'
+#' Map fitted coordinates to effects and slopes on the declared axes.
+#'
+#' @section Model and estimand of term cells:
+#' For coefficients \eqn{\beta} of `term` in `bt_design()`, return `block`
+#' \eqn{B} such that \eqn{B\beta} gives the unshifted contribution at each
+#' factor combination per unit of the selected numeric basis product.
+#' A reference row is zero for every \eqn{\beta}.
+#'
+#' @section Derivation:
+#' 1. Use the product in `.design_matrix()` before the column shift.
+#'    Enumerate factor levels and columns of wide numeric axes in `grid`.
+#'    For coordinate \eqn{j}, read positions \eqn{k_{jv}} from `design$columns`.
+#' 2. At row \eqn{r}, multiply the factor entries of `.design_codes()`
+#'    and select the requested numeric columns.
+#' \deqn{B_{rj}=\prod_{v\in F}C_v[\ell_{rv},k_{jv}]
+#' \prod_{v\in W}\mathbf{1}(k_{jv}=k_{rv}).}
+#'    Here \eqn{F} contains the factors and \eqn{W} the wide axes.
+#'    Empty products give one for the intercept and scalar slopes.
+#' 3. `is_ref` tests \eqn{\sum_j |B_{rj}|=0}. Omit such rows unless
+#'    `keep_reference` is true.
+#'
+#' @section What must not change:
+#' Use the stored positions even if the same factor has several codings.
+#' These rows describe one term. Other terms can contribute at a reference level.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-cells.R` and `tests/testthat/test-maths-gaussian-joint.R`.
+#' @name bt_term_cells
+#' @noRd
+NULL
 #' Predictor-attached cell labels and structured cell resolution
 #'
 #' Construct structured predictor-axis metadata for regression terms and
@@ -369,6 +406,7 @@ bt_term_cells <- function(design, term, keep_reference = FALSE) {
   )
 }
 
+# See bt_grid() for the settings from which the labels are made.
 #' @rdname bt_cells
 #' @order 2
 bt_grid_cells <- function(design, term, data = NULL) {
