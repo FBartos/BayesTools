@@ -867,8 +867,9 @@ public:
   }
 
   // Unit direction of the innovations that shifts the predictor by a constant,
-  // for `Effects::approximate()`. Empty if the term has none or if the map in
-  // `ones_` uses an axis without an innovation, which only costs the refresh.
+  // for `Effects::approximate()`. Empty if the term has none, if the map
+  // in `ones_` uses an axis without an innovation or if an axis follows from
+  // earlier ones. The last two only cost the refresh.
   Vec level(std::size_t b, const Vec& A) const {
     const reduced::RowTerm& t = rows_.terms[b];
     const std::size_t q = t.axes;
