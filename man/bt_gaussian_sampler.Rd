@@ -143,24 +143,22 @@ partition, in the order of the random terms. With one sweep, no
 redistribution and no joint gate weights, the sampler draws each variance
 with its inclusion indicator, integrating over the group effects. The
 intercepts must either all be compulsory or have independent inclusion
-probabilities of one half. For one random intercept and one slope, the
+probabilities of one half. During Poisson adaptation the sampler updates
+the shares and indicators separately before the shared variance. The
+joint steps begin before burn-in. For one random intercept and one slope, the
 slope unit may instead have \code{weights = character()} and a gate with
 prior probability one half. Its loading row keeps the current correlation
 when the variance and gate change.
 
 For a negative binomial model with one of the nested intercepts per
 observation, \code{components} can include \code{observation = TRUE}.
-With an inverse gamma shape prior and a normal intercept on the predictor
-scale, a Metropolis step exchanges variance between the observation effect
+With an inverse gamma shape prior and an ungated, untruncated normal
+intercept on the predictor scale, a Metropolis step exchanges variance between the observation effect
 and the reciprocal shape, allowing its indicator to change. The likelihood
 includes the proposed intercept and observation effects.
 
-Extending a fit with these component updates or reusing its sampler
-plan requires a version of BayesTools that supports the updates. Older
-versions cannot sample the component weights or indicators in that plan.
-
 In a Bernoulli regression without inclusion indicators, with one random
-intercept, a direct normal prior on the intercept and one coefficient
+intercept, a direct untruncated normal prior on the intercept and one coefficient
 per fixed budget unit, a joint Metropolis step uses the Gaussian
 likelihood with group effects integrated out. The step that rescales
 the budget also moves the intercept.

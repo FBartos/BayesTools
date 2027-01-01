@@ -8,7 +8,7 @@ the likelihood in [`bt_regression()`](bt_regression.md).
 | --- | --- |
 | Function | `bt_gaussian()` in [R/gaussian.R](../../R/gaussian.R) |
 | Refers to | [`bt::reduced::reduce()`](bt__reduced__reduce.md), [`bt_gaussian_effects()`](bt_gaussian_effects.md), [`bt_gaussian_loglik()`](bt_gaussian_loglik.md), [`bt_regression()`](bt_regression.md) |
-| Referred to by | [`bt::reduced::reduce()`](bt__reduced__reduce.md), [`bt_gaussian_effects()`](bt_gaussian_effects.md), [`bt_gaussian_loglik()`](bt_gaussian_loglik.md), [`bt_latent_gaussian()`](bt_latent_gaussian.md), [`bt_regression()`](bt_regression.md) |
+| Referred to by | [`.sampler_rows()`](dot-sampler_rows.md), [`bt::reduced::reduce()`](bt__reduced__reduce.md), [`bt_gaussian_effects()`](bt_gaussian_effects.md), [`bt_gaussian_loglik()`](bt_gaussian_loglik.md), [`bt_gaussian_sampler()`](bt_gaussian_sampler.md), [`bt_latent_gaussian()`](bt_latent_gaussian.md), [`bt_regression()`](bt_regression.md) |
 | Name also occurs in | `.gaussian_check()`, `src/gaussian-nodes.cpp`, `src/gaussian_reduced.h` |
 
 ## Model and estimand of the Gaussian reduction

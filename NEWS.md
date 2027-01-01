@@ -1,10 +1,8 @@
-# BayesTools 1.0.0.9024
+# BayesTools 1.0.0.9025
 
 - Refit analyses with the matching BayesTools and RoBMA releases.
 - Run parallel chains in threads instead of new R processes.
-- Sample the variances and inclusion indicators of nested random intercepts and individual slopes together.
-- Update negative binomial dispersion jointly with the variance of observation-level intercepts.
-- Draw the coefficients jointly in single Bernoulli models with one random intercept.
+- Update related variances, indicators and coefficients together in eligible logistic and count mixed models.
 
 - Specify models, joint draws and contrasts using the new BayesTools interfaces.
 - Fit ordered predictors and shared shrinkage priors and evaluate their marginal likelihoods.

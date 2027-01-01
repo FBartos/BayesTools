@@ -357,11 +357,38 @@ inline void reduce(const Plan& d, const double* loadings, double* out) {
   constant[1] = w.logdet;
 }
 
-// Whether rounding leaves digits of the precisions of the coefficients, of
-// which random effects with large SDs take away almost everything
+constexpr double kPrecisionFraction = 1e-13;
+
+// MODEL AND ESTIMAND: ask the maintainer before changing them.
+// Record the decision in BayesToolsVerse (.agents/decisions/).
+//' Remaining coefficient precision
+//'
+//' @section Model and estimand of the remaining coefficient precision:
+//' For a Gaussian likelihood at fixed loadings, compare the diagonal of
+//' the reduced precision in `state` with that of the original Gram matrix
+//' `d.G`, or the identity for an orthonormal design.
+//'
+//' @section Derivation:
+//' 1. Integrating a normal random effect subtracts a positive semidefinite
+//'    matrix from the original precision. The diagonal entries of the
+//'    difference can lose precision by subtraction.
+//' 2. Visit the diagonal in packed order. A value below
+//'    `kPrecisionFraction` times its original value fails the trial check
+//'    in `ReducedSampler::integrated()`.
+//'
+//' @section What must not change:
+//' Leave the entries untouched. `NestedIntercepts::Score::eliminate()`
+//' uses the same fraction along each path through its Gaussian messages.
+//'
+//' @section Decisions:
+//' None recorded
+//'
+//' @section Checks:
+//' `tests/testthat/test-gaussian-reduced.R` and `maths/checks/variance-components.py`.
+//' @noRd
 inline bool resolved(const Plan& d, const double* state) {
   for (std::size_t i = 0, k = 0; i < d.r; ++i, k += i + 1) {
-    if (state[k] < 1e-13*(d.G ? d.G[k] : 1.)) return false;
+    if (state[k] < kPrecisionFraction*(d.G ? d.G[k] : 1.)) return false;
   }
   return true;
 }

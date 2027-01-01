@@ -65,6 +65,7 @@ struct ReducedSampler final : jags::Sampler {
   ResolvedGroup group;
   const ReducedPlanData& budget;
   bool adapt = true;
+  bool nested_poisson = false;
   std::vector<RecordPtr> reports;
   // Per chain, of each random half and SD, the two steps of each correlation,
   // and the total. The two other forms of the likelihood of the loadings have
@@ -88,6 +89,28 @@ struct ReducedSampler final : jags::Sampler {
 
     // Fit the next approximation to the current window. Short windows keep
     // the attempts of the earlier ones for the rate of acceptance.
+    // MODEL AND ESTIMAND: ask the maintainer before changing them.
+    // Record the decision in BayesToolsVerse (.agents/decisions/).
+    //' Fitting the working likelihood
+    //'
+    //' @section Model and estimand of fitting the working likelihood:
+    //' For fixed rows, estimate a quadratic proposal from one window of adaptation. Its
+    //' acceptance rate helps choose the frequency of corrected proposals.
+    //'
+    //' @section Derivation:
+    //' 1. Record the window length and fit `surrogate`. Once `tried` reaches ten, average
+    //'    the conditional acceptance probabilities accumulated in `accepted`.
+    //' 2. Reset only those counters so shorter windows still contribute decisions.
+    //'
+    //' @section What must not change:
+    //' The working fit cannot replace the observed likelihood in the correction.
+    //'
+    //' @section Decisions:
+    //' None recorded
+    //'
+    //' @section Checks:
+    //' `tests/testthat/test-latent-sampler.R` and `tests/testthat/test-latent-rows.R`.
+    //' @noRd
     void fit(const reduced::Rows& rows) {
       last = surrogate.count();
       surrogate.fit(rows);
@@ -217,6 +240,7 @@ struct ReducedSampler final : jags::Sampler {
               loadings.size() != m || budget.prior.units[parts.unit].fixed) {
             throw std::runtime_error("The random variance partition does not match the intercepts");
           }
+          nested_poisson = rows.family == reduced::Family::kPoisson;
           nested = std::make_unique<reduced::NestedIntercepts>(rows);
           if (parts.exchange && (rows.family != reduced::Family::kNegBinomial || budget.shape < 0 ||
               rows.terms[nested->order.front()].groups != rows.n || parts.scale != 1. ||
@@ -247,6 +271,30 @@ struct ReducedSampler final : jags::Sampler {
 
   std::string name() const override { return qualified_method_name(group.ns_prefix, group.method); }
   bool isAdaptive() const override { return true; }
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Freezing the working proposals
+  //'
+  //' @section Model and estimand of freezing the working proposals:
+  //' At the end of adaptation, fix the mixture of the augmented and corrected moves in
+  //' `ReducedSampler::latent_update()` for each chain.
+  //'
+  //' @section Derivation:
+  //' 1. Finish the row and predictor caches. Use the last surrogate window if it has at
+  //'    least twenty draws and is at least as long as its predecessor.
+  //' 2. Set `probability` to `rate` divided by `rate` plus `information`. Each kernel
+  //'    preserves the same posterior under the declared augmentation, so fixed mixture
+  //'    weights need no additional ratio.
+  //'
+  //' @section What must not change:
+  //' Do not fit a new working quadratic to retained draws.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-latent-sampler.R` and `tests/testthat/test-latent-rows.R`.
+  //' @noRd
   void adaptOff() override {
     adapt = false;
     for (auto& own : memories) own.finish();
@@ -261,15 +309,78 @@ struct ReducedSampler final : jags::Sampler {
   bool checkAdaptation() const override { return true; }
 
   // A fraction and its complement from a coordinate, and back
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Primitive budget fractions
+  //'
+  //' @section Model and estimand of primitive budget fractions:
+  //' An allocation probability and its complement determine the odds or the two sides of
+  //' a partition in `bt_r2_budget()`.
+  //'
+  //' @section Derivation:
+  //' 1. For an ordinary node return `x` and one minus `x`. For log odds \eqn{t}, evaluate
+  //'    the two inverse logits at \eqn{t} and \eqn{-t}.
+  //'
+  //' @section What must not change:
+  //' The small side must retain its own representation on the logit scale.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-gaussian-sampler.R` and `tests/testthat/test-r2-sampler.R`.
+  //' @noRd
   std::pair<double, double> fraction(const Vec& x, std::size_t at) const {
     if (budget.logit[at]) return {1./(1. + std::exp(-x[at])), 1./(1. + std::exp(x[at]))};
     return {x[at], 1. - x[at]};
   }
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Coordinates of a split
+  //'
+  //' @section Model and estimand of coordinates of a split:
+  //' Given two positive amounts `part` and `rest`, encode the first share in the graph
+  //' convention of `ReducedSampler::fraction()`.
+  //'
+  //' @section Derivation:
+  //' 1. Divide by their sum for a direct node. Taking log odds cancels the sum and gives
+  //'    the difference of the two logarithms.
+  //'
+  //' @section What must not change:
+  //' Use the declared representation at `at`.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-gaussian-sampler.R` and `tests/testthat/test-r2-sampler.R`.
+  //' @noRd
   double coordinate(double part, double rest, std::size_t at) const {
     return budget.logit[at] ? std::log(part) - std::log(rest) : part/(part + rest);
   }
 
   // The fractions of the fixed and the random half of a unit
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Fixed and random halves
+  //'
+  //' @section Model and estimand of fixed and random halves:
+  //' A unit has a fixed amount, a random amount or both, conditional on its declared
+  //' split.
+  //'
+  //' @section Derivation:
+  //' 1. For two halves read the share and its complement. Otherwise give the whole unit
+  //'    to its sole half.
+  //'
+  //' @section What must not change:
+  //' A closed gate and an absent half have different priors.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-gaussian-sampler.R` and `tests/testthat/test-r2-sampler.R`.
+  //' @noRd
   std::pair<double, double> halves(const Vec& x, std::size_t j) const {
     const budget::Unit& unit = budget.prior.units[j];
     if (unit.split()) return fraction(x, budget.units[j].share);
@@ -279,6 +390,36 @@ struct ReducedSampler final : jags::Sampler {
   // Parts of the budget from the primitive coordinates, given the open
   // ones. False when a part is not a positive double, or when the graph
   // rounds the total or a share to one.
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Reading an allocated variance
+  //'
+  //' @section Model and estimand of reading an allocated variance:
+  //' Given primitive coordinates and gates in `bt_r2_budget()`, recover the positive
+  //' fixed and random amounts whose joint log density is `log_parts()`. The other
+  //' overload reads the normal coordinates for `normal::Sweep::run()`.
+  //'
+  //' @section Derivation:
+  //' 1. Break successive sticks or divide Gamma amounts by their sum to get `part`. The
+  //'    explained odds are `W`. Under redistribution normalize by the share of open units
+  //'    when any are open.
+  //' 2. Multiply `W` by each share and split by `halves`. With redistribution and only
+  //'    one open half divide the unit by the fraction of that half first, so that the
+  //'    open amount is the entire unit.
+  //' 3. For the normal block combine base widths with active scale factors, whiten
+  //'    correlated coordinates, zero closed columns and store standardized coefficients
+  //'    `e` and latent coordinates.
+  //'
+  //' @section What must not change:
+  //' A closed amount can remain positive. Return failure if the graph can no longer
+  //' represent an amount.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-gaussian-sampler.R` and `tests/testthat/test-r2-sampler.R`.
+  //' @noRd
   bool decode(const Vec& x, budget::State& s) const {
     const std::size_t k = budget.units.size();
     if (!k) return true;
@@ -324,6 +465,35 @@ struct ReducedSampler final : jags::Sampler {
     return true;
   }
 
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Restoring graph coordinates
+  //'
+  //' @section Model and estimand of restoring graph coordinates:
+  //' Given a state in log variance and direction coordinates, reconstruct the primitives
+  //' of `bt_r2_budget()` and the normal block, sampling nuisance coordinates from their
+  //' conditional priors.
+  //'
+  //' @section Derivation:
+  //' 1. Sum the unit amounts to get `W`. Encode the open total when redistributed.
+  //'    Reconstruct the sticks from suffix sums or multiply fractions by a fresh
+  //'    unit-rate Gamma total of shape `total_shape`, independent of Dirichlet shares.
+  //' 2. Set each split from `f` and `h`. Conditional on a direction, an isotropic normal
+  //'    radius has a chi law independent of the direction. Scale `delta` to a fresh
+  //'    normal norm. Closed directions keep fresh prior coordinates.
+  //' 3. The normal overload reverses scaling and whitening, restores gates and inverts
+  //'    the scale powers. For closed columns restore the latent coordinates.
+  //'
+  //' @section What must not change:
+  //' Restore each shared amount once. Do not retain a direction as though it had unit
+  //' normal radius.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-gaussian-sampler.R` and `tests/testthat/test-r2-sampler.R`.
+  //' @noRd
   void encode(const budget::State& s, Vec& x, jags::RNG& rng) const {
     const std::size_t k = budget.units.size();
     if (!k) return;
@@ -385,17 +555,83 @@ struct ReducedSampler final : jags::Sampler {
     return true;
   }
 
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Reduced likelihood coefficients
+  //'
+  //' @section Model and estimand of reduced likelihood coefficients:
+  //' With the group innovations integrated out, the Gaussian log likelihood depends on
+  //' physical coefficients \eqn{\beta} through \eqn{-(\beta^\top P\beta-2\beta^\top
+  //' h+C)/(2s^2)}.
+  //'
+  //' @section Derivation:
+  //' 1. Use `quadratic()` to unpack `P`, `h` and `C` in design coordinates. Retain the
+  //'    log determinant in the final entry.
+  //'
+  //' @section What must not change:
+  //' A change of loadings requires a fresh reduction.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-gaussian-sampler.R` and `tests/testthat/test-r2-sampler.R`.
+  //' @noRd
   static void bind(const reduced::Plan& d, const Vec& state, Likelihood& lik) {
     lik.scaled.p = d.p;
     lik.C = reduced::quadratic(d, state.data(), lik.scaled.P, lik.h);
     lik.log_det = state[d.output() - 1];
   }
 
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Standardized Gaussian score
+  //'
+  //' @section Model and estimand of standardized Gaussian score:
+  //' For residual SD \eqn{s}, write \eqn{e=\beta/s} in the integrated Gaussian
+  //' likelihood.
+  //'
+  //' @section Derivation:
+  //' 1. Substitution leaves precision `P` unchanged and divides the physical linear score
+  //'    `h` by `sd` to form `g`.
+  //'
+  //' @section What must not change:
+  //' Start each rescaling from the physical score.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-gaussian-sampler.R` and `tests/testthat/test-r2-sampler.R`.
+  //' @noRd
   static void rescale(Likelihood& lik, double sd) {
     lik.scaled.g = lik.h;
     for (double& g : lik.scaled.g) g /= sd;
   }
 
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Conditional gate odds
+  //'
+  //' @section Model and estimand of conditional gate odds:
+  //' At fixed values of all other indicators, recover prior log odds from the declared
+  //' model weights or independent Bernoulli probabilities.
+  //'
+  //' @section Derivation:
+  //' 1. Omit the changing bit when forming the table index. Divide the mass one stride
+  //'    above that index by the mass at the index and take logs.
+  //' 2. Use the stored odds for independent indicators. A forbidden state has zero mass.
+  //'
+  //' @section What must not change:
+  //' Index the joint table by the other current gates, including prior moves in this
+  //' sweep.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-gaussian-sampler.R` and `tests/testthat/test-r2-sampler.R`.
+  //' @noRd
   template<class Refs>
   double log_odds(const Refs& refs, const Vec& table_state) const {
     if (refs.gate < 0 || refs.table_bit < 0) return refs.log_odds;
@@ -408,14 +644,57 @@ struct ReducedSampler final : jags::Sampler {
     return off > 0. ? std::log(on) - std::log(off) : budget::kInf;
   }
 
+  // See read_cells() for the common log scale.
   bool cells() const { return !budget.normal_refs.scales.empty() && budget.normal_refs.scales.back().common; }
   // The common multiplier of the cells takes the place of a rescaled budget
   // unless other coefficients have squared lengths in it.
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Common budget rescaling
+  //'
+  //' @section Model and estimand of common budget rescaling:
+  //' The scale of all cell variances is a single coordinate of the normal block when all
+  //' fixed allocations are cell scales.
+  //'
+  //' @section Derivation:
+  //' 1. Use the common cell scale alone in that case. If directional coordinates also
+  //'    exist or there are no cells, retain the budget rescaling step.
+  //'
+  //' @section What must not change:
+  //' Cell scales and lengths of directional coefficients use different coordinates.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-gaussian-sampler.R` and `tests/testthat/test-r2-sampler.R`.
+  //' @noRd
   bool rescales() const {
     return !cells() || std::any_of(budget.units.begin(), budget.units.end(), [](const BudgetUnitRefs& unit) { return !unit.coordinates.empty(); });
   }
 
   // The scales that are square roots of parts of the budget
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Allocations as normal scales
+  //'
+  //' @section Model and estimand of allocations as normal scales:
+  //' At fixed budget amounts, a normal or Laplace cell uses the square root of its
+  //' allocated variance as a scale.
+  //'
+  //' @section Derivation:
+  //' 1. Set the log scale to half the logarithm of `f` or `h` and reset the common log
+  //'    multiplier to zero.
+  //'
+  //' @section What must not change:
+  //' The common multiplier must not count changes already included in the amounts.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-gaussian-sampler.R` and `tests/testthat/test-r2-sampler.R`.
+  //' @noRd
   void read_cells(Position& now) const {
     for (std::size_t j = 0; j < budget.units.size(); ++j) {
       if (budget.units[j].cell >= 0) now.normal.log_scale[budget.units[j].cell] = .5*std::log(now.s.f[j]);
@@ -425,6 +704,7 @@ struct ReducedSampler final : jags::Sampler {
   }
 
   // The coefficients with normal priors from their coordinates.
+  // See decode() above for the normal block of the same state.
   void decode(const Vec& x, double sd, Position& now) const {
     normal::State& s = now.normal;
     Vec& e = now.lik.scaled.e;
@@ -454,6 +734,7 @@ struct ReducedSampler final : jags::Sampler {
     }
   }
 
+  // See encode() above for the inverse map and inactive coordinates.
   void encode(const normal::State& s, const Vec& e, double sd, Vec& x) const {
     const NormalRefs& refs = budget.normal_refs;
     const normal::Prior& prior = budget.normal;
@@ -481,6 +762,35 @@ struct ReducedSampler final : jags::Sampler {
 
   // The state in the graph with the coordinates 'x', without the reduced
   // likelihood. 'owned' marks the coefficients with priors in residual SDs.
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Initial state of a Gaussian sweep
+  //'
+  //' @section Model and estimand of initial state of a Gaussian sweep:
+  //' Condition on graph coordinates, their gates and the residual SD. Reconstruct the
+  //' coefficients in units of `sd` and the relative covariance factors for
+  //' `bt_gaussian_sampler()`.
+  //'
+  //' @section Derivation:
+  //' 1. Read gates before `ReducedSampler::decode()`. Normalize an open directional
+  //'    coordinate to length \eqn{\sqrt f} and apply its unit map. Read other
+  //'    coefficients from their primitives or the physical graph values.
+  //' 2. For nested intercepts reconstruct the shares from successive sticks and validate
+  //'    the resulting loading of every level. For a closed slope temporarily open its
+  //'    gate to recover the full row including its correlation, then restore the graph.
+  //' 3. Keep the group SDs in relative units and correlation coordinates in their
+  //'    declared parametrization.
+  //'
+  //' @section What must not change:
+  //' The declared state must reproduce the graph. A zero row alone cannot determine a
+  //' closed slope direction.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-gaussian-sampler.R` and `tests/testthat/test-r2-sampler.R`.
+  //' @noRd
   Position read(unsigned int chain, const Vec& x, double sd, std::vector<char>& owned) const {
     const std::size_t k = budget.units.size();
     Vec beta, loading;
@@ -579,6 +889,30 @@ struct ReducedSampler final : jags::Sampler {
 
   // Write the state into the coordinates 'x' and the graph. False for a state
   // outside the range of doubles, which is not a state of the graph.
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Committing the Gaussian state
+  //'
+  //' @section Model and estimand of committing the Gaussian state:
+  //' Given an updated `Position`, return one coherent posterior state in the graph
+  //' coordinates read by `ReducedSampler::read()`.
+  //'
+  //' @section Derivation:
+  //' 1. Call `ReducedSampler::encode()`. Convert the component fractions to suffix ratios
+  //'    and record each gate. Invert all remaining coefficient and scale maps.
+  //' 2. Check that the allocation decodes before changing the graph. Verify its
+  //'    coefficients and loadings against the sampler state.
+  //'
+  //' @section What must not change:
+  //' A failed encoding leaves the previous graph in use. Gate changes alone must not
+  //' erase a share.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-gaussian-sampler.R` and `tests/testthat/test-r2-sampler.R`.
+  //' @noRd
   bool write(unsigned int chain, Position& now, Vec& x, jags::RNG& rng) const {
     const double sd = now.sd;
     Vec proposal = x;
@@ -623,12 +957,41 @@ struct ReducedSampler final : jags::Sampler {
     else { report.proposed += static_cast<int>(counts.proposed); report.accepted += static_cast<int>(counts.accepted); }
   }
 
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Conditional Gaussian sampler
+  //'
+  //' @section Model and estimand of conditional Gaussian sampler:
+  //' Given all nodes outside the declared group, preserve the posterior of
+  //' `bt_gaussian_sampler()`. The graph contains physical coefficients or their
+  //' determining coordinates and may also contain an augmentation.
+  //'
+  //' @section Derivation:
+  //' 1. Delegate separate predictors to `predictor_update()`. Otherwise read the current
+  //'    graph and bind its integrated quadratic. Apply the fixed adaptation schedule when
+  //'    relevant.
+  //' 2. Run the requested number of Gaussian sweeps or augmented updates. Store the new
+  //'    row weights, linear terms and shape with the parameters.
+  //' 3. Write all coordinates together or restore the original state when the new graph
+  //'    cannot be encoded.
+  //'
+  //' @section What must not change:
+  //' Read the latent rows in the same order used to build the plan. The likelihood of the
+  //' first sweep already contains the current row weights.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-gaussian-sampler.R` and `tests/testthat/test-r2-sampler.R`.
+  //' @noRd
   void update(unsigned int chain, jags::RNG* rng) override {
     if (budget.predictor) return predictor_update(chain, *rng);
     Vec plan_values, x(view->length()), state;
     budget.plan.read(chain, plan_values);
     reduced::Plan plan(plan_values.data(), plan_values.size());
     view->getValue(x, chain);
+    if (adapt && nested_poisson) adapt_partition(chain, *rng, x);
     budget.state.read(chain, state);
     const double sd = budget.scale.read_scalar(chain);
     if (!(sd > 0. && std::isfinite(sd))) throw std::runtime_error("Invalid residual SD");
@@ -690,6 +1053,30 @@ struct ReducedSampler final : jags::Sampler {
     fits.resize(jags::nchain(view));
   }
 
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' One distributional predictor
+  //'
+  //' @section Model and estimand of one distributional predictor:
+  //' Condition on the values of all other predictors in `bt_rows()` and update
+  //' coefficients, innovations and the assigned scalar parameters.
+  //'
+  //' @section Derivation:
+  //' 1. Gather the other row parameters into `target` and extract this predictor as
+  //'    `eta`. For an averaged scale its exponential supplies the residual unit.
+  //' 2. Apply `gaussian_update()` when conditionally quadratic or `approximate_update()`
+  //'    otherwise. Follow with the assigned threshold and positive scalar updates.
+  //'
+  //' @section What must not change:
+  //' Each update sees the values accepted by its predecessors. Another predictor cannot
+  //' change through these coordinates.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-rows.R` and `tests/testthat/test-maths-row-gates.R`.
+  //' @noRd
   void predictor_update(unsigned int chain, jags::RNG& rng) {
     const rows::Data data(row_data.data(), row_data.size());
     Vec x(view->length()), linear, scalar, all;
@@ -715,6 +1102,28 @@ struct ReducedSampler final : jags::Sampler {
   // Slice steps of the logarithms of the positive parameters without a
   // predictor. A precision or shape can have its posterior over many orders of
   // magnitude.
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Positive scalar conditional
+  //'
+  //' @section Model and estimand of positive scalar conditional:
+  //' Given the linear predictors and remaining parameters, a positive scalar is a power
+  //' of its graph coordinate. Target its prior times the full row likelihood.
+  //'
+  //' @section Derivation:
+  //' 1. Slice its logarithm `u` using `ReducedSampler::log_density()` for the transformed
+  //'    prior and `target.sum` at the proposed scalar.
+  //' 2. Write the inverse power transform and keep the accepted value in the row target.
+  //'
+  //' @section What must not change:
+  //' Refresh each scalar before the next conditional.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-rows.R` and `tests/testthat/test-maths-row-gates.R`.
+  //' @noRd
   void positive_steps(unsigned int chain, jags::RNG& rng, const rows::Data& data, rows::Conditional& target, Vec& x, const Vec& eta) {
     for (const auto& own : budget.positive) {
       const double* found = std::find(data.source, data.source + data.m, -static_cast<double>(own.scalar));
@@ -733,6 +1142,33 @@ struct ReducedSampler final : jags::Sampler {
 
   // Slice steps of the thresholds of ordered categories: of each one, of all
   // together, and of all with the effects of a term that absorb their change
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Ordered threshold conditionals
+  //'
+  //' @section Model and estimand of ordered threshold conditionals:
+  //' Given the other regression parameters, a cumulative link uses differences between
+  //' ordered thresholds and `eta`. Preserve the threshold priors, normal innovation law
+  //' and observed category likelihood.
+  //'
+  //' @section Derivation:
+  //' 1. Slice each coordinate at fixed others using the full likelihood, then slice a
+  //'    common translation `shift` against the product of priors and shifted likelihood.
+  //' 2. When a group spans the intercept, translate its contribution and all thresholds
+  //'    by the same amount. The likelihood cancels. `effects->innovations` computes the
+  //'    required innovations, whose log density adds minus half their squared norm.
+  //' 3. Both translations have unit Jacobian. Write the new innovations and predictor
+  //'    with the thresholds.
+  //'
+  //' @section What must not change:
+  //' Only an intercept direction spanned by the term can absorb a constant shift.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-rows.R` and `tests/testthat/test-maths-row-gates.R`.
+  //' @noRd
   void threshold_steps(unsigned int chain, jags::RNG& rng, rows::Conditional& target, Vec& x, Vec& eta) {
     const std::vector<int>& at = budget.thresholds;
     const std::size_t count = at.size();
@@ -807,17 +1243,62 @@ struct ReducedSampler final : jags::Sampler {
   }
 
   // The predictor of a state given the innovations 'z'
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Predictor from innovations
+  //'
+  //' @section Model and estimand of predictor from innovations:
+  //' For the separate predictor with unit reference scale, group innovations `z` are
+  //' independent standard normals before observing the data.
+  //'
+  //' @section Derivation:
+  //' 1. `linear_predictor()` adds the offset, the fixed design times `e` and the grouped
+  //'    design times the loaded innovations.
+  //'
+  //' @section What must not change:
+  //' Use the actual factor, including zero rows.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-rows.R` and `tests/testthat/test-maths-row-gates.R`.
+  //' @noRd
   void predict(const reduced::Rows& d, const Position& now, const Vec& z, Vec& eta) const {
     reduced::linear_predictor(d, now.lik.scaled.e.data(), 1., now.loading.data(), z.data(), eta);
   }
+  // See predict() for the innovations stored at the end of the group.
   Vec innovations(const Vec& x) const {
     return budget.effects < 0 ? Vec() : Vec(x.begin() + budget.effects, x.end());
   }
+  // See predict() for the order of the innovations.
   void keep_innovations(const Vec& z, Vec& x) const {
     if (budget.effects >= 0) std::copy(z.begin(), z.end(), x.begin() + budget.effects);
   }
 
   // The likelihood of quadratic rows at the loadings of a state
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Working Gaussian reduction
+  //'
+  //' @section Model and estimand of working Gaussian reduction:
+  //' Given weights `w`, linear terms `k` and relative loadings, the working kernel is
+  //' \eqn{\exp(k^\top\eta-\sum_i w_i\eta_i^2/2)} at unit scale.
+  //'
+  //' @section Derivation:
+  //' 1. `weigh()` collects row products. `reduce()` integrates the normal group
+  //'    innovations. Bind the resulting precision and score and express them in the
+  //'    current residual units.
+  //'
+  //' @section What must not change:
+  //' Supply the offset appropriate to the effects being held fixed.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-rows.R` and `tests/testthat/test-maths-row-gates.R`.
+  //' @noRd
   static void condition(const reduced::Rows& d, const Vec& k, const Vec& w, Vec& plan_values, Position& now) {
     plan_values.resize(d.length);
     reduced::weigh(d, k.data(), w.data(), plan_values.data());
@@ -830,6 +1311,32 @@ struct ReducedSampler final : jags::Sampler {
 
   // 'sd' is the unit of the random effects, of the rows and possibly of the
   // coefficients.
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Gaussian conditional predictor
+  //'
+  //' @section Model and estimand of Gaussian conditional predictor:
+  //' Given the other predictors, update a conditionally Gaussian predictor with its group
+  //' innovations marginalized, then restore the innovations.
+  //'
+  //' @section Derivation:
+  //' 1. Draw any augmentation in `gaussian_rows`. For averaged scale multiply both `k`
+  //'    and `w` by the squared SD because the reduced density divides the quadratic by
+  //'    that quantity.
+  //' 2. Sweep the reduced posterior. If the SD changes, translate the reference log scale
+  //'    by the difference in log SDs.
+  //' 3. For each gate evaluate both integrated likelihoods. Draw innovations using the
+  //'    final coefficients and loading matrix and recompute the predictor.
+  //'
+  //' @section What must not change:
+  //' Do not condition gate probabilities on stale innovations.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-rows.R` and `tests/testthat/test-maths-row-gates.R`.
+  //' @noRd
   void gaussian_update(unsigned int chain, jags::RNG& rng, rows::Conditional& target, Vec& x, Vec& eta, double& sd, int index,
                        budget::Counts& counts) {
     const reduced::Rows& d = *own_rows;
@@ -851,7 +1358,7 @@ struct ReducedSampler final : jags::Sampler {
       sd = now.sd;
     }
     Vec state(plan.output()), beta, loading;
-    gate_steps(chain, rng, x, [&] {
+    gate_steps(chain, rng, x, budget.gates, [&] {
       budget.beta.read(chain, beta);
       budget.loading.read(chain, loading);
       reduced::reduce(plan, loading.data(), state.data());
@@ -865,6 +1372,27 @@ struct ReducedSampler final : jags::Sampler {
   }
 
   // The prior density of all coordinates of the graph but the innovations
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Prior score of a group state
+  //'
+  //' @section Model and estimand of prior score of a group state:
+  //' For a gate proposal, the prior weight includes every sampled coordinate other than
+  //' group innovations and all attached prior constraints.
+  //'
+  //' @section Derivation:
+  //' 1. Sum node log priors except `budget.effects`. Add stochastic child log factors
+  //'    other than the observed row likelihood.
+  //'
+  //' @section What must not change:
+  //' The gate move supplies the likelihood and any innovation contribution separately.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-rows.R` and `tests/testthat/test-maths-row-gates.R`.
+  //' @noRd
   double log_prior(unsigned int chain) const {
     double sum = 0.;
     for (std::size_t i = 0; i < group.entries.size(); ++i) {
@@ -877,8 +1405,32 @@ struct ReducedSampler final : jags::Sampler {
   }
 
   // The gates of random effects from their conditional probabilities
-  void gate_steps(unsigned int chain, jags::RNG& rng, Vec& x, const std::function<double()>& likelihood) {
-    for (int at : budget.gates) {
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Exact conditional inclusion
+  //'
+  //' @section Model and estimand of exact conditional inclusion:
+  //' For each specified binary gate, condition on the other coordinates, with the
+  //' supplied likelihood integrating the associated innovations.
+  //'
+  //' @section Derivation:
+  //' 1. Write both states in turn. Add `ReducedSampler::log_prior()` to the supplied log
+  //'    likelihood for every allowed state.
+  //' 2. Subtract the larger log weight and draw proportionally to the two masses. Store
+  //'    the result before evaluating the next gate.
+  //'
+  //' @section What must not change:
+  //' Keep joint prior weights. A zero-mass state cannot win against a finite state.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-rows.R` and `tests/testthat/test-maths-row-gates.R`.
+  //' @noRd
+  void gate_steps(unsigned int chain, jags::RNG& rng, Vec& x, const std::vector<int>& gates,
+                  const std::function<double()>& likelihood) {
+    for (int at : gates) {
       double value[2];
       const double before = x[at];
       for (int state : {0, 1}) {
@@ -894,6 +1446,36 @@ struct ReducedSampler final : jags::Sampler {
     }
   }
 
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Corrected predictor sweep
+  //'
+  //' @section Model and estimand of corrected predictor sweep:
+  //' Given all other predictors, maintain the actual row posterior using a fitted
+  //' Gaussian working kernel with the same prior. The working proposal can integrate
+  //' effects, condition on innovations or condition on sums of fixed and group effects.
+  //'
+  //' @section Derivation:
+  //' 1. With integrated effects run the working sweep in either order with equal
+  //'    probability and draw new innovations from its conditional. At fixed innovations
+  //'    move their contribution into the offset. At fixed sums include the induced
+  //'    Gaussian precision and back-transform the innovations.
+  //' 2. Each working kernel is reversible via the mixture with its adjoint. The reverse
+  //'    to forward proposal ratio cancels the working posterior ratio. Accept by the
+  //'    difference of `excess`, the actual log likelihood less the working one.
+  //' 3. Follow with conditional coefficient, innovation, loading and gate moves. Update
+  //'    the fitted approximation only in adaptation.
+  //'
+  //' @section What must not change:
+  //' Recompute the original predictor before each decision. Keep the previous graph on
+  //' rejection.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-rows.R` and `tests/testthat/test-maths-row-gates.R`.
+  //' @noRd
   void approximate_update(unsigned int chain, jags::RNG& rng, const rows::Conditional& target, Vec& x, Vec& eta, int index,
                           budget::Counts& counts) {
     const reduced::Rows& d = *own_rows;
@@ -989,6 +1571,31 @@ struct ReducedSampler final : jags::Sampler {
   // function of it. Under a joint
   // prior a coordinate moves several coefficients, all linearly, and the
   // coefficients of the graph at another value give the direction.
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Single coefficient given innovations
+  //'
+  //' @section Model and estimand of single coefficient given innovations:
+  //' At fixed innovations and remaining coordinates the predictor is affine along a
+  //' scalar coefficient or its declared link coordinate.
+  //'
+  //' @section Derivation:
+  //' 1. Obtain `slope` by scaling its column or differencing the joint linear map at two
+  //'    primitive values. Compute the working curvature \eqn{\sum_i
+  //'    w_i\,\mathrm{slope}_i^2} to set the slice width.
+  //' 2. For each candidate evaluate `coefficient_density()` and the full likelihood at
+  //'    the translated predictor. Invert the link after sampling.
+  //'
+  //' @section What must not change:
+  //' The approximation sets the width only. A correlated coordinate can move several
+  //' design columns.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-rows.R` and `tests/testthat/test-maths-row-gates.R`.
+  //' @noRd
   void coefficient_slices(unsigned int chain, jags::RNG& rng, const rows::Conditional& target, const Vec& w, Vec& x, Vec& eta) {
     const reduced::Rows& d = *own_rows;
     Vec beta, moved, slope(d.n), next(d.n);
@@ -1033,6 +1640,33 @@ struct ReducedSampler final : jags::Sampler {
   }
 
   // The SDs and correlations given the innovations and given the effects
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Two conditionings for the loadings
+  //'
+  //' @section Model and estimand of two conditionings for the loadings:
+  //' At fixed coefficients, covariance parameters determine the transformation from
+  //' standard innovations to group effects. Update their posterior in two coordinate
+  //' systems.
+  //'
+  //' @section Derivation:
+  //' 1. At fixed `z` the normal prior is constant. Evaluate `target.sum` at each changed
+  //'    loading.
+  //' 2. At fixed effects the row likelihood is constant. Solve for `next_z` and evaluate
+  //'    the effect density with its change of volume via `effects->log_prior`. Skip that
+  //'    conditioning if the factor cannot preserve the effects.
+  //' 3. For each conditioning update correlations and scales, committing the predictor or
+  //'    innovations as required.
+  //'
+  //' @section What must not change:
+  //' Only use the centered density where the effect map is supported.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-rows.R` and `tests/testthat/test-maths-row-gates.R`.
+  //' @noRd
   void loading_steps(unsigned int chain, jags::RNG& rng, const rows::Conditional& target, Position& now, Vec& z, Vec& eta) {
     const reduced::Rows& d = *own_rows;
     Vec next, next_z;
@@ -1062,6 +1696,34 @@ struct ReducedSampler final : jags::Sampler {
 
   // The gates of random effects, with new innovations for the terms whose
   // loadings change
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Random term gate proposals
+  //'
+  //' @section Model and estimand of random term gate proposals:
+  //' For a binary gate, update the gate and innovations of terms whose factors change,
+  //' conditional on the remaining terms and coefficients.
+  //'
+  //' @section Derivation:
+  //' 1. A deterministic flip is its own reverse. Evaluate the prior score of each graph
+  //'    and build each predictor excluding every changing term.
+  //' 2. For each changed term evaluate the old innovation in the reverse proposal or
+  //'    generate the new one. Add the normal log prior less the proposal log density
+  //'    returned by `propose`.
+  //' 3. Add the actual row log likelihood. The difference of the two scores is the log
+  //'    Metropolis ratio. Accept the new gate, innovations and predictor together or
+  //'    restore them all.
+  //'
+  //' @section What must not change:
+  //' Both directions must use the same set of affected terms. Do not include an affected
+  //' term in its own proposal offset.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-rows.R` and `tests/testthat/test-maths-row-gates.R`.
+  //' @noRd
   void gate_proposals(unsigned int chain, jags::RNG& rng, const rows::Conditional& target, Vec& x, Vec& eta) {
     const reduced::Rows& d = *own_rows;
     Vec beta[2], loading[2], z[2], linear[2];
@@ -1108,6 +1770,35 @@ struct ReducedSampler final : jags::Sampler {
 
   // All updates of the budget in the likelihood that 'plan' reduces.
   // 'backward' runs the time reversal of the same steps.
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Forward and backward Gaussian sweeps
+  //'
+  //' @section Model and estimand of forward and backward Gaussian sweeps:
+  //' Condition on a reduced Gaussian quadratic and all undeclared nodes. Preserve the
+  //' joint prior times this likelihood in standardized coefficients and relative
+  //' variances.
+  //'
+  //' @section Derivation:
+  //' 1. Update fixed directions and gates with `update_fixed()`, refresh unused halves,
+  //'    redistribute closed amounts with `refresh_closed()` and apply `budget::rescale()`
+  //'    when eligible.
+  //' 2. Update the conditionally normal block, direct coefficients and any residual
+  //'    scale. Move the correlations and variances when the effects are integrated.
+  //' 3. A reversed proposal has no residual SD step. Reverse both the order of the blocks
+  //'    and the order inside each block, taking the adjoint of the composition. Equal
+  //'    mixing with its adjoint gives the working proposal in `latent_update()`.
+  //'
+  //' @section What must not change:
+  //' The assigned component variance must have just one owner. Reversing the outer order
+  //' alone does not reverse a multilevel proposal.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-gaussian-sampler.R` and `tests/testthat/test-r2-sampler.R`.
+  //' @noRd
   void sweep(unsigned int chain, jags::RNG& rng, const reduced::Plan& plan, Position& now, const std::vector<char>& owned,
              int index, bool backward, budget::Counts& counts, bool effects = true) {
     const std::size_t k = budget.units.size();
@@ -1157,9 +1848,125 @@ struct ReducedSampler final : jags::Sampler {
     if (random) random_parts(chain, rng, plan, now, false);
   }
 
+  // The reduced sampler owns the sticks and gates, so their ordinary
+  // one-coordinate updates also run here during Poisson adaptation.
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Poisson shares during adaptation
+  //'
+  //' @section Model and estimand of Poisson shares during adaptation:
+  //' Given the augmented Gaussian rows, the shared variance and the other graph
+  //' coordinates, the nested intercepts have a uniform Dirichlet partition, with
+  //' compulsory or independent fair indicators. Preserve their conditional posterior
+  //' while the ordinary `random_steps()` update owns the total.
+  //'
+  //' @section Derivation:
+  //' 1. With \eqn{m} components the independent `sticks` have laws
+  //'    \eqn{B_j\sim\mathrm{Beta}(1,m-j)}. Each is a direct graph coordinate. Slice its
+  //'    full conditional on the open unit interval using `logFullConditional`. No change
+  //'    of variable is needed.
+  //' 2. At each `gate` evaluate both graph states. `gate_steps()` combines the graph
+  //'    prior and the integrated likelihood, so the odds equal the ratio of the two
+  //'    conditional masses.
+  //' 3. Each scalar kernel satisfies conditional balance. Their ordered composition
+  //'    preserves the target and is used only before the Gaussian update, outside its
+  //'    Metropolis proposal.
+  //'
+  //' @section What must not change:
+  //' The sticks and gates need their own updates until the joint step takes over. The
+  //' schedule depends only on the family, structure and adaptation phase.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `maths/checks/variance-components.py` and
+  //' `tests/testthat/test-variance-components.R`.
+  //' @noRd
+  void adapt_partition(unsigned int chain, jags::RNG& rng, Vec& x) {
+    for (int at : budget.components.sticks) {
+      x[at] = budget::slice([&](double value) {
+        if (!(value > 0. && value < 1.)) return -budget::kInf;
+        x[at] = value;
+        view->setValue(x, chain);
+        return view->logFullConditional(chain);
+      }, x[at], 1., rng);
+      view->setValue(x, chain);
+    }
+    gate_steps(chain, rng, x, budget.components.gates, [&] { return view->logLikelihood(chain); });
+  }
+
+  // Use the ordinary scale slice at fixed shares and gates while fitting
+  // the Poisson approximation. Switch before burn-in, even with zero adaptation.
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Schedule for the random variance
+  //'
+  //' @section Model and estimand of schedule for the random variance:
+  //' Condition on the sampler declaration and the phase of a run of
+  //' `bt_gaussian_sampler()`. For nested Poisson intercepts both updates target the same
+  //' allocation given the augmented rows.
+  //'
+  //' @section Derivation:
+  //' 1. During adaptation `random_steps()` moves the shared amount and
+  //'    `adapt_partition()` moves the relative shares and gates.
+  //' 2. After `adaptOff()`, including when adaptation has length zero, `component_step()`
+  //'    moves the separate amounts. Use it throughout for other component declarations.
+  //'
+  //' @section What must not change:
+  //' The same choice must govern the forward and backward proposals. Do not select a
+  //' kernel from the observed counts or current variances.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `maths/checks/variance-components.py` and
+  //' `tests/testthat/test-variance-components.R`.
+  //' @noRd
+  bool update_components() const {
+    return budget.components.unit >= 0 && !(adapt && nested_poisson);
+  }
+
   // A slice of a log variance, marginal over an optional fair gate,
   // followed by the gate conditional on this variance. Together these
   // form one reversible step, including when the gate starts closed.
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Log variance and optional indicator
+  //'
+  //' @section Model and estimand of log variance and optional indicator:
+  //' At fixed coefficients, other amounts and Gaussian rows, let \eqn{v_i>0} be
+  //' `amounts`, \eqn{h=\sum_i v_i} the random half in `log_parts()`, and \eqn{L_j(gv_j)}
+  //' the likelihood integrated over group effects. The shares have a uniform Dirichlet
+  //' prior. The indicator \eqn{g} is compulsory or independently fair. Target the joint
+  //' conditional of \eqn{(\log v_j,g)}.
+  //'
+  //' @section Derivation:
+  //' 1. Changing \eqn{(h,v_1/h,\ldots,v_{m-1}/h)} to amounts has absolute determinant
+  //'    \eqn{h^{m-1}}. Thus the density in log amounts is that in \eqn{\log h} times
+  //'    \eqn{\prod_i v_i/h^m}. The loop adds the log fractions. For one slope the factor
+  //'    is one, even when a fixed half shares its unit.
+  //' 2. Evaluate `closed` at zero loading, retaining the positive amount in the prior.
+  //'    Slice the log amount against this prior times \eqn{L_j(v_j)+L_j(0)} for a fair
+  //'    gate, or just \eqn{L_j(v_j)} when compulsory.
+  //' 3. Recompute `odds` at the accepted amount and draw the gate with probability
+  //'    \eqn{L_j(v_j)/(L_j(v_j)+L_j(0))}. If \eqn{K} balances the marginal \eqn{m(x)},
+  //'    the forward flow is \eqn{m(x)K(x,dy)p(g\mid x)p(g'\mid y)}. Swapping the
+  //'    endpoints leaves this unchanged.
+  //'
+  //' @section What must not change:
+  //' A rejected open trial contributes zero likelihood to that branch only. The balance
+  //' argument applies where both endpoints can be evaluated. Retain the prior mass of a
+  //' closed amount.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `maths/checks/variance-components.py` and
+  //' `tests/testthat/test-variance-components.R`.
+  //' @noRd
   template<class Score>
   bool component_slice(jags::RNG& rng, Position& now, Vec& amounts, std::size_t j, const Score& score) const {
     const auto& parts = budget.components;
@@ -1193,6 +2000,46 @@ struct ReducedSampler final : jags::Sampler {
   // The effects are integrated out here and drawn afterwards. The
   // reverse sweep in a corrected proposal visits components in reverse
   // order and needs the new Gaussian likelihood for its coefficient steps.
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Integrated intercept and slope moves
+  //'
+  //' @section Model and estimand of integrated intercept and slope moves:
+  //' Given a Gaussian row kernel with linear terms `k` and weights `w`, fixed
+  //' coefficients, correlation and other budget halves, integrate independent standard
+  //' normal innovations over all groups. Update either the nested intercept amounts or
+  //' one gated slope amount by `component_slice()`.
+  //'
+  //' @section Derivation:
+  //' 1. For intercepts use \eqn{v_j=h\,\mathrm{fractions}_j}. A present intercept
+  //'    contributes variance \eqn{\mathrm{scale}^2v_j}.
+  //'    `NestedIntercepts::Score::eliminate()` integrates children first. Within a slice,
+  //'    constants below the changing level cancel.
+  //' 2. For a slope, `direction` is the complete open loading row divided by \eqn{\sqrt
+  //'    h}, evaluated from the graph even at a closed start. Multiplying it by \eqn{\sqrt
+  //'    v} or zero preserves its correlation with the intercept whenever present.
+  //'    `integrated()` supplies the Gaussian likelihood with that row replaced.
+  //' 3. Each amount and indicator step is reversible by marginal slicing and conditional
+  //'    sampling. The adjoint of the sequence visits the levels in reverse order. Store
+  //'    the sum and fractions, including closed components. Refresh the reduced quadratic
+  //'    before a backward sweep uses the changed loadings.
+  //' 4. As in `integrated()`, keep the current likelihood but give a changed loading no
+  //'    acceptable density if the precision is unresolved. For the tree this tests the
+  //'    product of the surviving fractions on each path. This numerical rejection does
+  //'    not replace a precision by a floor.
+  //'
+  //' @section What must not change:
+  //' Conditional balance is an exact-arithmetic statement. A start outside numerical
+  //' resolution can move back in without a representable reverse trial. The ordinary
+  //' slope update shares this limitation at extreme grouped logistic trial counts.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `maths/checks/variance-components.py` and
+  //' `tests/testthat/test-variance-components.R`.
+  //' @noRd
   void component_step(jags::RNG& rng, const reduced::Rows& rows, const reduced::Plan& plan,
                       const double* k, const double* w, Position& now, bool backward) const {
     const auto& parts = budget.components;
@@ -1226,7 +2073,11 @@ struct ReducedSampler final : jags::Sampler {
       const std::size_t j = nested->order[level];
       score.prepare(level);
       const auto scaled = [&](double v) { return parts.scale*parts.scale*v; };
-      now.included[j] = component_slice(rng, now, amounts, j, [&](double v) { return score(level, scaled(v)); });
+      // Compare in amount coordinates before taking a square root.
+      const double initial = now.included[j] ? amounts[j] : 0.;
+      now.included[j] = component_slice(rng, now, amounts, j, [&](double v) {
+        return score(level, scaled(v), v != initial);
+      });
       const double variance = now.included[j] ? scaled(amounts[j]) : 0.;
       score.keep(level, variance);
       now.loading[j] = std::sqrt(variance);
@@ -1242,6 +2093,47 @@ struct ReducedSampler final : jags::Sampler {
     ShapeStep::Value shape = {1., 1.};
   };
 
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Latent rows and a corrected Gaussian proposal
+  //'
+  //' @section Model and estimand of latent rows and a corrected Gaussian proposal:
+  //' For the model of `bt_latent_gaussian()`, target the joint posterior of parameters
+  //' and group innovations given the observations. With rows augmented, the likelihood in
+  //' the predictor is proportional to \eqn{\exp(k^\top\eta-\eta^\top W\eta/2)}. The
+  //' alternate proposal uses a frozen quadratic in place of the true row likelihood.
+  //'
+  //' @section Derivation:
+  //' 1. For the augmented step run `ReducedSampler::sweep()` and the declared
+  //'    `component_step()` or `joint_coefficients()` with effects integrated out. Restore
+  //'    the innovations from their Gaussian conditional and form `eta`.
+  //' 2. For the alternate step first restore the current effects from the augmented
+  //'    conditional. Under the working quadratic, the adjoint of a sweep followed by
+  //'    component updates is the reverse component sequence followed by the reversed
+  //'    sweep. Mixing these orders equally gives a reversible kernel on the integrated
+  //'    parameters.
+  //' 3. Drawing `next_effects` from the working conditional supplies the new conditional
+  //'    density in the forward flow and the old one in reverse. The joint proposal ratio
+  //'    is therefore the old working posterior divided by the new. Common priors cancel,
+  //'    leaving `change` equal to the difference of `excess`, the true log likelihood
+  //'    less the working quadratic. Accept with probability
+  //'    \eqn{\min(1,\exp(\mathrm{change}))}.
+  //' 4. With the row augmentation marginalized, apply the optional `stretch()`,
+  //'    `ShapeStep::draw()` and `dispersion()` before refreshing all latent rows. Fit the
+  //'    working quadratic only during adaptation.
+  //'
+  //' @section What must not change:
+  //' The joint coefficient move belongs only to the augmented branch. The likelihood
+  //' correction covers the surrogate proposal, not approximation errors in the row
+  //' augmentation or unrepresentable trials.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `maths/checks/variance-components.py` and
+  //' `tests/testthat/test-variance-components.R`.
+  //' @noRd
   void latent_update(unsigned int chain, jags::RNG& rng, reduced::Plan& plan, Vec& plan_values, Position& now,
                      const std::vector<char>& owned, int index, Latent& latent, budget::Counts& counts) {
     const reduced::Rows rows(row_values.data(), row_values.size());
@@ -1273,9 +2165,9 @@ struct ReducedSampler final : jags::Sampler {
       bind(approximation, state, moved.lik);
       rescale(moved.lik, 1.);
       const bool reverse = rng.uniform() < .5;
-      if (budget.components.unit >= 0 && reverse) component_step(rng, rows, approximation, own.surrogate.k.data(), own.surrogate.w.data(), moved, true);
+      if (update_components() && reverse) component_step(rng, rows, approximation, own.surrogate.k.data(), own.surrogate.w.data(), moved, true);
       sweep(chain, rng, approximation, moved, owned, index, reverse, counts);
-      if (budget.components.unit >= 0 && !reverse) component_step(rng, rows, approximation, own.surrogate.k.data(), own.surrogate.w.data(), moved, false);
+      if (update_components() && !reverse) component_step(rng, rows, approximation, own.surrogate.k.data(), own.surrogate.w.data(), moved, false);
       predictor(approximation, moved, next_effects, next);
       const double change = own.surrogate.excess(rows, next, shape) - own.surrogate.excess(rows, eta, shape);
       ++own.tried;
@@ -1287,7 +2179,7 @@ struct ReducedSampler final : jags::Sampler {
       }
     } else {
       sweep(chain, rng, plan, now, owned, index, false, counts);
-      if (budget.components.unit >= 0) component_step(rng, rows, plan, latent.rows.data() + rows.n, latent.rows.data(), now, false);
+      if (update_components()) component_step(rng, rows, plan, latent.rows.data() + rows.n, latent.rows.data(), now, false);
       if (budget.joint_beta) joint_coefficients(chain, rng, plan, now, state);
       predictor(plan, now, effects, eta);
     }
@@ -1318,6 +2210,41 @@ struct ReducedSampler final : jags::Sampler {
   // integrated likelihood often couples all the active coefficients.
   // Propose them jointly from that Gaussian likelihood times N(0, 25 I).
   // The likelihood cancels. Use the actual priors in the acceptance step.
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Bernoulli coefficient proposal
+  //'
+  //' @section Model and estimand of Bernoulli coefficient proposal:
+  //' Given Bernoulli logit augmentation and one random-intercept variance, integrate all
+  //' group effects. For a single model with one coefficient per directional fixed unit,
+  //' target the intercept and fixed coefficients with log likelihood \eqn{g^\top b-b^\top
+  //' P b/2}, the direct normal intercept prior and the declared budget.
+  //'
+  //' @section Derivation:
+  //' 1. On `active` columns factor \eqn{LL^\top=P+I/25}. Solving against `g` and
+  //'    independent normal noise gives \eqn{b'=L^{-\top}(L^{-1}g+z)}. This independent
+  //'    proposal has density proportional to likelihood times \eqn{\exp(-b^\top b/50)}.
+  //' 2. For multiplier \eqn{M_j}, `delta` is \eqn{b_j/M_j} and `f` its square. Each sign
+  //'    has mass one half and \eqn{|d\log f_j/db_j|=2/|b_j|}. Thus the log density in
+  //'    coefficient coordinates adds \eqn{-\sum_{j>0}\log|b_j|} to `log_parts()` and the
+  //'    intercept log prior.
+  //' 3. Multiply the target ratio by \eqn{q(b)/q(b')}. The likelihood cancels. `change`
+  //'    adds the prior difference, \eqn{(\|b'\|^2-\|b\|^2)/50} and
+  //'    \eqn{\sum_{j>0}\log|b_j/b'_j|}. Accept with the smaller of one and its
+  //'    exponential. The reverse flow has the same minimum of the two weighted proposal
+  //'    densities.
+  //'
+  //' @section What must not change:
+  //' The normal proposal precision is auxiliary. Keep the actual intercept prior and the
+  //' Jacobian for every slope. A vector-valued direction has a different volume element.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `maths/checks/variance-components.py` and
+  //' `tests/testthat/test-variance-components.R`.
+  //' @noRd
   void joint_coefficients(unsigned int chain, jags::RNG& rng, const reduced::Plan& plan, Position& now, Vec& state) const {
     reduced::reduce(plan, now.loading.data(), state.data());
     bind(plan, state, now.lik);
@@ -1365,6 +2292,50 @@ struct ReducedSampler final : jags::Sampler {
   // In coordinates F and t = log(v/phi), the Jacobian to (log v, log phi)
   // is 1/F in either model. A symmetric gate flip can accompany either
   // the random walk or an independent angle on the square-root shares.
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Negative binomial dispersion exchange
+  //'
+  //' @section Model and estimand of negative binomial dispersion exchange:
+  //' For negative binomial rows with mean \eqn{\exp(\eta_i)} and variance
+  //' \eqn{\mu_i+\phi\mu_i^2}, condition on all but the row variance `v`, its optional
+  //' fair gate `open`, reciprocal shape `phi`, direct normal intercept `b` and
+  //' independent standard normal row innovations. Integrate the row augmentation out. The
+  //' amount stays positive at a closed gate.
+  //'
+  //' @section Derivation:
+  //' 1. Hold \eqn{F=\phi+gv} fixed with \eqn{t=\log(v/\phi)}. The determinant from
+  //'    \eqn{(\log v,\log\phi)} to \eqn{(\log F,t)} is \eqn{-1} at either gate. Given
+  //'    `include` and `next_t`, set \eqn{\phi'=F/(1+g'e^{t'})} and \eqn{v'=\phi'e^{t'}}.
+  //' 2. Flip a free gate symmetrically with probability 0.18. A closed-to-closed proposal
+  //'    stays put. Each Gaussian walk in `t` is symmetric. For the independent move,
+  //'    \eqn{\theta=\arctan(e^{t/2})} is uniform on the first quadrant. The induced
+  //'    density is \eqn{q(t)=e^{t/2}/[\pi(1+e^t)]}. Add \eqn{\log q(t)-\log q(t')} only
+  //'    for this branch. Each branch uses its own reverse move.
+  //' 3. With \eqn{h=\sum_j v_j}, add the change in `log_parts()` plus
+  //'    \eqn{\log(v'/v)-m\log(h'/h)} from `component_slice()`. Add the graph log prior
+  //'    ratio of the reciprocal shape and \eqn{\log(\phi'/\phi)}. Translating the
+  //'    intercept by `shift` \eqn{=(gv-g'v')/2} keeps the row-marginal mean fixed and has
+  //'    unit derivative. Include its prior ratio.
+  //' 4. For each row keep `residual` \eqn{a=T^{-1}(z)} and set \eqn{z'=T'(a)} where the
+  //'    prime denotes the new map. Its Jacobian is the ratio of the new and old
+  //'    derivatives at \eqn{a}. The joint map is triangular after the parameter move. Add
+  //'    each log derivative ratio and \eqn{(z^2-z'^2)/2}.
+  //' 5. Add the full likelihood difference from `ShapeStep::change()`. Reversing restores
+  //'    the old gate, angle or walk, intercept and innovations, negating `change`.
+  //'    Acceptance \eqn{\min(1,e^{\mathrm{change}})} therefore balances the two flows.
+  //'
+  //' @section What must not change:
+  //' Keep the density of the actual graph coordinate, including its support. The row maps
+  //' only propose. The two sources of dispersion need not have identical likelihoods.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `maths/checks/variance-components.py` and
+  //' `tests/testthat/test-variance-components.R`.
+  //' @noRd
   void dispersion(unsigned int chain, jags::RNG& rng, const reduced::Rows& rows, Position& now,
                   Vec& effects, Vec& eta, ShapeStep::Value& shape) const {
     const auto& parts = budget.components;
@@ -1430,6 +2401,37 @@ struct ReducedSampler final : jags::Sampler {
   // parts, and with them the open coefficients and loadings. The likelihood
   // is that of the counts. The latent variables of large predictors would tie
   // the total to its current value, for example with separated data.
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Common scale of the variance budget
+  //'
+  //' @section Model and estimand of common scale of the variance budget:
+  //' Given group innovations, directions and gates, update the overall scale under the
+  //' original row likelihood. In the single Bernoulli proposal the direct intercept also
+  //' changes. Condition on ratios of the scaled quantities.
+  //'
+  //' @section Derivation:
+  //' 1. Subtract `part`, the contribution of the scaled coefficients and loadings, from
+  //'    `eta`. For log factor `at` equal to \eqn{u}, evaluate the original row likelihood
+  //'    at \eqn{\eta_{\rm rest}+e^u\,\mathrm{part}}.
+  //' 2. Multiplication of `f` and `h` by \eqn{e^{2u}} translates all log variances. Their
+  //'    Jacobian is one. Use `log_parts()` at those amounts.
+  //' 3. With `joint_beta`, the intercept changes from \eqn{b} to \eqn{e^u b}. Its prior
+  //'    and the log Jacobian \eqn{u} enter the slice. The reverse translation uses
+  //'    \eqn{-u} with reciprocal Jacobian. Slicing in the common log scale preserves the
+  //'    conditional law.
+  //'
+  //' @section What must not change:
+  //' Keep the offset outside the scaled predictor. Scale the intercept only when its
+  //' prior and volume factor enter the slice.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `maths/checks/variance-components.py` and
+  //' `tests/testthat/test-variance-components.R`.
+  //' @noRd
   void stretch(unsigned int chain, jags::RNG& rng, const reduced::Rows& rows, const reduced::Shape& shape, Position& now,
                const Vec& effects, Vec& eta) {
     Vec own(rows.p, 0.), loading(now.loading.size(), 0.), part;
@@ -1480,6 +2482,27 @@ struct ReducedSampler final : jags::Sampler {
   // Prior density of a coordinate at 'value'. All nodes but correlations keep
   // their values until the update ends, because the loadings are read from
   // the graph at new correlations.
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Primitive prior score
+  //'
+  //' @section Model and estimand of primitive prior score:
+  //' At fixed parents, a graph node has its declared prior density on its support.
+  //' Evaluate that density at `value`.
+  //'
+  //' @section Derivation:
+  //' 1. Reject values outside the open support, substitute the trial value, read its
+  //'    prior log density and restore the node.
+  //'
+  //' @section What must not change:
+  //' Deterministic descendants needed by the likelihood require separate evaluation.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-gaussian-sampler.R` and `tests/testthat/test-r2-sampler.R`.
+  //' @noRd
   double log_density_at(int position, unsigned int chain, double value) const {
     jags::StochasticNode* node = group.entries[position].node;
     double lower, upper;
@@ -1493,12 +2516,54 @@ struct ReducedSampler final : jags::Sampler {
   }
 
   // Prior density of a coefficient without its factor
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Prior of a linked coefficient
+  //'
+  //' @section Model and estimand of prior of a linked coefficient:
+  //' Let `at` be a direct or linked coefficient before its constant multiplier. Its
+  //' primitive has the prior used by `log_density_at()`.
+  //'
+  //' @section Derivation:
+  //' 1. Evaluate that prior at `own.inverse(at)` and add the log absolute derivative of
+  //'    the inverse link from `own.log_slope`.
+  //'
+  //' @section What must not change:
+  //' No slope adjustment is needed for an identity link.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-gaussian-sampler.R` and `tests/testthat/test-r2-sampler.R`.
+  //' @noRd
   double coefficient_density(const CoefficientRef& own, unsigned int chain, double at) const {
     const double density = log_density_at(own.position, chain, own.inverse(at));
     return density > -budget::kInf ? density + own.log_slope(at) : density;
   }
 
   // Prior density of the logarithm 'at' of coordinate^power.
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Log scale prior
+  //'
+  //' @section Model and estimand of log scale prior:
+  //' A positive node \eqn{x} has a graph prior. The sampling coordinate is `at`
+  //' \eqn{=p\log x} for nonzero `power` \eqn{p}.
+  //'
+  //' @section Derivation:
+  //' 1. Invert with \eqn{x=e^{\mathrm{at}/p}}. The absolute derivative is \eqn{x/|p|}, so
+  //'    add `at/power` to the log prior up to a constant.
+  //'
+  //' @section What must not change:
+  //' A reciprocal scale has a negative power. Use its signed exponent in the inverse.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-gaussian-sampler.R` and `tests/testthat/test-r2-sampler.R`.
+  //' @noRd
   double log_density(int position, double power, unsigned int chain, double at) const {
     const double value = std::exp(at/power);
     return value > 0. && std::isfinite(value) ? log_density_at(position, chain, value) + at/power : -budget::kInf;
@@ -1506,10 +2571,52 @@ struct ReducedSampler final : jags::Sampler {
 
   // log(x^power) of an SD of random effects from its logarithm 'at' in
   // residual SDs
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Relative random effect scale
+  //'
+  //' @section Model and estimand of relative random effect scale:
+  //' A relative SD is the product of a factor and the powered primitive, divided by
+  //' residual `sd` for a physical prior.
+  //'
+  //' @section Derivation:
+  //' 1. Subtract the log factor from `at`. Restore the log residual SD only for a raw
+  //'    parameter.
+  //'
+  //' @section What must not change:
+  //' The multiplier is applied once.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-gaussian-sampler.R` and `tests/testthat/test-r2-sampler.R`.
+  //' @noRd
   static double own_log(const SpreadRef& own, double at, double sd) {
     return at - std::log(own.factor) + (own.raw ? std::log(sd) : 0.);
   }
 
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Inactive log scale
+  //'
+  //' @section Model and estimand of inactive log scale:
+  //' At a closed gate with unchanged likelihood, a separate scale has its conditional
+  //' graph prior.
+  //'
+  //' @section Derivation:
+  //' 1. Sample the node given its parents, return `power` times its log and restore the
+  //'    original graph until the complete state is written.
+  //'
+  //' @section What must not change:
+  //' Budget allocations have a different conditional prior.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-gaussian-sampler.R` and `tests/testthat/test-r2-sampler.R`.
+  //' @noRd
   double prior_draw(int position, double power, unsigned int chain, jags::RNG& rng) const {
     jags::StochasticNode* node = group.entries[position].node;
     const double before = *node->value(chain);
@@ -1520,7 +2627,40 @@ struct ReducedSampler final : jags::Sampler {
   }
 
   // Gates, scales and values of all coefficients with normal priors
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Conditionally Gaussian coefficient block
+  //'
+  //' @section Model and estimand of conditionally Gaussian coefficient block:
+  //' At given remaining coefficients, loadings and residual scale, update the normal
+  //' block of `bt_gaussian_sampler()` under its gate and scale priors and the reduced
+  //' Gaussian likelihood.
+  //'
+  //' @section Derivation:
+  //' 1. `open_cells` and `open_table` synchronize the gate pattern. For redistribution
+  //'    add the log density difference from `log_parts()` between active and inactive
+  //'    assignments. For swaps use the two table cells with the other gates held fixed.
+  //' 2. A private scale uses its transformed prior. A cell uses `budget::conditional()`
+  //'    in its log SD or `refresh_half()` when inactive. For a common change \eqn{u}
+  //'    multiply each associated variance by \eqn{e^{2u}} and score all parts
+  //'    together.
+  //' 3. `normal::Sweep::run()` integrates the active coefficients for its scale
+  //'    and gate decisions, reversing marginal steps when requested, then restores
+  //'    coefficients by a conditional Gaussian draw. Transfer the resulting flags and
+  //'    scales back to `now`.
+  //'
+  //' @section What must not change:
+  //' A shared multiplier changes every owned variance. Keep the table probabilities and
+  //' the allocation change in the odds.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-gaussian-sampler.R` and `tests/testthat/test-r2-sampler.R`.
+  //' @noRd
   void coefficients(unsigned int chain, jags::RNG& rng, Position& now, bool backward) {
+    // The following callbacks implement the conditional priors in coefficients().
     struct Laws {
       const ReducedSampler& own;
       Position& now;
@@ -1622,6 +2762,31 @@ struct ReducedSampler final : jags::Sampler {
   }
 
   // A coefficient with any other prior
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Direct coefficient update
+  //'
+  //' @section Model and estimand of direct coefficient update:
+  //' Given the other standardized coefficients, update coordinate \eqn{x} with \eqn{e_c=u
+  //' x}, `unit` \eqn{u}, under its direct or linked prior and a reduced Gaussian
+  //' likelihood.
+  //'
+  //' @section Derivation:
+  //' 1. The residual linear term is `pull` \eqn{=g_c-\sum_{j\ne c}P_{cj}e_j}. Completing
+  //'    the square gives mean \eqn{\mathrm{pull}/(uP_{cc})} and precision
+  //'    \eqn{u^2P_{cc}}.
+  //' 2. Add `coefficient_density()` to this quadratic. `budget::independent()` corrects
+  //'    its Student proposal with the target and reverse density or takes a slice.
+  //'
+  //' @section What must not change:
+  //' A numerical failure to resolve the curvature cannot be treated as zero information.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-gaussian-sampler.R` and `tests/testthat/test-r2-sampler.R`.
+  //' @noRd
   void coefficient(unsigned int chain, jags::RNG& rng, const CoefficientRef& own, Likelihood& lik, double sd) {
     const std::size_t p = lik.h.size(), c = own.column;
     const double unit = own.factor*(own.raw ? 1./sd : 1.);
@@ -1635,11 +2800,38 @@ struct ReducedSampler final : jags::Sampler {
     lik.scaled.e[c] = value*unit;
   }
 
+  // Inverse of the powered log coordinate in log_density().
   double coordinate(double log_sd) const { return std::exp(log_sd/budget.sd_power); }
 
   // Prior density of the coefficients at the residual SD exp(at), which
   // leaves their physical values unchanged. 'moved' has the other parts of
   // the budget and receives the fixed ones.
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Fixed physical coefficient prior
+  //'
+  //' @section Model and estimand of fixed physical coefficient prior:
+  //' Change the residual SD to \eqn{s'} while fixing physical coefficients. Score their
+  //' prior in the new standardized representation.
+  //'
+  //' @section Derivation:
+  //' 1. Use `rescaled` for the normal block. A fixed directional variance must change by
+  //'    \eqn{(s/s')^2}. Translation in its logarithm has unit Jacobian. Evaluate
+  //'    `log_parts()` jointly.
+  //' 2. For a separate prior in residual units evaluate the primitive at the new
+  //'    standardized value and include \eqn{-\log s'} from changing the physical
+  //'    coordinate back to that primitive.
+  //'
+  //' @section What must not change:
+  //' Keep closed amounts in the prior. Coefficients already in physical units need no
+  //' scale Jacobian.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-gaussian-sampler.R` and `tests/testthat/test-r2-sampler.R`.
+  //' @noRd
   double coefficient_prior(unsigned int chain, const Position& now, const normal::Rescaled& rescaled, double at, budget::State& moved) const {
     const double log_ratio = std::log(now.sd) - at, ratio = std::exp(log_ratio);
     double answer = rescaled(log_ratio);
@@ -1653,6 +2845,29 @@ struct ReducedSampler final : jags::Sampler {
   }
 
   // Set the residual SD and keep the physical values of the coefficients.
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Physical coefficients across residual scales
+  //'
+  //' @section Model and estimand of physical coefficients across residual scales:
+  //' For physical coefficients \eqn{\beta=s e}, translate the state from the old residual
+  //' SD to the new `sd` at constant \eqn{\beta}.
+  //'
+  //' @section Derivation:
+  //' 1. Scale `e` and active `delta` by the old to new SD ratio. Multiply the
+  //'    corresponding directional variances by its square.
+  //' 2. Restore normal innovations or centered coordinates according to the column
+  //'    parametrization, then set the new SD.
+  //'
+  //' @section What must not change:
+  //' Only open directional units have their lengths fixed by these physical coefficients.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-gaussian-sampler.R` and `tests/testthat/test-r2-sampler.R`.
+  //' @noRd
   void keep_coefficients(Position& now, double sd) const {
     const double ratio = now.sd/sd;
     for (std::size_t j = 0; j < budget.units.size(); ++j) if (now.s.open[j] && budget.units[j].cell < 0) {
@@ -1700,6 +2915,26 @@ struct ReducedSampler final : jags::Sampler {
     void each(Body&& f) const {
       for (std::size_t j = 0, c = 0; j < own.size; ++j) for (std::size_t i = j; i < own.size; ++i, ++c) f(i, own.loadings[c], c);
     }
+    // MODEL AND ESTIMAND: ask the maintainer before changing them.
+    // Record the decision in BayesToolsVerse (.agents/decisions/).
+    //' Marginal relative standard deviations
+    //'
+    //' @section Model and estimand of marginal relative standard deviations:
+    //' For loading factor \eqn{A}, independent standard innovations give relative
+    //' covariance \eqn{AA^\top}.
+    //'
+    //' @section Derivation:
+    //' 1. Sum the squares of the lower triangle entries in each row and take square roots.
+    //'
+    //' @section What must not change:
+    //' Use the row index even though entries are stored by column.
+    //'
+    //' @section Decisions:
+    //' None recorded
+    //'
+    //' @section Checks:
+    //' `tests/testthat/test-gaussian-sampler.R` and `tests/testthat/test-r2-sampler.R`.
+    //' @noRd
     Vec norms(const Vec& x) const {
       Vec out(own.size, 0.);
       each([&](std::size_t i, std::size_t c, std::size_t) { out[i] += x[c]*x[c]; });
@@ -1707,6 +2942,28 @@ struct ReducedSampler final : jags::Sampler {
       return out;
     }
     // The factor of the graph at a value of the coordinate, and its prior
+    // MODEL AND ESTIMAND: ask the maintainer before changing them.
+    // Record the decision in BayesToolsVerse (.agents/decisions/).
+    //' Correlation factor at a trial coordinate
+    //'
+    //' @section Model and estimand of correlation factor at a trial coordinate:
+    //' At a candidate primitive correlation, recover unit row directions for the graph
+    //' covariance conditional on all other primitives.
+    //'
+    //' @section Derivation:
+    //' 1. Update deterministic descendants on the path from the node, read the loading
+    //'    factor and divide each nonzero row by its norm. Return the prior density on the
+    //'    original node in logs.
+    //'
+    //' @section What must not change:
+    //' Keep zero rows zero. The graph provides the correlation transform.
+    //'
+    //' @section Decisions:
+    //' None recorded
+    //'
+    //' @section Checks:
+    //' `tests/testthat/test-gaussian-sampler.R` and `tests/testthat/test-r2-sampler.R`.
+    //' @noRd
     double evaluate(double value) {
       if (!(value > lower && value < upper)) return -budget::kInf;
       node->setValue(&value, 1, chain);
@@ -1717,6 +2974,27 @@ struct ReducedSampler final : jags::Sampler {
       each([&](std::size_t i, std::size_t c, std::size_t j) { values[j] = norm[i] > 0. ? graph[c]/norm[i] : 0.; });
       return node->logDensity(chain, jags::PDF_PRIOR);
     }
+    // MODEL AND ESTIMAND: ask the maintainer before changing them.
+    // Record the decision in BayesToolsVerse (.agents/decisions/).
+    //' Loading factor at specified marginal scales
+    //'
+    //' @section Model and estimand of loading factor at specified marginal scales:
+    //' Given a normalized factor and the requested relative SDs, rebuild the corresponding
+    //' covariance factor.
+    //'
+    //' @section Derivation:
+    //' 1. Multiply each row of `values` by its own entry of `size`. This preserves the
+    //'    inner products of normalized nonzero rows.
+    //'
+    //' @section What must not change:
+    //' Restore every entry of a row together.
+    //'
+    //' @section Decisions:
+    //' None recorded
+    //'
+    //' @section Checks:
+    //' `tests/testthat/test-gaussian-sampler.R` and `tests/testthat/test-r2-sampler.R`.
+    //' @noRd
     void scale(const Vec& size, Vec& x) const {
       each([&](std::size_t i, std::size_t c, std::size_t j) { x[c] = size[i]*values[j]; });
     }
@@ -1729,6 +3007,27 @@ struct ReducedSampler final : jags::Sampler {
     }
   };
 
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Scalar correlation slice
+  //'
+  //' @section Model and estimand of scalar correlation slice:
+  //' Given the remaining coordinates, `density` is the conditional log density in the
+  //' graph correlation coordinate.
+  //'
+  //' @section Derivation:
+  //' 1. Call `budget::slice()` with width no larger than the support span. During
+  //'    adaptation update the width from three times the absolute move.
+  //'
+  //' @section What must not change:
+  //' Use one fixed width for the entire slice.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-gaussian-sampler.R` and `tests/testthat/test-r2-sampler.R`.
+  //' @noRd
   template<class Density>
   double correlation_slice(unsigned int chain, jags::RNG& rng, const Factor& factor, Density&& density, double z, double& width) const {
     const double next = budget::slice(density, z, std::min(width, factor.upper - factor.lower), rng);
@@ -1737,6 +3036,31 @@ struct ReducedSampler final : jags::Sampler {
   }
 
   // The correlation alone
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Correlation at fixed marginal scales
+  //'
+  //' @section Model and estimand of correlation at fixed marginal scales:
+  //' Hold relative SDs and the other covariance coordinates fixed. Target the primitive
+  //' correlation prior times the likelihood supplied in `Loaded`.
+  //'
+  //' @section Derivation:
+  //' 1. Zero marginal scales remove the whole term, so draw from the prior. For a
+  //'    diagonal factor a prior proposal retained only if still diagonal is reversible
+  //'    within the equal-likelihood set.
+  //' 2. Slice the primitive using `Factor::evaluate()` and `Factor::scale()` at the
+  //'    original row norms. Commit the accepted factor and refresh the likelihood.
+  //'
+  //' @section What must not change:
+  //' Follow the diagonal proposal by the ordinary slice from every state with active
+  //' scales.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-gaussian-sampler.R` and `tests/testthat/test-r2-sampler.R`.
+  //' @noRd
   void correlation_step(unsigned int chain, jags::RNG& rng, Position& now, std::size_t at, const Loaded& likelihood) {
     Factor factor(*this, at, chain);
     double& z = now.correlation[at];
@@ -1771,11 +3095,65 @@ struct ReducedSampler final : jags::Sampler {
     likelihood.moved();
   }
 
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Integrated correlation update
+  //'
+  //' @section Model and estimand of integrated correlation update:
+  //' Given the remaining regression parameters, a free correlation affects the Gaussian
+  //' density integrated over group innovations.
+  //'
+  //' @section Derivation:
+  //' 1. When a residual SD is available outside separate predictors, first take the
+  //'    `correlation_with_sd()` step. Then take `correlation_step()` at fixed marginal
+  //'    scales. Each preserves the conditional posterior.
+  //'
+  //' @section What must not change:
+  //' The curve step alone need not connect all correlation values.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-gaussian-sampler.R` and `tests/testthat/test-r2-sampler.R`.
+  //' @noRd
   void correlation(unsigned int chain, jags::RNG& rng, const reduced::Plan& plan, Position& now, std::size_t at) {
     if (budget.sd >= 0 && !budget.predictor) correlation_with_sd(chain, rng, plan, now, at);
     correlation_step(chain, rng, now, at, integrated(plan, now, false));
   }
 
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Joint correlation and SD curve
+  //'
+  //' @section Model and estimand of joint correlation and SD curve:
+  //' Given physical coefficients, preserve the posterior along a curve of constant
+  //' \eqn{s^2+t^2} and \eqn{t^2 c(z)}, where \eqn{s} is residual SD, \eqn{t^2} is mean
+  //' marginal variance of this term and \eqn{c(z)} the correlation of its first two
+  //' effects. Hold ratios of its marginal scales fixed.
+  //'
+  //' @section Derivation:
+  //' 1. At a trial coordinate set `gain` \eqn{=c(z)/c(z')} and `variance`
+  //'    \eqn{=1+(t^2/s^2)(1-\mathrm{gain})}. Require both positive. Multiply member
+  //'    loadings by the square root of gain divided by variance and other covered
+  //'    loadings by the inverse square root of variance.
+  //' 2. The absolute determinant from \eqn{(\log s,\log t,z)} to the two invariants and
+  //'    \eqn{z} is \eqn{4s^2t^2|c(z)|}. Only \eqn{s^2} varies on the curve, so subtract
+  //'    twice `log_sd`.
+  //' 3. Include the primitive correlation prior, transformed SD priors,
+  //'    `coefficient_prior()` and the full reduced likelihood at each trial. Slice and
+  //'    restore the accepted physical coefficients.
+  //'
+  //' @section What must not change:
+  //' Only special designs have constant likelihood along this curve. Keep the likelihood
+  //' even for nonunit weights.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-gaussian-sampler.R` and `tests/testthat/test-r2-sampler.R`.
+  //' @noRd
   void correlation_with_sd(unsigned int chain, jags::RNG& rng, const reduced::Plan& plan, Position& now, std::size_t at) {
     const CorrelationRef& own = budget.correlations[at];
     const std::size_t K = own.size, k = budget.units.size(), count = budget.spreads.size();
@@ -1848,6 +3226,32 @@ struct ReducedSampler final : jags::Sampler {
   }
 
   // The likelihood of the loadings with the group effects integrated out
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Integrated loading likelihood
+  //'
+  //' @section Model and estimand of integrated loading likelihood:
+  //' With physical coefficients and residual SD fixed, score the Gaussian likelihood at
+  //' changed relative loadings after integrating the standard normal group innovations.
+  //'
+  //' @section Derivation:
+  //' 1. Reduce the plan at the trial factor and evaluate `reduced::log_density()` with
+  //'    the same physical coefficients.
+  //' 2. For a bounded scale trial, `resolved()` compares the remaining diagonal
+  //'    precisions with their original values. Reject an unresolved changed factor by
+  //'    returning minus infinity. Keep the starting value evaluable.
+  //' 3. After acceptance, rebuild the quadratic and its standardized score.
+  //'
+  //' @section What must not change:
+  //' This is a numerical rejection. It does not repair a covariance or define a new
+  //' prior, and the start exemption limits the balance argument at unresolved states.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-gaussian-sampler.R` and `tests/testthat/test-r2-sampler.R`.
+  //' @noRd
   Loaded integrated(const reduced::Plan& plan, Position& now, bool bounded) const {
     Vec beta(plan.p);
     for (std::size_t c = 0; c < plan.p; ++c) beta[c] = now.lik.scaled.e[c]*now.sd;
@@ -1867,6 +3271,37 @@ struct ReducedSampler final : jags::Sampler {
   // The residual SD, once with the standardized and once with the physical
   // values held fixed of the coefficients whose priors are in its units.
   // The SDs of random effects keep their ratio to it.
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Residual scale conditionals
+  //'
+  //' @section Model and estimand of residual scale conditionals:
+  //' Given relative loadings, update \eqn{t=\log s} under the transformed scale priors
+  //' and integrated Gaussian likelihood. Use both fixed standardized and fixed physical
+  //' coefficient conditionings.
+  //'
+  //' @section Derivation:
+  //' 1. Write physical coefficients as \eqn{s e_B+b}. Expand their quadratic into `same`
+  //'    times \eqn{s^2}, `cross` times \eqn{s} and `other`. At fixed \eqn{e_B,b}, the
+  //'    variable log likelihood is \eqn{-nt-(\mathrm{cross}/s+\mathrm{other}/s^2)/2}.
+  //' 2. Differentiation gives \eqn{\mathrm{other}\,u^2+\mathrm{cross}\,u/2=n} at
+  //'    \eqn{u=1/s} with curvature \eqn{n+\mathrm{other}\,u^2}. Use these to initialize
+  //'    `budget::independent()` or use `budget::slice()` for irregular cases.
+  //' 3. At fixed physical coefficients use their current `fit` in
+  //'    \eqn{-nt-\mathrm{fit}/(2s^2)}. The likelihood mode is
+  //'    \eqn{\log(\mathrm{fit}/n)/2} with curvature \eqn{2n}. Include
+  //'    `coefficient_prior()` in this conditional and restore standardized coordinates.
+  //'
+  //' @section What must not change:
+  //' Both steps require the residual prior and the changing physical SD priors. Keep
+  //' inactive physical scales unchanged.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-gaussian-sampler.R` and `tests/testthat/test-r2-sampler.R`.
+  //' @noRd
   void scale(unsigned int chain, jags::RNG& rng, Position& now, const std::vector<char>& owned, double n) {
     budget::State& s = now.s;
     Likelihood& lik = now.lik;
@@ -1930,9 +3365,58 @@ struct ReducedSampler final : jags::Sampler {
 
   // The variance of each random half in the likelihood. It scales rows of
   // the covariance factors, so a step costs one factorization.
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Integrated random scale update
+  //'
+  //' @section Model and estimand of integrated random scale update:
+  //' Given coefficients, gates and correlations, the posterior of each active random
+  //' variance uses the likelihood marginalized over the group effects.
+  //'
+  //' @section Derivation:
+  //' 1. Pass `integrated()` with its scale trial resolution check to `random_steps()` in
+  //'    the requested sweep order.
+  //'
+  //' @section What must not change:
+  //' Defer the refresh of the quadratic until the last scale change.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-gaussian-sampler.R` and `tests/testthat/test-r2-sampler.R`.
+  //' @noRd
   void random_parts(unsigned int chain, jags::RNG& rng, const reduced::Plan& plan, Position& now, bool backward) {
     random_steps(chain, rng, now, backward, integrated(plan, now, true));
   }
+  // MODEL AND ESTIMAND: ask the maintainer before changing them.
+  // Record the decision in BayesToolsVerse (.agents/decisions/).
+  //' Random variance slices
+  //'
+  //' @section Model and estimand of random variance slices:
+  //' At fixed gates, coefficients and correlation directions, update log SDs of random
+  //' halves and separately declared scales under the supplied likelihood or effect
+  //' density.
+  //'
+  //' @section Derivation:
+  //' 1. For log SD `y`, a trial `at` multiplies the assigned loading rows by
+  //'    \eqn{\exp(\mathrm{at}-y)}. Slice against the likelihood times the appropriate
+  //'    `budget::conditional()` or transformed primitive prior.
+  //' 2. Skip amounts owned by the active component update and normal cells. Draw unused
+  //'    separate scales from their prior. The reversed sweep visits the same coordinates
+  //'    in the opposite order.
+  //' 3. At fixed effects or innovations commit each change immediately. For integrated
+  //'    effects rebuild the quadratic once at the end.
+  //'
+  //' @section What must not change:
+  //' Do not multiply an entire covariance factor when the SD owns just one row.
+  //'
+  //' @section Decisions:
+  //' None recorded
+  //'
+  //' @section Checks:
+  //' `tests/testthat/test-gaussian-sampler.R` and `tests/testthat/test-r2-sampler.R`.
+  //' @noRd
   void random_steps(unsigned int chain, jags::RNG& rng, Position& now, bool backward, const Loaded& likelihood) {
     const std::size_t k = budget.units.size(), count = k + budget.spreads.size();
     const std::size_t first = likelihood.form*(count + 2*budget.correlations.size());
@@ -1966,7 +3450,7 @@ struct ReducedSampler final : jags::Sampler {
     for (std::size_t i = 0; i < count; ++i) {
       const std::size_t j = backward ? count - 1 - i : i;
       if (j < k) {
-        if (static_cast<int>(j) == budget.components.unit || !budget.prior.units[j].random ||
+        if ((static_cast<int>(j) == budget.components.unit && update_components()) || !budget.prior.units[j].random ||
             !s.random_open[j] || budget.units[j].random_cell >= 0) continue;
         const budget::Radial prior = budget::conditional(budget.prior, s, j, false, true);
         s.h[j] = std::exp(2.*update(j, .5*std::log(s.h[j]), budget.units[j].loadings, prior));

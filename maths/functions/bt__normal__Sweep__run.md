@@ -1,13 +1,13 @@
 <!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
 # Joint sweep of conditionally normal coefficients
 
-Updates the normal block of `bt_gaussian_sampler()`.
+Updates the normal block of [`bt_gaussian_sampler()`](bt_gaussian_sampler.md).
 
 | | |
 | --- | --- |
 | Function | `bt::normal::Sweep::run()` in [src/normal_sweep.h](../../src/normal_sweep.h) |
-| Refers to | [`bt::normal::Scale::log_density()`](bt__normal__Scale__log_density.md), [`bt::normal::Sweep::gain()`](bt__normal__Sweep__gain.md), [`bt::normal::Sweep::scale()`](bt__normal__Sweep__scale.md), [`bt::normal::Sweep::swap()`](bt__normal__Sweep__swap.md), [`prior_jeffreys()`](prior_jeffreys.md) |
-| Referred to by | [`bt::normal::Scale::log_density()`](bt__normal__Scale__log_density.md), [`bt::normal::Sweep::gain()`](bt__normal__Sweep__gain.md), [`bt::normal::Sweep::scale()`](bt__normal__Sweep__scale.md), [`bt::normal::whiten()`](bt__normal__whiten.md), [`bt_normal_chain()`](bt_normal_chain.md) |
+| Refers to | [`bt::normal::Scale::log_density()`](bt__normal__Scale__log_density.md), [`bt::normal::Sweep::gain()`](bt__normal__Sweep__gain.md), [`bt::normal::Sweep::scale()`](bt__normal__Sweep__scale.md), [`bt::normal::Sweep::swap()`](bt__normal__Sweep__swap.md), [`bt_gaussian_sampler()`](bt_gaussian_sampler.md), [`prior_jeffreys()`](prior_jeffreys.md) |
+| Referred to by | [`.sampler_normal()`](dot-sampler_normal.md), [`bt::ReducedSampler::coefficients()`](bt__ReducedSampler__coefficients.md), [`bt::ReducedSampler::decode()`](bt__ReducedSampler__decode.md), [`bt::normal::Scale::log_density()`](bt__normal__Scale__log_density.md), [`bt::normal::Sweep::gain()`](bt__normal__Sweep__gain.md), [`bt::normal::Sweep::scale()`](bt__normal__Sweep__scale.md), [`bt::normal::whiten()`](bt__normal__whiten.md), [`bt_normal_chain()`](bt_normal_chain.md) |
 | Name also occurs in | `.engine_validate()`, `bt_extend()`, `inst/include/BayesTools_windows_math.h`, `src/effect-moves.cpp`, `src/jags-console.cpp`, `src/normal-sweep.cpp`, `src/normal_sweep.h`, `src/reduced-sampler.cpp`, `src/samplers.cpp` |
 
 ## Model and estimand of the coefficient sweep

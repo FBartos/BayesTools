@@ -324,6 +324,10 @@ bt_gaussian <- function(design, y, weights = NULL, offset = NULL, random = list(
 #'    refreshes `btLatent`. With random terms, `dbteffects` redraws \eqn{z}
 #'    for reporting. Supply `effects` in term order, then coefficient order,
 #'    with group varying fastest.
+#' 6. The `bernoulli_intercept` flag records logit rows with one trial each
+#'    and one independent intercept block with a column of ones. Pass it
+#'    through `.gaussian_code()` to `bt_gaussian_sampler()` without inferring
+#'    trial counts from the observed successes.
 #'
 #' @section What must not change:
 #' * Use the original row likelihoods for shape updates and replay. The

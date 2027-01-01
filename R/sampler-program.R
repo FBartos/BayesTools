@@ -657,7 +657,7 @@ bt_sampler_program <- function(model, groups, sites, gaussian = NULL, orbit = NU
   fields$sampler_plan <- groups
   fields$sampler_sites <- entries
   fields$sampler_plan_spec <- list(
-    version = .sampler_plan_version(plan_groups),
+    version = 2L,
     binding = .engine_plan_binding(model$program, .engine_arrays(model$data, "data")),
     groups = plan_groups,
     effects = if (!is.null(effects)) .effect_plan(effects, model),
@@ -671,16 +671,6 @@ bt_sampler_program <- function(model, groups, sites, gaussian = NULL, orbit = NU
 .declared_sampler <- function(reduced, nodes) {
   own <- Filter(function(x) identical(x$nodes, nodes), .sampler_list(reduced))
   if (length(own)) own[[1L]]
-}
-
-# A reader that ignores 'components' would claim the sticks and gates
-# without updating them. Only those plans need a new schema.
-.sampler_plan_version <- function(groups) {
-  for (group in groups) {
-    if (is.list(group) && is.list(group[["reduced"]]) &&
-        !is.null(group[["reduced"]][["components"]])) return(3L)
-  }
-  2L
 }
 
 .bind_samplers <- function(model, control) {

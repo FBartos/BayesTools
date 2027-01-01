@@ -66,7 +66,10 @@
 #'    `share` (one or zero for a sole fixed or random half). Allocate
 #'    \eqn{\lambda_u} to the fixed leaf and \eqn{(1-\lambda_u)B_{ub}} to block
 #'    \eqn{b}, where \eqn{B_u} is an independent Dirichlet over that term's
-#'    blocks with `block_weights`. A paired spline instead splits one
+#'    blocks with `block_weights`. Only a uniform partition across several
+#'    blocks records `weight_ids` for `.sampler_components()`. Its successive
+#'    ratios have first shape one and second shape the number of blocks left.
+#'    A paired spline instead splits one
 #'    cell uniformly between linear and smooth leaves.
 #' 3. Normal and Laplace kernels give each ordinary fixed coefficient and
 #'    each distinct random SD its own concentration, following the
@@ -439,7 +442,9 @@ bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list()
     if (any(leaves$empty & leaves$unit == unit & leaves$half == 2L)) lambda <- "1"
     stem <- named_by(paste0("weight", j, "x"))
     within <- program$partition(keys, unname(block_weights[keys]), stem)
-    if (length(keys) > 1L) weight_ids[[unit]] <- paste0(stem, seq_len(length(keys) - 1L))
+    if (length(keys) > 1L && all(block_weights[keys] == 1)) {
+      weight_ids[[unit]] <- paste0(stem, seq_len(length(keys) - 1L))
+    }
     for (key in keys) {
       i <- which(leaves$unit == unit & leaves$block %in% key)
       shares[i] <- list(c(if (split) list(.complement_law(law)), .share_law(block_weights[[key]], sum(block_weights[setdiff(keys, key)]))))

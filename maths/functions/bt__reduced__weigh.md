@@ -7,8 +7,8 @@ drawing them in the joint sampler and in [`bt_gaussian_ordinate()`](bt_gaussian_
 | | |
 | --- | --- |
 | Function | `bt::reduced::weigh()` in [src/latent_rows.h](../../src/latent_rows.h) |
-| Refers to | [`bt::rows::Conditional::gaussian_rows()`](bt__rows__Conditional__gaussian_rows.md), [`bt_gaussian_ordinate()`](bt_gaussian_ordinate.md) |
-| Referred to by | [`bt::reduced::RowLaw::draw()`](bt__reduced__RowLaw__draw.md), [`bt::rows::Conditional::gaussian_rows()`](bt__rows__Conditional__gaussian_rows.md), [`bt_row_draws()`](bt_row_draws.md) |
+| Refers to | [`bt::ReducedSampler::gaussian_update()`](bt__ReducedSampler__gaussian_update.md), [`bt::rows::Conditional::gaussian_rows()`](bt__rows__Conditional__gaussian_rows.md), [`bt_gaussian_ordinate()`](bt_gaussian_ordinate.md) |
+| Referred to by | [`bt::ReducedSampler::condition()`](bt__ReducedSampler__condition.md), [`bt::reduced::RowLaw::draw()`](bt__reduced__RowLaw__draw.md), [`bt::rows::Conditional::gaussian_rows()`](bt__rows__Conditional__gaussian_rows.md), [`bt_row_draws()`](bt_row_draws.md) |
 | Name also occurs in | `.symmetric_law()`, `src/gaussian-nodes.cpp`, `src/latent_rows.h`, `src/reduced-sampler.cpp`, `src/row-families.cpp`, `src/row_updates.h` |
 
 ## Model and estimand of a weighted Gaussian plan
@@ -24,7 +24,7 @@ In the Student layout $`l=Wy`$ and the required factor is
 ```
 
 This layout also serves the Gaussian mean update with `average`
-$`s`$. Here `gaussian_update()` multiplies both response-scale
+$`s`$. Here [`gaussian_update()`](bt__ReducedSampler__gaussian_update.md) multiplies both response-scale
 coefficients from [`gaussian_rows()`](bt__rows__Conditional__gaussian_rows.md) by $`s^2`$, so the relative
 precisions stay fixed as $`s`$ varies. The plan omits the constant
 $`\prod_i\sqrt{w_i}`$ before integrating $`u=sAz`$, $`z\sim N(0,I)`$.

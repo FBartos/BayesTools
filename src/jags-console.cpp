@@ -797,9 +797,7 @@ std::shared_ptr<bt::ReducedPlanData> parse_reduced(SEXP x, jags::BUGSModel& bm, 
   if (empty) throw std::runtime_error("Empty joint sampler");
   out->plan = bt::resolve_node_ref(bm, "btPlan[]");
   if (out->latent >= 0) {
-    // A saved plan from before the joint coefficient step keeps its kernel.
-    SEXP joint = list_field(x, "joint");
-    if (joint != R_NilValue) out->joint_beta = require_bool(joint, "budget.joint");
+    out->joint_beta = require_bool(list_field(x, "joint"), "budget.joint");
     SEXP parts = list_field(x, "components");
     if (parts != R_NilValue) {
       auto& own = out->components;
@@ -986,8 +984,7 @@ std::shared_ptr<bt::EffectPlanData> parse_effects(SEXP x, jags::BUGSModel& bm) {
 bt::ResolvedPlan parse_sampler_plan(SEXP s_plan, jags::BUGSModel& bm) {
   if (TYPEOF(s_plan) != VECSXP) throw std::runtime_error("Invalid sampler plan specification");
   const int version = require_int(list_field(s_plan, "version"), "plan.version");
-  if (version != 2 && version != 3) throw std::runtime_error("Unsupported sampler plan schema version");
-  bool components = false;
+  if (version != 2) throw std::runtime_error("Unsupported sampler plan schema version");
   SEXP s_groups = list_field(s_plan, "groups");
   if (TYPEOF(s_groups) != VECSXP) throw std::runtime_error("Missing sampler plan groups");
 
@@ -1184,15 +1181,12 @@ bt::ResolvedPlan parse_sampler_plan(SEXP s_plan, jags::BUGSModel& bm) {
       grp.components = std::move(tree);
     }
 
-    if (grp.method == bt::SamplerMethod::kReduced) {
-      SEXP reduced = list_field(sg, "reduced");
-      if (list_field(reduced, "components") != R_NilValue) components = true;
-      if (!grp.prior_only) grp.reduced = parse_reduced(reduced, bm, static_cast<int>(grp.entries.size()));
+    if (grp.method == bt::SamplerMethod::kReduced && !grp.prior_only) {
+      grp.reduced = parse_reduced(list_field(sg, "reduced"), bm, static_cast<int>(grp.entries.size()));
     }
 
     plan.groups.push_back(std::move(grp));
   }
-  if (components != (version == 3)) throw std::runtime_error("Sampler plan version does not match variance components");
   SEXP effects = list_field(s_plan, "effects");
   if (effects != R_NilValue) plan.effects = parse_effects(effects, bm);
   SEXP jumps = list_field(s_plan, "jumps");
