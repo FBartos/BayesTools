@@ -7,8 +7,8 @@ Transform the rows for [`gaussian_collapsed()`](bt__gaussian_collapsed.md) and s
 | --- | --- |
 | Function | `bt::GaussianClusters::integrate()` in [src/gaussian_joint.h](../../src/gaussian_joint.h) |
 | Refers to | [`bt::gaussian_collapsed()`](bt__gaussian_collapsed.md), [`bt_gaussian_effects()`](bt_gaussian_effects.md), [`bt_gaussian_loglik()`](bt_gaussian_loglik.md) |
-| Referred to by | [`bt::gaussian_slope()`](bt__gaussian_slope.md) |
-| Name also occurs in | `.convolve_pair()`, `bt_gate_mean()`, `selection_model()`, `src/bt_allocation_conv.h`, `src/bt_bridge_core.h`, `src/gaussian-nodes.cpp`, `src/gaussian_joint.h`, `src/group_quadrature.h`, `src/latent_rows.h`, `src/normal_sweep.h`, `src/row_families.h`, `src/samplers.cpp` |
+| Referred to by | [`bt::GaussianAverage::integrate()`](bt__GaussianAverage__integrate.md), [`bt::GaussianAverage::restore()`](bt__GaussianAverage__restore.md), [`bt::gaussian_slope()`](bt__gaussian_slope.md) |
+| Name also occurs in | `.convolve_pair()`, `bt_gate_mean()`, `selection_model()`, `src/bt_allocation_conv.h`, `src/bt_bridge_core.h`, `src/gaussian-average.cpp`, `src/gaussian-nodes.cpp`, `src/gaussian_joint.h`, `src/group_quadrature.h`, `src/latent_rows.h`, `src/normal_sweep.h`, `src/row_families.h`, `src/samplers.cpp` |
 
 ## Model and estimand of the cluster transformation
 
