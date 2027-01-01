@@ -930,18 +930,22 @@ test_that("the conditional densities of a removed share agree with integration o
 
 test_that("the density of a residual SD integrates to one if it is infinite at zero", {
   design <- bt_design(~ x, data.frame(x = c(-1, 0, 1, 2)))
-  set.seed(1)
-  for (shape in c(.1, .5)) for (unit in list(NULL, 1, 1.3, 2)) {
-    scale <- if (is.null(unit)) 1 else unit
-    budget <- bt_total_budget(design, prior_R2(inclusion = .5, gate_action = "remove"), prior("gamma", list(shape, 1)),
-                              unit_variance = if (!is.null(unit)) list(ids = "g", node = "unitVariance", log_value = function(draws) 2 * log(draws[, "g"])))
-    tau <- stats::rgamma(50, shape) * sqrt(stats::runif(50)) / scale
-    plan <- bt_total_budget_plan(budget, tau, cbind(mu_x = 0, tau = tau, g = scale), cbind(mu_x = 0, tau = rep(1, 50)), character(),
+  # The density of weight * tau with an excluded term, where the share has a uniform prior up to 'upper'
+  check <- function(shape, upper = 1, unit = 1, weight = 1, n = 50) {
+    budget <- bt_total_budget(design, prior_R2(prior("beta", list(1, 1), list(0, upper)), inclusion = .5, gate_action = "remove"), prior("gamma", list(shape, 1)),
+                              unit_variance = list(ids = "g", node = "unitVariance", log_value = function(draws) 2 * log(draws[, "g"])))
+    tau <- stats::rgamma(n, shape) / unit * sqrt(1 - upper * stats::runif(n))
+    plan <- bt_total_budget_plan(budget, weight * tau, cbind(mu_x = 0, tau = tau, g = unit), cbind(mu_x = 0, tau = rep(1 / weight, n)), character(),
                                  function(i, value) numeric(length(i)), lower = 0)
+    expect_identical(range(plan$limits$lower), c(0, 0))
     at <- c(.05, .2)
-    exact <- vapply(at, function(t) stats::integrate(function(q) 2 * stats::dgamma(t / q, shape), 0, 1, rel.tol = 1e-9)$value, 0)
-    expect_equal(bt_ordinate(plan, at / scale)$values / scale, exact, tolerance = 1e-4)
+    exact <- vapply(at, function(t) stats::integrate(function(q) 2 / upper * stats::dgamma(t / q, shape), sqrt(1 - upper), 1, rel.tol = 1e-9)$value, 0)
+    expect_equal(bt_ordinate(plan, at * weight / unit)$values * weight / unit, exact, tolerance = 1e-4)
   }
+  set.seed(1)
+  for (shape in c(.1, .5)) for (unit in c(1, 1.3, 3)) check(shape, unit = unit)
+  for (upper in c(.5, .8)) for (unit in c(1, 1.3)) check(.1, upper, unit, n = 100)
+  for (weight in c(1.3, 3)) check(.1, weight = weight)
 })
 
 test_that("the prior of a total without the shares of excluded terms is exact near zero", {

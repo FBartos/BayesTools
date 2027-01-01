@@ -1344,10 +1344,12 @@ bt_total_budget_line <- function(budget, draws, direction, open = names(budget$t
     limits <- c(limits, list(removed * (residual - constant(budget$total$lower^2 * (1 - budget$share$upper))) + (1 - removed) * (total - constant(budget$total$lower^2))))
   }
   if (budget$total$upper < Inf) limits <- c(limits, list(cbind(rep(budget$total$upper^2, nrow(draws)), 0, 0) - total))
-  if (budget$share$upper < 1) limits <- c(limits, list(budget$share$upper * total - explained))
+  # A model without terms has no share, and a limit of zero would become positive by rounding.
+  some <- rowSums(open[, terms, drop = FALSE]) > 0
+  if (budget$share$upper < 1) limits <- c(limits, list(some * (budget$share$upper * total - explained)))
   if (budget$share$lower > 0) {
     # Without a term that leaves its part to the residual
-    known <- if (budget$redistribute) rowSums(open[, terms, drop = FALSE]) > 0 else all
+    known <- if (budget$redistribute) some else all
     limits <- c(limits, list(known * (explained - budget$share$lower * total)))
     if (budget$total$upper < Inf) limits <- c(limits, list(removed * (constant(budget$total$upper^2 * (1 - budget$share$lower)) - residual)))
   }
@@ -1467,8 +1469,10 @@ bt_total_budget_plan <- function(budget, x, draws, direction, open, log_kernel, 
       i <- i[use]
       value <- value[use]
       states <- if (is.matrix(open)) open[i, , drop = FALSE] else open
-      # A single moving coordinate has the value without the rounding error of 'x'.
-      moved <- draws[i, , drop = FALSE] - x[i] * direction[i, , drop = FALSE] + value * direction[i, , drop = FALSE]
+      # A coordinate that is a multiple of 'x' has the same multiple of the value, without a rounding error.
+      offset <- draws[i, , drop = FALSE] - x[i] * direction[i, , drop = FALSE]
+      offset[abs(offset) <= 4 * .Machine$double.eps * abs(draws[i, , drop = FALSE])] <- 0
+      moved <- offset + value * direction[i, , drop = FALSE]
       prior <- bt_total_budget_density(budget, moved, states)
       out[use] <- prior + log_kernel(i, value) + log_slope(i, u[use])
       out
