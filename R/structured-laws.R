@@ -570,7 +570,7 @@ prior_g <- function(g = prior("invgamma", list(1/2, 1/16)), terms = NULL, sigma 
 #' laws of variance budgets follow their own contrast rules.
 #'
 #' @section Decisions:
-#' None recorded
+#' `2026-10-31-centered-contrasts-have-a-fixed-basis`
 #'
 #' @section Checks:
 #' `tests/testthat/test-structured-laws.R`.

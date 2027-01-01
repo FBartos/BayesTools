@@ -124,7 +124,7 @@
 #' and cumulative-levels coding allow a single level.
 #'
 #' @section Decisions:
-#' None recorded
+#' `2026-10-31-centered-contrasts-have-a-fixed-basis`
 #'
 #' @section Checks:
 #' `tests/testthat/test-design.R` and `tests/testthat/test-maths-factor-maps.R`.
@@ -1193,7 +1193,7 @@ bt_grid <- function(design, term) {
 #' no density and applies no model-specific multiplier.
 #'
 #' @section Decisions:
-#' None recorded
+#' `2026-10-26-one-predictor-scale-per-summary`
 #'
 #' @section Checks:
 #' `tests/testthat/test-design.R` and `tests/testthat/test-maths-factor-maps.R`.
@@ -1346,7 +1346,8 @@ bt_reference_zero <- function(design) {
 #' Completion introduces no new parameters or priors.
 #'
 #' @section Decisions:
-#' None recorded
+#' * `2026-10-26-one-predictor-scale-per-summary`
+#' * `2026-10-26-unavailable-original-units-are-missing`
 #'
 #' @section Checks:
 #' `tests/testthat/test-design.R` and `tests/testthat/test-maths-factor-maps.R`.
