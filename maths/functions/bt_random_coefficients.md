@@ -40,7 +40,8 @@ the coefficients $`u_j`$.
 5. A change of the origin adds the coefficients of other terms to a level. In
    `.same_variance()` the levels keep one SD if their weights have equal
    lengths in every group of columns with a common SD and no covariances
-   between these groups enter. Otherwise the quantity is in `omitted`.
+   between these groups enter. Otherwise the SD and the multiple correlation are
+   in `omitted`.
 
 ## What must not change
 

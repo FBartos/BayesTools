@@ -28,15 +28,19 @@ an ordered term has the total and the shares that its prior declares.
 2. `"raw"` is the identity. A treatment or independent column is the
    indicator of one level, so its coefficient belongs to that level.
    Columns of other codings have no level and are numbered.
-3. An ordered unit has increments $`\beta_j=T s_j`$ with
+3. Rows multiply `basis`, so that they apply to the fitted coefficients.
+4. An ordered unit has increments $`\beta_j=T s_j`$ with
    $`\sum_j s_j=1`$ in `units`. The row of ones gives the total
    $`\sum_j\beta_j=T`$. The sampled shares $`s_j`$ are listed in `shares`
-   with their monitors, because they are ratios of coefficients.
+   with their monitors, because they are ratios of coefficients. A basis that
+   only multiplies a unit by a constant keeps its shares. A change of the origin
+   adds other coefficients to the increments. They are then neither
+   $`T s_j`$ nor shares of a total, and the unit reports its columns.
 
 ## What must not change
 
-Multiply the draws of all coefficients jointly and in the units that are
-reported. A change of the origin moves coefficients between terms.
+Multiply the draws of all coefficients jointly. A change of the origin moves
+coefficients between terms.
 
 ## Decisions
 

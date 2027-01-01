@@ -4,7 +4,12 @@
 \alias{bt_coefficients}
 \title{Coefficients of factors as effects or design columns}
 \usage{
-bt_coefficients(design, coding = c("effects", "raw"), units = NULL)
+bt_coefficients(
+  design,
+  coding = c("effects", "raw"),
+  units = NULL,
+  basis = NULL
+)
 }
 \arguments{
 \item{design}{A design from \code{\link[=bt_design]{bt_design()}}.}
@@ -15,9 +20,13 @@ quantities only. The contrasts and priors of the model stay the same.}
 
 \item{units}{Structured prior units of these terms from \code{fit$model$structured$units}.
 With \code{coding = "raw"} ordered terms have their total and shares.}
+
+\item{basis}{Matrix that maps fitted coefficients, its columns, to those of
+\code{design}, its rows, such as the basis of \code{\link[=bt_original_design]{bt_original_design()}}. By default
+\code{design} is the fitted one.}
 }
 \value{
-A list with the \code{matrix} of reported rows by design coefficients,
+A list with the \code{matrix} of reported rows by fitted coefficients,
 their \code{labels} and \code{terms}, and the \code{cells} metadata of \code{\link[=bt_term_cells]{bt_term_cells()}}.
 \code{shares} lists the sampled shares of ordered terms with the names of their
 draws, or is \code{NULL}.
@@ -32,6 +41,10 @@ of all levels, and their columns as \verb{f\{1\}}. Treatment and independent
 contrasts have \code{f[b]} in both codings. Ordered factors report the effects of
 their levels, \code{o[b]}, or the total \verb{o\{total\}} and the shares \code{o[share: b]}.
 Interactions join the names of their predictors, as in \code{f[dif: a]:x}.
+
+In original units of centered predictors the coefficients of an ordered factor
+can include those of its interactions. They have no total and shares then, and
+the raw coding has the columns \verb{o\{1\}}, the steps between adjacent levels.
 }
 \examples{
 data <- expand.grid(f = factor(c("a", "b", "c")), x = 1:4)

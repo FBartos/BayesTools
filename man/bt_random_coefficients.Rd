@@ -42,9 +42,10 @@ in each draw.}
 \value{
 \code{bt_random_coefficients()} returns a list with a record for each
 quantity: its type (\code{"sd"}, \code{"cor"} or \code{"total"}), the names of the
-coefficients in \code{term}, and the weights \code{left} and \code{right} of the fitted
-coefficients. Its attribute \code{omitted} names the factors without a common
-standard deviation. \code{bt_random_units()} returns the units of centered factors for
+coefficients in \code{term}, the weights \code{left} and \code{right} of the fitted
+coefficients, and the fitted columns \code{own} of each coefficient in \code{term}. Its
+attribute \code{omitted} has the type and the names of the standard deviations and
+multiple correlations that have no single value in these units. \code{bt_random_units()} returns the units of centered factors for
 the argument \code{units} of \code{\link[=bt_covariance]{bt_covariance()}}.
 
 \code{bt_random_values()} returns a vector of draws. Undefined
