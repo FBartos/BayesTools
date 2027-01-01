@@ -314,7 +314,6 @@ extern "C" SEXP bt_covariance_eval(SEXP spec, SEXP draws_sexp) {
     SEXP s_type = get_list_element(spec, "structure");
     SEXP s_p = get_list_element(spec, "p");
     SEXP s_q = get_list_element(spec, "q");
-    SEXP s_leading = get_list_element(spec, "leading");
     SEXP s_het = get_list_element(spec, "heterogeneous");
     SEXP s_vine = get_list_element(spec, "use_vine");
     SEXP s_vmult = get_list_element(spec, "variance_multiplier");
@@ -322,7 +321,6 @@ extern "C" SEXP bt_covariance_eval(SEXP spec, SEXP draws_sexp) {
     if (TYPEOF(s_type) != INTSXP || XLENGTH(s_type) != 1 ||
         TYPEOF(s_p) != INTSXP || XLENGTH(s_p) != 1 ||
         TYPEOF(s_q) != INTSXP || XLENGTH(s_q) != 1 ||
-        TYPEOF(s_leading) != INTSXP || XLENGTH(s_leading) != 1 ||
         TYPEOF(s_het) != LGLSXP || XLENGTH(s_het) != 1 ||
         TYPEOF(s_vine) != LGLSXP || XLENGTH(s_vine) != 1 ||
         TYPEOF(s_vmult) != REALSXP || XLENGTH(s_vmult) != 1 ||
@@ -332,13 +330,13 @@ extern "C" SEXP bt_covariance_eval(SEXP spec, SEXP draws_sexp) {
     plan.structure = static_cast<bt::CovStructure>(INTEGER(s_type)[0]);
     plan.p = INTEGER(s_p)[0];
     plan.q = INTEGER(s_q)[0];
-    plan.leading = INTEGER(s_leading)[0];
     plan.heterogeneous = LOGICAL(s_het)[0] == TRUE;
     plan.use_vine = LOGICAL(s_vine)[0] == TRUE;
     plan.variance_multiplier = REAL(s_vmult)[0];
     plan.cor_col = INTEGER(s_cor_col)[0];
     plan.sd_index = read_int_vec(get_list_element(spec, "sd_index"), "sd_index");
     plan.vine_order = read_int_vec(get_list_element(spec, "vine_order"), "vine_order");
+    plan.vine_first = read_int_vec(get_list_element(spec, "vine_first"), "vine_first");
     plan.car_index = read_real_vec(get_list_element(spec, "car_index"), "car_index");
     plan.pair_i = read_int_vec(get_list_element(spec, "pair_i"), "pair_i");
     plan.pair_j = read_int_vec(get_list_element(spec, "pair_j"), "pair_j");
@@ -354,6 +352,7 @@ extern "C" SEXP bt_covariance_eval(SEXP spec, SEXP draws_sexp) {
     if (plan.p < 1 || plan.q < 1 ||
         static_cast<int>(plan.sd_index.size()) != plan.p ||
         static_cast<int>(plan.vine_order.size()) != plan.p ||
+        static_cast<int>(plan.vine_first.size()) != plan.p ||
         plan.pair_i.size() != plan.pair_j.size() ||
         (!plan.axis_cols.empty() && static_cast<int>(plan.axis_cols.size()) != plan.q) ||
         (plan.axis_cols.empty() && plan.heterogeneous && static_cast<int>(plan.share_cols.size()) != plan.q - 1) ||

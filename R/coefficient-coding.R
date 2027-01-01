@@ -440,13 +440,14 @@ bt_random_values <- function(quantity, covariance) {
 #' @section Model and estimand of projected priors:
 #' For an SD return the SD component \eqn{\sigma_j} of the plan and the factor
 #' \eqn{\|w\|} of the reported SD \eqn{\sigma_j\|w\|}. For correlations consider a
-#' \eqn{p}-column LKJ law of shape \eqn{\eta} whose factor columns form a leading
+#' \eqn{p}-column LKJ law of shape \eqn{\eta} whose columns of a factor form an
 #' identity block of size \eqn{k}. The targets are the signed correlation of a
 #' coefficient with one direction of the factor and its multiple correlation
 #' \eqn{T=\|r\|} with the whole factor.
 #'
 #' @section Derivation:
-#' 1. In vine order write \eqn{r_j=z_j\prod_{h<j}\sqrt{1-z_h^2}}. The independent
+#' 1. The joint density does not depend on the order of the columns. Put the
+#'    factor and then the coefficient first. In vine order write \eqn{r_j=z_j\prod_{h<j}\sqrt{1-z_h^2}}. The independent
 #'    partial correlations have densities proportional to
 #'    \eqn{(1-z_j^2)^{\eta+(p-j-1)/2-1}}. The triangular Jacobian
 #'    \eqn{\prod_j(1-z_j^2)^{(k-j)/2}} divides the joint density. Since

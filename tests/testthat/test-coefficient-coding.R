@@ -239,3 +239,28 @@ test_that("a change of units or origin keeps only the quantities that stay one n
   expect_false("sd(f)" %in% quantity_names(rows))
   expect_true("sd(f)" %in% quantity_names(bt_random_coefficients(design, "us")))
 })
+
+test_that("the priors of several centered factors in one block match draws of their covariance", {
+  data <- expand.grid(f=factor(letters[1:3]),h=factor(1:4),x=c(-1,2))
+  design <- bt_design(~ x+f+h,data,contrast="orthonormal",random=TRUE)
+  plan <- bt_covariance(design$matrix,diag(nrow(data)),"us",prior_lkj(1.5),units=bt_random_units(design),design=design)
+  set.seed(1)
+  n <- 20000L
+  draws <- vapply(plan$laws,function(law) bt_rng(law,n),numeric(n))
+  law <- bt_covariance_at(plan,draws)
+  covariance <- function(x,y) {
+    cells <- x[plan$pairs[,1]]*y[plan$pairs[,2]]
+    other <- x[plan$pairs[,2]]*y[plan$pairs[,1]]
+    drop(law$weights %*% ifelse(plan$pairs[,1]==plan$pairs[,2],cells,cells+other))
+  }
+  quantities <- Filter(function(quantity) quantity$type!="sd",bt_random_coefficients(design))
+  expect_length(quantities,1L+2L*(3L+1L)+2L*(4L+1L)+3L*4L)
+  for (quantity in quantities) {
+    values <- bt_random_values(quantity,covariance)
+    prior <- bt_random_law(quantity,plan)
+    for (at in c(.2,.5)) {
+      above <- if (prior$root) bt_law_probability(prior$law,at^2)$above else bt_law_probability(prior$law,at,prior$slope,prior$shift)$above
+      expect_lt(abs(mean(values>at)-above),4.5*sqrt(above*(1-above)/n))
+    }
+  }
+})

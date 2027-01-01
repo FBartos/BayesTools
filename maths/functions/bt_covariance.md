@@ -25,8 +25,8 @@ K_{ih}=\mathrm{Cov}(Z_i b_i,Z_h b_h)=G_{ih} Z_i D R D Z_h^\top.
 `id` and `diag` use $`R=I`$. In `cs` and `hcs` each off-diagonal is
 $`\rho`$, in `ar` and `har` it is $`\rho^{|j-k|}`$, and in `car` it is
 $`\rho^{|t_j-t_k|}`$ for `index` $`t`$. In `us` the free correlations have
-the LKJ density proportional to $`|R|^{\eta-1}`$ by default, with identity
-inside a multi-column unit. Two axes can instead use a scalar law.
+the LKJ density proportional to $`|R|^{\eta-1}`$ by default, with an identity
+block for the columns of each unit. Two axes can instead use a scalar law.
 A caller supplying separate axis SDs determines the scales directly.
 
 ## Derivation
@@ -53,31 +53,46 @@ z=\mathrm{atanh}(\rho),\quad z'=1/(1-\rho^2),\qquad z=\log[(\rho-l)/(1-\rho)],\q
 
 A point maps with its full mass.
 
-**Step 3.** For the vine put the identity unit first (`vine_order`), with
-`leading` rows fixed. For every other row $`i`$, start `remainder`
-$`h_{i1}=1`$. A partial correlation $`c_{ij}=2u_{ij}-1`$ gives
+**Step 3.** The vine has the columns of a unit in successive rows (`vine_order`). Row
+$`i`$ has $`n_i`$ rows before its unit (`vine_first` minus one) and
+$`n_i`$ free correlations. Partial correlations $`c_{ij}=2u_{ij}-1`$
+give a point of the unit ball,
 
 ```math
-L_{ij}=h_{ij}c_{ij},\quad h_{i,j+1}=h_{ij}\sqrt{1-c_{ij}^2}\quad(j<i),\qquad L_{ii}=h_{ii}.
+y_{ij}=h_{ij}c_{ij},\quad h_{i,j+1}=h_{ij}\sqrt{1-c_{ij}^2}\quad(j\le n_i),\qquad L_{ii}=h_{i,n_i+1}.
 ```
 
-Each row has squared norm one by telescoping. Thus $`R=LL^\top`$
-has determinant $`\prod_{i,j<i}(1-c_{ij}^2)`$ over free pairs.
-
-**Step 4.** Mapping row $`i`$ to its free correlations has triangular derivative
-with diagonal $`h_{ij}L_{jj}`$. A factor $`\sqrt{1-c_{ij}^2}`$ appears
-in $`i-j-1`$ later entries of that row and $`p-i`$ later uses of
-$`L_{ii}`$. Hence the Jacobian contributes exponent $`(p-j-1)/2`$
-even with fixed leading rows. With $`a_j=\eta+(p-j-1)/2`$ the
-normalized partial density is
+For the first column of a unit $`L_{ij}=y_{ij}`$. Otherwise the row must be
+orthogonal to the $`s`$ earlier rows of its unit. Apply for each of
+them, from the last to the first, with $`a=0`$ at the start and for
+$`j=1,\dots,n_i`$ the rotations
 
 ```math
-f(c)=\frac{(1-c^2)^{a_j-1}}{2^{2a_j-1}\mathrm B(a_j,a_j)}.
+(y_j,a)\leftarrow(y_j\sqrt{1-c_{tj}^2}-c_{tj}a,\;a\sqrt{1-c_{tj}^2}+c_{tj}y_j),\qquad L_{it}=-a.
 ```
 
-Since $`dc/du=2`$, each `cpc` primitive is independent
-$`\mathrm{Beta}(a_j,a_j)`$. For $`p=2,\eta=1`$ this gives uniform
-correlation. Undo the permutation for `corr`.
+Before the rotations of the rows that precede it, row $`t`$ is
+$`(y_t,L_{tt})`$. It is orthogonal to $`(y',L_{it})`$, because the
+rotations map $`(0,1)`$ to $`(-y_t,L_{tt})`$ and $`(y,0)`$ to
+$`(y',-L_{it})`$. They keep the norm, so that $`R=LL^\top`$ has the unit diagonal,
+the identity blocks and $`|R|=\prod_i L_{ii}^2=\prod_{i,j\le n_i}(1-c_{ij}^2)`$.
+
+**Step 4.** Map the ball of row $`i`$ to its free correlations. The earlier rows
+of its unit are orthonormal, so the volume of this linear map is
+$`\prod_{m<i}L_{mm}`$, as without units. In total $`L_{ii}`$ has the
+exponent $`2(\eta-1)+p-i`$, and $`y_i`$ the density proportional to
+$`(1-\|y_i\|^2)^{\eta-1+(p-i)/2}`$ on the ball of dimension $`n_i`$,
+independent of the other rows. Hence the partial correlations are
+independent with $`a_{ij}=\eta+(p-i+n_i-j)/2`$ and
+
+```math
+f(c)=\frac{(1-c^2)^{a_{ij}-1}}{2^{2a_{ij}-1}\mathrm B(a_{ij},a_{ij})}.
+```
+
+Since $`dc/du=2`$, each `cpc` primitive is
+$`\mathrm{Beta}(a_{ij},a_{ij})`$. A column without a unit has
+$`n_i=i-1`$ and $`a_{ij}=\eta+(p-j-1)/2`$. For $`p=2,\eta=1`$ this
+gives a uniform correlation. Undo the permutation for `corr`.
 
 **Step 5.** For each stored pair $`j\ge k`$, `expressions` gives $`d_jd_kR_{jk}`$.
 With columns $`z_j`$ of `Z`, its matrix in `kernels` is

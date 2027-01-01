@@ -303,8 +303,8 @@ prior_random <- function(..., sd = NULL, covariance = NULL, cor = NULL, monitor 
 #' `id` and `diag` use \eqn{R=I}. In `cs` and `hcs` each off-diagonal is
 #' \eqn{\rho}, in `ar` and `har` it is \eqn{\rho^{|j-k|}}, and in `car` it is
 #' \eqn{\rho^{|t_j-t_k|}} for `index` \eqn{t}. In `us` the free correlations have
-#' the LKJ density proportional to \eqn{|R|^{\eta-1}} by default, with identity
-#' inside a multi-column unit. Two axes can instead use a scalar law.
+#' the LKJ density proportional to \eqn{|R|^{\eta-1}} by default, with an identity
+#' block for the columns of each unit. Two axes can instead use a scalar law.
 #' A caller supplying separate axis SDs determines the scales directly.
 #'
 #' @section Derivation:
@@ -324,22 +324,33 @@ prior_random <- function(..., sd = NULL, covariance = NULL, cor = NULL, monitor 
 #'    `.correlation_law()` uses the inverse link and its absolute derivative
 #'    \deqn{z=\mathrm{atanh}(\rho),\quad z'=1/(1-\rho^2),\qquad z=\log[(\rho-l)/(1-\rho)],\quad z'=\frac{1-l}{(\rho-l)(1-\rho)}.}
 #'    A point maps with its full mass.
-#' 3. For the vine put the identity unit first (`vine_order`), with
-#'    `leading` rows fixed. For every other row \eqn{i}, start `remainder`
-#'    \eqn{h_{i1}=1}. A partial correlation \eqn{c_{ij}=2u_{ij}-1} gives
-#'    \deqn{L_{ij}=h_{ij}c_{ij},\quad h_{i,j+1}=h_{ij}\sqrt{1-c_{ij}^2}\quad(j<i),\qquad L_{ii}=h_{ii}.}
-#'    Each row has squared norm one by telescoping. Thus \eqn{R=LL^\top}
-#'    has determinant \eqn{\prod_{i,j<i}(1-c_{ij}^2)} over free pairs.
-#' 4. Mapping row \eqn{i} to its free correlations has triangular derivative
-#'    with diagonal \eqn{h_{ij}L_{jj}}. A factor \eqn{\sqrt{1-c_{ij}^2}} appears
-#'    in \eqn{i-j-1} later entries of that row and \eqn{p-i} later uses of
-#'    \eqn{L_{ii}}. Hence the Jacobian contributes exponent \eqn{(p-j-1)/2}
-#'    even with fixed leading rows. With \eqn{a_j=\eta+(p-j-1)/2} the
-#'    normalized partial density is
-#'    \deqn{f(c)=\frac{(1-c^2)^{a_j-1}}{2^{2a_j-1}\mathrm B(a_j,a_j)}.}
-#'    Since \eqn{dc/du=2}, each `cpc` primitive is independent
-#'    \eqn{\mathrm{Beta}(a_j,a_j)}. For \eqn{p=2,\eta=1} this gives uniform
-#'    correlation. Undo the permutation for `corr`.
+#' 3. The vine has the columns of a unit in successive rows (`vine_order`). Row
+#'    \eqn{i} has \eqn{n_i} rows before its unit (`vine_first` minus one) and
+#'    \eqn{n_i} free correlations. Partial correlations \eqn{c_{ij}=2u_{ij}-1}
+#'    give a point of the unit ball,
+#'    \deqn{y_{ij}=h_{ij}c_{ij},\quad h_{i,j+1}=h_{ij}\sqrt{1-c_{ij}^2}\quad(j\le n_i),\qquad L_{ii}=h_{i,n_i+1}.}
+#'    For the first column of a unit \eqn{L_{ij}=y_{ij}}. Otherwise the row must be
+#'    orthogonal to the \eqn{s} earlier rows of its unit. Apply for each of
+#'    them, from the last to the first, with \eqn{a=0} at the start and for
+#'    \eqn{j=1,\dots,n_i} the rotations
+#'    \deqn{(y_j,a)\leftarrow(y_j\sqrt{1-c_{tj}^2}-c_{tj}a,\;a\sqrt{1-c_{tj}^2}+c_{tj}y_j),\qquad L_{it}=-a.}
+#'    Before the rotations of the rows that precede it, row \eqn{t} is
+#'    \eqn{(y_t,L_{tt})}. It is orthogonal to \eqn{(y',L_{it})}, because the
+#'    rotations map \eqn{(0,1)} to \eqn{(-y_t,L_{tt})} and \eqn{(y,0)} to
+#'    \eqn{(y',-L_{it})}. They keep the norm, so that \eqn{R=LL^\top} has the unit diagonal,
+#'    the identity blocks and \eqn{|R|=\prod_i L_{ii}^2=\prod_{i,j\le n_i}(1-c_{ij}^2)}.
+#' 4. Map the ball of row \eqn{i} to its free correlations. The earlier rows
+#'    of its unit are orthonormal, so the volume of this linear map is
+#'    \eqn{\prod_{m<i}L_{mm}}, as without units. In total \eqn{L_{ii}} has the
+#'    exponent \eqn{2(\eta-1)+p-i}, and \eqn{y_i} the density proportional to
+#'    \eqn{(1-\|y_i\|^2)^{\eta-1+(p-i)/2}} on the ball of dimension \eqn{n_i},
+#'    independent of the other rows. Hence the partial correlations are
+#'    independent with \eqn{a_{ij}=\eta+(p-i+n_i-j)/2} and
+#'    \deqn{f(c)=\frac{(1-c^2)^{a_{ij}-1}}{2^{2a_{ij}-1}\mathrm B(a_{ij},a_{ij})}.}
+#'    Since \eqn{dc/du=2}, each `cpc` primitive is
+#'    \eqn{\mathrm{Beta}(a_{ij},a_{ij})}. A column without a unit has
+#'    \eqn{n_i=i-1} and \eqn{a_{ij}=\eta+(p-j-1)/2}. For \eqn{p=2,\eta=1} this
+#'    gives a uniform correlation. Undo the permutation for `corr`.
 #' 5. For each stored pair \eqn{j\ge k}, `expressions` gives \eqn{d_jd_kR_{jk}}.
 #'    With columns \eqn{z_j} of `Z`, its matrix in `kernels` is
 #'    \deqn{G\odot[z_j z_k^\top+\mathbf{1}_{j\ne k}z_k z_j^\top].}
@@ -397,8 +408,7 @@ NULL
 #' @param units List of exchangeable units in a diagonal or unrestricted
 #'   coefficient design. Each unit declares a unique `label`, design
 #'   `columns`, level `cells` and a matrix of cell `weights`.
-#'   Its columns share one SD and have zero mutual correlations. An unrestricted
-#'   block can contain at most one unit with more than one column.
+#'   Its columns share one SD and have zero mutual correlations.
 #' @param cor_scale Scale of a scalar prior. Use `"cor"` for a raw correlation
 #'   (the default here), `"fisher_z"` for its inverse hyperbolic tangent
 #'   or `"logit"` for the log odds after rescaling its range to the unit interval.
@@ -422,9 +432,9 @@ NULL
 #' than two columns requires an LKJ law if correlations are estimated.
 #'
 #' The plan maps each design coordinate to `sd_labels` via
-#' `sd_index`. A multi-column unit comes first in the LKJ vine.
-#' Its leading block is the identity. The remaining partial correlations
-#' retain their original symmetric beta laws for the full design dimension.
+#' `sd_index`. With units the LKJ density applies to the correlation matrices
+#' with an identity block for each unit, so that the correlations of
+#' columns from different units are free.
 #' Covariance evaluation returns SD multipliers in original design order.
 #'
 #' @returns `bt_covariance()` returns a locked `bt_covariance` plan.
@@ -482,14 +492,14 @@ bt_covariance <- function(Z, groups, structure, correlation = NULL, labels = col
   q <- length(sd_labels)
   if (q != sum(!assigned)+length(units)) .model_stop("Each SD component requires a distinct name.")
   sd_index <- match(sd_axis,sd_labels)
-  multi <- Filter(function(unit) length(unit$columns)>1L, units)
-  if (structure=="us" && length(multi)>1L) {
-    .model_stop(paste("A correlated block can contain one multi-column exchangeable unit.",
-                      "Use diagonal covariance, separate blocks or independent level contrasts."),
-                "BayesTools_random_effects_exchangeable_units_unavailable")
-  }
-  identity <- if (structure=="us" && length(multi)) multi[[1L]]$columns else integer()
-  vine_order <- c(identity,setdiff(seq_len(p),identity))
+  # The vine has the columns of a unit next to each other and a largest unit
+  # first. 'vine_first' is the position of the first column of each unit.
+  owner <- seq_len(p)
+  if (structure=="us") for (unit in units) owner[unit$columns] <- unit$columns[1L]
+  size <- tabulate(owner,p)
+  lead <- if (any(size>1L)) which.max(size) else owner[1L]
+  vine_order <- unlist(lapply(unique(c(lead,owner)),function(j) which(owner==j)))
+  vine_first <- match(owner[vine_order],owner[vine_order])
   heterogeneous <- structure %in% c("us","diag","hcs","har") && q > 1L
   if ((!is.null(weights) || !is.null(allocation)) && !heterogeneous) {
     .model_stop("Variance shares require distinct SD components.")
@@ -532,23 +542,38 @@ bt_covariance <- function(Z, groups, structure, correlation = NULL, labels = col
       # In the canonical partial-correlation parameterization, entries in
       # column j have symmetric beta shape eta + (p-j-1)/2.
       L <- matrix(vector("list",p*p),p,p)
-      # Put the unit first in the vine and fix its leading Cholesky
-      # block to the identity. All other partials keep their p-axis
-      # beta laws. Return the resulting R to physical design order.
-      leading <- max(1L,length(identity))
-      for (i in seq_len(leading)) L[[i,i]] <- 1
-      for (i in seq.int(leading+1L,p)) {
+      # A column has one partial correlation with each column before its
+      # unit. Rotations make it orthogonal to the earlier columns of the unit.
+      # Return the resulting R to physical design order.
+      partials <- vector("list",p)
+      for (i in seq_len(p)) {
+        before <- seq_len(vine_first[i]-1L)
         remainder <- 1
-        for (j in seq_len(i-1L)) {
+        for (j in before) {
           id <- paste0("cpc",i,"x",j)
-          laws[[id]] <- prior("beta",as.list(rep(eta+(p-j-1)/2,2L)))
+          laws[[id]] <- prior("beta",as.list(rep(eta+(p-i+length(before)-j)/2,2L)))
           cpc <- substitute(2*x-1,list(x=as.name(id)))
+          partials[[i]][[j]] <- cpc
           L[[i,j]] <- substitute(x*s,list(x=cpc,s=remainder))
           remainder <- substitute(s*sqrt(1-x*x),list(s=remainder,x=cpc))
         }
         L[[i,i]] <- remainder
-        for (j in seq_len(i-1L)) {
-          terms <- if (j<=leading) j else seq_len(j)
+        for (previous in rev(setdiff(seq_len(i-1L),before))) {
+          carry <- NULL
+          for (j in before) {
+            at <- list(x=partials[[previous]][[j]],z=L[[i,j]],a=carry)
+            if (is.null(carry)) {
+              L[[i,j]] <- substitute(z*sqrt(1-x*x),at)
+              carry <- substitute(x*z,at)
+            } else {
+              L[[i,j]] <- substitute(z*sqrt(1-x*x)-x*a,at)
+              carry <- substitute(a*sqrt(1-x*x)+x*z,at)
+            }
+          }
+          if (!is.null(carry)) L[[i,previous]] <- substitute(-a,list(a=carry))
+        }
+        for (j in before) {
+          terms <- which(!vapply(L[j,seq_len(j)],is.null,NA))
           products <- lapply(terms,function(k) substitute(a*b,list(a=L[[i,k]],b=L[[j,k]])))
           pair <- vine_order[c(i,j)]
           corr[[max(pair),min(pair)]] <- Reduce(function(x,y) substitute(a+b,list(a=x,b=y)),products)
@@ -587,36 +612,25 @@ bt_covariance <- function(Z, groups, structure, correlation = NULL, labels = col
   native_structure <- match(structure, c("us", "diag", "id", "cs", "hcs", "ar", "har", "car")) - 1L
   share_names <- if (heterogeneous) paste0("share", seq_len(q - 1L)) else character()
   use_vine <- is.null(scalar) && q > 1L && !structure %in% c("diag", "id")
-  vine_leading <- if (use_vine) max(1L, length(identity)) else 1L
-  cpc_i <- cpc_j <- integer()
-  cpc_names <- character()
-  if (use_vine) {
-    for (i in seq.int(vine_leading + 1L, p)) {
-      for (j in seq_len(i - 1L)) {
-        cpc_i <- c(cpc_i, as.integer(i - 1L))
-        cpc_j <- c(cpc_j, as.integer(j - 1L))
-        cpc_names <- c(cpc_names, paste0("cpc", i, "x", j))
-      }
-    }
-  }
+  cpc <- if (use_vine) cbind(rep(seq_len(p), vine_first - 1L), sequence(vine_first - 1L)) else matrix(integer(), 0L, 2L)
   native_plan <- list(
     structure = as.integer(native_structure),
     p = as.integer(p),
     q = as.integer(q),
-    leading = as.integer(vine_leading),
     heterogeneous = isTRUE(heterogeneous),
     use_vine = isTRUE(use_vine),
     variance_multiplier = as.numeric(variance_multiplier),
     sd_index = as.integer(sd_index - 1L),
     vine_order = as.integer(vine_order - 1L),
+    vine_first = as.integer(vine_first - 1L),
     car_index = if (structure == "car") as.numeric(index) else numeric(0),
     pair_i = as.integer(pairs[, 1L] - 1L),
     pair_j = as.integer(pairs[, 2L] - 1L),
     share_names = share_names,
     cor_name = if (is.null(scalar)) "" else scalar,
-    cpc_i = cpc_i,
-    cpc_j = cpc_j,
-    cpc_names = cpc_names
+    cpc_i = as.integer(cpc[, 1L] - 1L),
+    cpc_j = as.integer(cpc[, 2L] - 1L),
+    cpc_names = paste0("cpc", cpc[, 1L], "x", cpc[, 2L], recycle0 = TRUE)
   )
   bt_record("bt_covariance",list(laws=laws,kernels=kernels,expressions=expressions,Z=Z,pairs=pairs,design=design,
     multipliers=multipliers, variance_multiplier=variance_multiplier, allocation_name=allocation$name,
@@ -824,12 +838,12 @@ bt_covariance_at <- function(plan, draws) {
         structure = np$structure,
         p = np$p,
         q = np$q,
-        leading = np$leading,
         heterogeneous = if (has_axis) FALSE else np$heterogeneous,
         use_vine = np$use_vine,
         variance_multiplier = np$variance_multiplier,
         sd_index = np$sd_index,
         vine_order = np$vine_order,
+        vine_first = np$vine_first,
         car_index = np$car_index,
         pair_i = np$pair_i,
         pair_j = np$pair_j,

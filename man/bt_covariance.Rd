@@ -62,8 +62,7 @@ reads the scale and name of the allocation.}
 \item{units}{List of exchangeable units in a diagonal or unrestricted
 coefficient design. Each unit declares a unique \code{label}, design
 \code{columns}, level \code{cells} and a matrix of cell \code{weights}.
-Its columns share one SD and have zero mutual correlations. An unrestricted
-block can contain at most one unit with more than one column.}
+Its columns share one SD and have zero mutual correlations.}
 
 \item{plan}{A resolved covariance declaration.}
 
@@ -104,9 +103,9 @@ unrestricted matrix uses LKJ(1). An unrestricted matrix with more
 than two columns requires an LKJ law if correlations are estimated.
 
 The plan maps each design coordinate to \code{sd_labels} via
-\code{sd_index}. A multi-column unit comes first in the LKJ vine.
-Its leading block is the identity. The remaining partial correlations
-retain their original symmetric beta laws for the full design dimension.
+\code{sd_index}. With units the LKJ density applies to the correlation matrices
+with an identity block for each unit, so that the correlations of
+columns from different units are free.
 Covariance evaluation returns SD multipliers in original design order.
 }
 \examples{

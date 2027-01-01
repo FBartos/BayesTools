@@ -15,14 +15,15 @@ Maps the declared laws of a random block to the quantities of
 
 For an SD return the SD component $`\sigma_j`$ of the plan and the factor
 $`\|w\|`$ of the reported SD $`\sigma_j\|w\|`$. For correlations consider a
-$`p`$-column LKJ law of shape $`\eta`$ whose factor columns form a leading
+$`p`$-column LKJ law of shape $`\eta`$ whose columns of a factor form an
 identity block of size $`k`$. The targets are the signed correlation of a
 coefficient with one direction of the factor and its multiple correlation
 $`T=\|r\|`$ with the whole factor.
 
 ## Derivation
 
-1. In vine order write $`r_j=z_j\prod_{h<j}\sqrt{1-z_h^2}`$. The independent
+1. The joint density does not depend on the order of the columns. Put the
+   factor and then the coefficient first. In vine order write $`r_j=z_j\prod_{h<j}\sqrt{1-z_h^2}`$. The independent
    partial correlations have densities proportional to
    $`(1-z_j^2)^{\eta+(p-j-1)/2-1}`$. The triangular Jacobian
    $`\prod_j(1-z_j^2)^{(k-j)/2}`$ divides the joint density. Since

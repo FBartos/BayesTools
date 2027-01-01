@@ -25,10 +25,12 @@ $`R_{ij}`$ and covariance weight $`D_{ii}R_{ij}D_{jj}`$.
    proportion times `variance_multiplier`. Common multipliers are one.
    Separate `axis_cols` instead use SDs divided by their RMS over
    distinct axes, with denominator one when all vanish.
-2. In vine order start `L` with a `leading` identity block. For each
-   remaining row start `rem` at one. Store `rem` times the partial
+2. In vine order start `rem` at one for each row. For the columns before
+   its unit (`vine_first`) store `rem` times the partial
    $`c=2\,\mathrm{raw}-1`$, multiply `rem` by $`\sqrt{1-c^2}`$
-   and finish with `rem` on the diagonal. For the permutation $`U`$
+   and finish with `rem` on the diagonal. Rotate the stored entries by the
+   partials of the earlier columns of the unit, as in [`bt_covariance()`](bt_covariance.md).
+   The correlations within a unit are zero. For the permutation $`U`$
    taking vine rows to design order, a covariance factor is $`DUL`$.
    Row dot products scattered by `vine_order` give $`R=ULL^\top U^\top`$.
 3. Without a vine, fill the off-diagonals directly with zero for

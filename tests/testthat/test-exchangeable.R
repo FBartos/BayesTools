@@ -31,6 +31,48 @@ test_that("a nonleading isotropic unit shares one SD and leads the partial-corre
   expect_length(bt_covariance_code(plan),9L)
 })
 
+test_that("several units have the LKJ density restricted to their identity blocks", {
+  unit <- function(label,columns) list(label=label,columns=columns,cells=paste0(label,seq_along(columns)),weights=diag(length(columns)))
+  check <- function(p, units, order, eta) {
+    Z <- matrix(stats::rnorm(6*p),6L,dimnames=list(NULL,paste0("z",seq_len(p))))
+    plan <- bt_covariance(Z,matrix(1,6,6),"us",prior_lkj(eta),units=units)
+    expect_identical(plan$vine_order,order)
+    owner <- seq_len(p)
+    for (own in units) owner[own$columns] <- own$columns[1L]
+    free <- which(outer(owner,owner,"!=") & lower.tri(diag(p)),arr.ind=TRUE)
+    ids <- grep("^cpc",names(plan$laws),value=TRUE)
+    expect_length(ids,nrow(free))
+    at <- function(u) {
+      draws <- matrix(c(rep(.5,length(plan$laws)-length(ids)),u),1L,dimnames=list(NULL,names(plan$laws)))
+      value <- bt_covariance_at(plan,draws)
+      # the expressions of the JAGS model and the factor give the same matrix
+      env <- as.list(draws[1L,])
+      R <- diag(p)
+      R[rbind(plan$pairs,plan$pairs[,2:1])] <- value$cor
+      expect_equal(vapply(bt_covariance_code(plan),function(x) eval(str2lang(x),env),0,USE.NAMES=FALSE),as.numeric(value$weights))
+      L <- matrix(vapply(plan$factor,function(x) if (is.null(x)) 0 else eval(x,env),0),p)
+      expect_equal(tcrossprod(L),R[order,order])
+      R
+    }
+    # the density of the partial correlations divided by the Jacobian of the free correlations
+    ratio <- replicate(5L, {
+      u <- stats::runif(length(ids),.1,.9)
+      step <- 1e-5
+      J <- vapply(seq_along(u),function(k) {
+        h <- replace(numeric(length(u)),k,step)
+        (at(u+h)[free]-at(u-h)[free])/(2*step)
+      },numeric(length(u)))
+      laws <- sum(mapply(function(x,law) stats::dbeta(x,law$parameters$alpha,law$parameters$beta,log=TRUE),u,plan$laws[ids]))
+      laws-log(abs(det(J)))-(eta-1)*log(det(at(u)))
+    })
+    expect_lt(diff(range(ratio)),1e-5)
+  }
+  set.seed(1)
+  check(5L,list(unit("f",2:3),unit("g",4:5)),c(2L,3L,1L,4L,5L),1.7)
+  check(7L,list(unit("f",c(1L,3L)),unit("g",c(2L,5L,7L))),c(2L,5L,7L,1L,3L,4L,6L),.8)
+  check(6L,list(unit("f",1:2),unit("g",3:4),unit("h",5:6)),1:6,1)
+})
+
 test_that("unit partitions respect identity and unsupported structures", {
   v <- list(label="f",columns=1:2,cells=c("a","b"),weights=diag(2))
   w <- list(label="g",columns=3:4,cells=c("x","y"),weights=diag(2))
@@ -39,8 +81,6 @@ test_that("unit partitions respect identity and unsupported structures", {
   plan <- bt_covariance(Z,diag(4),"diag",units=list(v,w))
   expect_identical(plan$sd_index,c(1L,1L,2L,2L))
   expect_identical(names(plan$laws),"share1")
-  expect_error(bt_covariance(Z,diag(4),"us",units=list(v,w)),
-               class="BayesTools_random_effects_exchangeable_units_unavailable")
   expect_error(bt_covariance(Z,diag(4),"diag",units=list(v,v)),class="bt_error")
   expect_error(bt_covariance(Z,diag(4),"us",units=list(v),weights=rep(1,4)),class="bt_error")
   one <- bt_covariance(Z[,1:2],diag(4),"us",units=list(v))

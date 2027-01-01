@@ -26,12 +26,12 @@ struct CovPlan {
   CovStructure structure = CovStructure::kUS;
   int p = 1;
   int q = 1;
-  int leading = 1;
   bool heterogeneous = false;
   bool use_vine = false;
   double variance_multiplier = 1.0;
   std::vector<int> sd_index;     // length p, 0-based into [0, q)
   std::vector<int> vine_order;   // length p, 0-based permutation of [0, p)
+  std::vector<int> vine_first;   // length p, 0-based vine position of the first column of the unit
   std::vector<double> car_index; // length p (only for kCAR)
   std::vector<int> pair_i;       // 0-based row indices matching bt_covariance()$pairs
   std::vector<int> pair_j;       // 0-based col indices matching bt_covariance()$pairs
@@ -62,10 +62,12 @@ struct CovPlan {
 //'    proportion times `variance_multiplier`. Common multipliers are one.
 //'    Separate `axis_cols` instead use SDs divided by their RMS over
 //'    distinct axes, with denominator one when all vanish.
-//' 2. In vine order start `L` with a `leading` identity block. For each
-//'    remaining row start `rem` at one. Store `rem` times the partial
+//' 2. In vine order start `rem` at one for each row. For the columns before
+//'    its unit (`vine_first`) store `rem` times the partial
 //'    \eqn{c=2\,\mathrm{raw}-1}, multiply `rem` by \eqn{\sqrt{1-c^2}}
-//'    and finish with `rem` on the diagonal. For the permutation \eqn{U}
+//'    and finish with `rem` on the diagonal. Rotate the stored entries by the
+//'    partials of the earlier columns of the unit, as in `bt_covariance()`.
+//'    The correlations within a unit are zero. For the permutation \eqn{U}
 //'    taking vine rows to design order, a covariance factor is \eqn{DUL}.
 //'    Row dot products scattered by `vine_order` give \eqn{R=ULL^\top U^\top}.
 //' 3. Without a vine, fill the off-diagonals directly with zero for
@@ -121,7 +123,11 @@ inline void evaluate_covariance_factors(
   };
 
   std::vector<int> cpc_lookup;
+  std::vector<double> C;
+  std::vector<double> S;
   if (plan.use_vine) {
+    C.assign(pp, 0.0);
+    S.assign(pp, 1.0);
     cpc_lookup.assign(pp, -1);
     for (std::size_t k = 0; k < plan.cpc_col.size(); ++k) {
       cpc_lookup[idx(plan.cpc_i[k], plan.cpc_j[k])] = plan.cpc_col[k];
@@ -171,10 +177,10 @@ inline void evaluate_covariance_factors(
 
     if (plan.use_vine) {
       std::fill(L.begin(), L.end(), 0.0);
-      for (int i = 0; i < plan.leading; ++i) L[idx(i, i)] = 1.0;
-      for (int i = plan.leading; i < p; ++i) {
+      for (int i = 0; i < p; ++i) {
+        const int before = plan.vine_first[static_cast<std::size_t>(i)];
         double rem = 1.0;
-        for (int j = 0; j < i; ++j) {
+        for (int j = 0; j < before; ++j) {
           const int col = cpc_lookup[idx(i, j)];
           const double raw = draws(r, col);
           if (!std::isfinite(raw) || raw < 0.0 || raw > 1.0) {
@@ -182,17 +188,24 @@ inline void evaluate_covariance_factors(
           }
           const double cpc = 2.0 * raw - 1.0;
           L[idx(i, j)] = cpc * rem;
-          rem *= std::sqrt(std::max(0.0, 1.0 - cpc * cpc));
+          C[idx(i, j)] = cpc;
+          S[idx(i, j)] = std::sqrt(std::max(0.0, 1.0 - cpc * cpc));
+          rem *= S[idx(i, j)];
         }
         L[idx(i, i)] = rem;
-        for (int j = 0; j < i; ++j) {
+        for (int t = i - 1; t >= before; --t) {
+          double carry = 0.0;
+          for (int j = 0; j < before; ++j) {
+            const double z = L[idx(i, j)];
+            L[idx(i, j)] = z * S[idx(t, j)] - C[idx(t, j)] * carry;
+            carry = carry * S[idx(t, j)] + C[idx(t, j)] * z;
+          }
+          L[idx(i, t)] = -carry;
+        }
+        for (int j = 0; j < before; ++j) {
           double dot = 0.0;
-          if (j < plan.leading) {
-            dot = L[idx(i, j)];
-          } else {
-            for (int k = 0; k <= j; ++k) {
-              dot += L[idx(i, k)] * L[idx(j, k)];
-            }
+          for (int k = 0; k <= j; ++k) {
+            dot += L[idx(i, k)] * L[idx(j, k)];
           }
           const int pi = plan.vine_order[static_cast<std::size_t>(i)];
           const int pj = plan.vine_order[static_cast<std::size_t>(j)];
