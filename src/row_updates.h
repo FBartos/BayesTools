@@ -491,7 +491,7 @@ public:
     std::vector<char> tied(q, 0);       // or follow from those of other axes
     for (std::size_t a = 0; a < q; ++a) {
       free[a] = A[a*(q + 1)] != 0.;
-      for (std::size_t j = 0; j < a; ++j) tied[a] = tied[a] || (!free[a] && A[a + q*j] != 0.);
+      tied[a] = follows(A, q, a);
     }
     Centered out;
     if (std::any_of(tied.begin(), tied.end(), [](char x) { return x != 0; })) return out;
@@ -768,6 +768,15 @@ public:
     }
   }
 
+  // Whether the effects can stay fixed in `Effects::log_prior()` while a
+  // loading changes. Effects that follow from those of other axes cannot.
+  bool separable(const std::vector<Vec>& A) const {
+    for (std::size_t b = 0; b < terms(); ++b) {
+      const std::size_t q = rows_.terms[b].axes;
+      for (std::size_t a = 0; a < q; ++a) if (follows(A[b], q, a)) return false;
+    }
+    return true;
+  }
   // Apply the transformation in `Effects::log_prior()` to every term.
   void keep(const std::vector<Vec>& from, const std::vector<Vec>& to, const Vec& z, Vec& next) const {
     next = z;
@@ -1014,6 +1023,12 @@ private:
 
 public:
 
+  // A row without an innovation of its own that depends on those of other axes
+  static bool follows(const Vec& A, std::size_t q, std::size_t a) {
+    if (A[a*(q + 1)] != 0.) return false;
+    for (std::size_t j = 0; j < a; ++j) if (A[a + q*j] != 0.) return true;
+    return false;
+  }
   // Triangular back transformation in `Effects::log_prior()`.
   void keep(std::size_t b, const Vec& B, const Vec& A, const Vec& from, Vec& to) const {
     const reduced::RowTerm& t = rows_.terms[b];
@@ -1058,8 +1073,10 @@ public:
   //'
   //' @section What must not change:
   //' The centered derivation requires unchanged effects and a fixed set
-  //' of free pivots. A zero diagonal with a nonzero row can violate this
-  //' condition. `keep` skips such a row without enforcing its equation.
+  //' of free pivots. With a zero diagonal and a nonzero row, as for two
+  //' effects with one innovation, \eqn{A z'_g=B z_g} has no solution in
+  //' general. `separable` excludes these states, which keep the update in
+  //' innovation coordinates.
   //'
   //' @section Decisions:
   //' None recorded

@@ -968,6 +968,7 @@ struct ReducedSampler final : jags::Sampler {
       factors = to;
     }};
     for (const Loaded* form : {&innovation, &effect}) {
+      if (form == &effect && !effects->separable(factors)) continue;
       for (std::size_t j = 0; j < budget.correlations.size(); ++j) correlation_step(chain, rng, now, j, *form);
       random_steps(chain, rng, now, false, *form);
       factors = effects->factors(now.loading);

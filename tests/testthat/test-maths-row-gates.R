@@ -79,3 +79,30 @@ test_that("a gate on normalized Gaussian scales agrees with contrast quadrature"
   check_row_moments(cbind(draws[, c("open", "tau")], (draws[, "z1"] - draws[, "z2"]) / sqrt(2)),
                     c(sum(mass), sum(tau * rowSums(mass)), sum(d * colSums(mass))) / total)
 })
+
+test_that("the SD of an effect that follows from another one has the exact posterior", {
+  # The intercept and the slope of a group have one innovation z, so the
+  # predictor is (1 + tau x) z and no change of tau keeps both effects.
+  x <- c(0, 1, 0, 1)
+  y <- c(8, 1, 22, 25)
+  rows <- bt_rows(y, "cloglog", list(mu = list(design = bt_design(~ 1, data.frame(y)),
+    random = list(g = list(Z = cbind(1, x), group = c(1, 1, 2, 2))))), size = rep(25, 4))
+  z <- paste0("z", 1:4)
+  model <- bt_regression(rows$design, character(), list(),
+    c(stats::setNames(list(prior("point", list(0))), rows$design$ids), list(tau = prior("normal", list(0, 1), list(0, Inf)))),
+    auxiliary = stats::setNames(rep(list(prior("normal", list(0, 1))), 4), z),
+    gaussian = list(likelihood = rows, loadings = list(g = matrix(c("1", "tau", "0", "0"), 2)), effects = z))
+  sampler <- bt_gaussian_sampler(model, character(), loadings = list(tau = list(rows = list(g = 2))), predictor = "mu")
+  fit <- bt_fit(model, chains = 1, sample = 12000, burnin = 300, adapt = 500, seed = 193, silent = TRUE,
+                samplers = list(gaussian = sampler))
+  h <- .02
+  tau <- seq(h / 2, 8, by = h)
+  u <- c(-rev(tau), tau)
+  chance <- function(eta) -expm1(-exp(eta))
+  pair <- function(y) {
+    first <- dnorm(u) * dbinom(y[1], 25, chance(u)) * h
+    vapply(tau, function(b) sum(first * dbinom(y[2], 25, chance((1 + b) * u))), 0)
+  }
+  check_row_moments(as.matrix(fit$population)[, "tau", drop = FALSE],
+                    weighted.mean(tau, dnorm(tau) * pair(y[1:2]) * pair(y[3:4])))
+})
