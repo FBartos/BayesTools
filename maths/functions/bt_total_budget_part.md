@@ -11,13 +11,13 @@
 ## Model and estimand of a residual SD with a unit variance
 
 In [`bt_total_budget()`](bt_total_budget.md) with unit variance $`c(\psi)`$, return the prior of
-$`h(\psi)\tau=h(\psi)T\sqrt{1-R^*}/\sqrt{c(\psi)}`$, where $`R^*`$ is the
-realized share of the open terms and $`h`$ an optional factor.
+$`h(\psi)\tau=h(\psi)T_*\sqrt{1-R^*}/\sqrt{c(\psi)}`$, where $`T_*`$ and $`R^*`$ are the
+realized total and share of the open terms and $`h`$ an optional factor.
 
 ## Derivation
 
-$`\psi`$ is independent of $`(T,R^*)`$. Given $`\psi`$ the SD is
-$`T\sqrt{1-R^*}`$ times the constant $`h(\psi)/\sqrt{c(\psi)}`$. Average over
+$`\psi`$ is independent of $`(T_*,R^*)`$. Given $`\psi`$ the SD is
+$`T_*\sqrt{1-R^*}`$ times the constant $`h(\psi)/\sqrt{c(\psi)}`$. Average over
 40,000 prior draws of $`\psi`$, whose multiples `.group_multiples()` pools.
 
 ## What must not change

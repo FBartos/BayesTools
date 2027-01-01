@@ -1,4 +1,4 @@
-# BayesTools 1.0.0.9022
+# BayesTools 1.0.0.9023
 
 - Refit analyses with the matching BayesTools and RoBMA releases.
 - Run parallel chains in threads instead of new R processes.
@@ -38,7 +38,7 @@
 - Compile `prior_R2()` budgets of fixed effects, splines and random effects with `bt_program()` and `bt_r2_budget()`, and compute their prior laws with `bt_r2_law()`.
 - Compute the realized R-squared of posterior draws under a `prior_R2()` budget with `bt_r2_draws()`.
 - Give a factor with meandif or orthonormal contrasts one exact share of every `prior_R2()` budget, with the same prior for all levels whatever their numbers of rows.
-- Divide the prior of a total SD between the terms of a regression and the residual SD with `bt_total_budget()`.
+- Divide the prior of a total SD between the terms of a regression and the residual SD with `bt_total_budget()`, where the share of an excluded term goes to the residual, to the other terms or out of the model (`gate_action`).
 - Compute the variance that the terms of a design explain with `bt_explained_variance()`.
 - Multiply the scale of a prior with `bt_rescale()`.
 - Declare spike-and-slab priors with `prior_spike_and_slab(prior_parameter, prior_inclusion)` and mixtures with `prior_mixture(prior_list)`.

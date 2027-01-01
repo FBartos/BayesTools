@@ -27,7 +27,10 @@ known states of gates.
    $`r=s^2/(s^2+w_\tau^2)`$ (`best`), or at the nearest possible share.
    Multiply the ends by the limits of $`T`$.
 4. One coefficient that is always open has only the two values
-   $`\pm s\sqrt r`$, which gives two intervals. The range of a
+   $`\pm s\sqrt r`$, which gives two intervals.
+5. Under removal with a closed term the multiple is $`\pm s\sqrt{RX}+w_\tau\sqrt{1-R}`$
+   with $`X\in(0,1)`$. It is linear in $`\sqrt X`$, so that its limits are those
+   for $`X=0`$ and $`X=1`$ over the range of $`R`$. The range of a
    unit variance is not known here, so that $`\tau`$ then counts as unbounded.
 
 ## Decisions
