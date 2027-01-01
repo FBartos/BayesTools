@@ -14,7 +14,7 @@
 //'
 //' Exposes one sweep for comparison with independent integrals.
 //'
-//' @section Model and estimand of the test chain:
+//' @section Model and estimand of the budget chain:
 //' For the prior in `log_parts()`, hold the random gates (`open`) fixed
 //' and give fixed gates independent prior log odds `odds`. In residual
 //' units the coefficient vector \eqn{e} follows the exact direction law of

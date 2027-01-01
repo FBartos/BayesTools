@@ -31,7 +31,7 @@ struct TestLaws {
 //'
 //' Exercises `Sweep::run()` with independent inclusion and scale priors.
 //'
-//' @section Model and estimand of the test chain:
+//' @section Model and estimand of the normal chain:
 //' For fixed `P`, `g` and residual `sd`, preserve the posterior of
 //' `Sweep::run()`. Finite `odds` entries are independent Bernoulli log
 //' odds, and ungated units are always open. For positive shape and scale

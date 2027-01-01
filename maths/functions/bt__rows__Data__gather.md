@@ -7,8 +7,8 @@ Gathers parameters for [`bt_row_loglik()`](bt_row_loglik.md) and the JAGS likeli
 | --- | --- |
 | Function | `bt::rows::Data::gather()` in [src/row_families.h](../../src/row_families.h) |
 | Refers to | [`bt_row_loglik()`](bt_row_loglik.md) |
-| Referred to by | [`bt_rows()`](bt_rows.md) |
-| Name also occurs in | `src/reduced-sampler.cpp`, `src/row-families.cpp`, `src/row_families.h`, `src/row_nodes.h` |
+| Referred to by | [`bt::rows::Conditional::sum()`](bt__rows__Conditional__sum.md), [`bt::rows::Density::logDensity()`](bt__rows__Density__logDensity.md), [`bt_rows()`](bt_rows.md) |
+| Name also occurs in | `src/reduced-sampler.cpp`, `src/row-families.cpp`, `src/row_families.h`, `src/row_nodes.h`, `src/row_updates.h` |
 
 ## Model and estimand of the Gaussian scale with an average
 
