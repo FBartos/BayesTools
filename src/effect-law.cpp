@@ -1,6 +1,7 @@
 // Normal approximations to the law of shared effects given their likelihood
 #include <R.h>
 #include <Rinternals.h>
+#include <BayesTools_cpp20.hpp>
 #include <algorithm>
 #include <cmath>
 #include <vector>
@@ -151,6 +152,56 @@ extern "C" SEXP bt_row_product(SEXP M, SEXP x) {
     double* y = REAL(out) + n * i;
     if (n && m[0] == 0. && m[n - 1] == 0. && std::all_of(m, m + n, [](double v) { return v == 0.; })) continue;
     for (R_xlen_t d = 0; d < n; ++d) y[d] += m[d] * u[d];
+  }
+  UNPROTECT(1);
+  return out;
+}
+
+// See `bt_averaged_loglik()` in R for the model and derivation. `loadings` is a list of arrays of draws x rows x effects. Orthonormal
+// directions of the effects that change a row, as an array of draws x effects x directions with zeros after the rank of a draw.
+extern "C" SEXP bt_effect_basis(SEXP loadings) {
+  if (TYPEOF(loadings) != VECSXP || !Rf_length(loadings)) Rf_error("Invalid effect basis input.");
+  int n = 0, r = 0, rows = 0;
+  for (int s = 0; s < Rf_length(loadings); ++s) {
+    SEXP x = VECTOR_ELT(loadings, s), dim = Rf_getAttrib(x, R_DimSymbol);
+    if (!Rf_isReal(x) || Rf_length(dim) != 3 || (s && (INTEGER(dim)[0] != n || INTEGER(dim)[2] != r))) Rf_error("Invalid effect basis input.");
+    n = INTEGER(dim)[0];
+    rows += INTEGER(dim)[1];
+    r = INTEGER(dim)[2];
+  }
+  SEXP out = PROTECT(Rf_alloc3DArray(REALSXP, n, r, r));
+  double* result = REAL(out);
+  std::fill(result, result + XLENGTH(out), 0.);
+  {
+    const size_t width = r;
+    std::vector<double> a, error, v(width), basis(width * width);
+    for (int i = 0; i < n; ++i) {
+      a.assign(rows * width, 0.);
+      error.assign(rows * width, 0.);
+      int at = 0;
+      for (int s = 0; s < Rf_length(loadings); ++s) {
+        const double* x = REAL(VECTOR_ELT(loadings, s));
+        const int k = INTEGER(Rf_getAttrib(VECTOR_ELT(loadings, s), R_DimSymbol))[1];
+        for (int j = 0; j < k; ++j) {
+          bool any = false;
+          for (int q = 0; q < r; ++q) {
+            const double value = x[i + static_cast<size_t>(n) * (j + static_cast<size_t>(k) * q)];
+            a[at * width + q] = value;
+            error[at * width + q] = 4. * std::numeric_limits<double>::epsilon() * std::fabs(value);
+            any = any || value != 0.;
+          }
+          if (any) ++at;
+        }
+      }
+      const int rank = bt::echelon_rows(a, error, at, r);
+      int kept = 0;
+      for (int o = 0; o < rank; ++o) {
+        std::copy_n(&a[o * width], width, v.begin());
+        if (!bt::append_orthonormal(basis, kept, v, r)) continue;
+        for (int q = 0; q < r; ++q) result[i + static_cast<size_t>(n) * (q + width * kept)] = basis[kept * width + q];
+        ++kept;
+      }
+    }
   }
   UNPROTECT(1);
   return out;

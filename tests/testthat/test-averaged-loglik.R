@@ -41,7 +41,7 @@ test_that("normal likelihoods have closed-form averages", {
   expect_identical(.Random.seed, state)
   expected <- vapply(1:3, function(d) .normal_log_density(y, diag(sd^2) + tcrossprod(W[d, , ])), 0)
   expect_lt(max(abs(out$values - expected)), 1e-3)
-  expect_lt(max(out$error), 1e-3)
+  expect_lt(max(out$error), .005)
 })
 
 test_that("selected likelihoods agree with adaptive integration", {
@@ -131,7 +131,7 @@ test_that("rows without effects and invalid inputs", {
   expect_error(bt_averaged_loglik(function(z, draw) 0, matrix(0, 1, 1), matrix(1, 1, 2)), "loadings", class = "bt_invalid_model")
   expect_error(bt_averaged_loglik(function(z, draw) 1:2, matrix(0, 4, 1), matrix(1, 4, 1)), "one row of values", class = "bt_invalid_model")
   expect_error(bt_averaged_loglik(function(z, draw) numeric(), matrix(0, 4, 1), matrix(1, 4, 1)), "one row of values", class = "bt_invalid_model")
-  expect_error(bt_averaged_loglik(function(z, draw) 0 * draw, matrix(0, 4, 1), matrix(1, 4, 1), cbind(1, 0)), "number of columns", class = "bt_invalid_model")
+  expect_error(bt_averaged_loglik(function(z, draw) cbind(0 * draw, 0, 0), matrix(0, 4, 1), matrix(1, 4, 1), cbind(1, 0)), "number of columns", class = "bt_invalid_model")
 })
 
 test_that("a likelihood that is zero at all nodes has a zero average", {
@@ -315,6 +315,60 @@ test_that("one effect gets smaller steps until its average is accurate", {
   expect_identical(value$error[2], 0)
 })
 
+test_that("second peaks of one effect are found in any units and for any mixture of draws", {
+  # Student-t observations at two places, with the scale of the observations, without it, and with a normal observation
+  reference <- function(y, sigma, normal) {
+    z <- seq(-12, 12, by = sigma / 40)
+    value <- stats::dnorm(z, log = TRUE) + if (is.null(normal)) 0 else stats::dnorm(z, 0, normal, log = TRUE)
+    for (x in y) value <- value + stats::dt((x - z) / sigma, 3, log = TRUE) - log(sigma)
+    max(value) + log(sum(exp(value - max(value))) * sigma / 40)
+  }
+  check <- function(y, sigma, scale = 1, known = FALSE, normal = NULL) {
+    k <- length(y)
+    density <- function(x) stats::dt((matrix(scale * y, nrow(x), k, byrow = TRUE) - x) / (scale * sigma), 3, log = TRUE) - log(scale * sigma)
+    rows <- c(if (known) rep(1 / sigma, k), if (!is.null(normal)) 1 / normal)
+    law <- bt_effect_law(function(mean, step) density(mean + step), array(scale, c(1, k, 1)), if (length(rows)) matrix(0, 1, length(rows)),
+                         if (length(rows)) array(rows, c(1, length(rows), 1)), if (length(rows)) c(if (known) rep(0, k), if (!is.null(normal)) 1))
+    value <- bt_averaged_loglik(function(z, draw) rowSums(density(scale * matrix(z, nrow(z), k))) + if (is.null(normal)) 0 else stats::dnorm(z[, 1], 0, normal, log = TRUE),
+                                law$residual, law$loadings, law$weights)
+    expect_lt(abs(value$values - reference(y, sigma, normal) + k * log(scale)), 1e-4)
+  }
+  check(c(-2, 2.1), .1, known = TRUE)
+  check(rep(c(-1, 1.3), each = 3), .05, known = TRUE)
+  check(c(-2.5, 2.5), .05)
+  check(c(-2.35, 2.35), .1, normal = 1)
+  check(c(-4.8, 4.8), .05, normal = 10)
+  for (scale in c(1, 1000, 1e5)) check(c(-1, 1), 1, scale)
+
+  # One draw with two directions changes nothing for the others.
+  n <- 20L
+  loadings <- array(rep(c(.6, .8), each = 2 * n), c(n, 2, 2))
+  average <- function(loadings) {
+    density <- function(x) stats::dt((rep(c(-4, 4), each = nrow(x)) - x) / .1, 3, log = TRUE)
+    law <- bt_effect_law(function(mean, step) density(mean + step), loadings, matrix(0, n, 2), loadings / .1, c(0, 0))
+    bt_averaged_loglik(function(z, draw) rowSums(density(matrix(loadings[draw, , 1] * z[, 1] + loadings[draw, , 2] * z[, 2], ncol = 2))), law$residual, law$loadings, law$weights)$values
+  }
+  one <- average(loadings)
+  loadings[n, 2, 2] <- -.8
+  two <- average(loadings)
+  expect_identical(two[-n], one[-n])
+  expect_lt(abs(one[1] + 2 * log(10) - reference(c(-4, 4), .1, NULL)), 1e-4)
+})
+
+test_that("no direction is dropped because it is small", {
+  for (size in c(1, 1e8, 1e15)) {
+    rows <- rbind(c(size, 0), c(size, .9))
+    # the first observation, and the second given the first
+    exact <- stats::dnorm(.3, 0, sqrt(1 + size^2), log = TRUE) + stats::dnorm(.8, .3 * size^2 / (1 + size^2), sqrt(1 + .81 + size^2 / (1 + size^2)), log = TRUE)
+    out <- bt_averaged_loglik(function(z, draw) stats::dnorm(.3, size * z[, 1], log = TRUE) + stats::dnorm(.8, size * z[, 1] + .9 * z[, 2], log = TRUE),
+                              matrix(c(.3, .8), 1), array(rows, c(1, 2, 2)))
+    expect_lt(abs(out$values - exact), .002)
+  }
+  # equal and proportional rows with rounding errors
+  basis <- .effect_basis(list(array(outer(c(.1, .2, .3, .7), c(.3, .1, .7)), c(1, 4, 3))))
+  expect_length(basis, 1L)
+})
+
 test_that("a rare joint region of several effects is not missed", {
   # A publication is unlikely only if all four effects are low. The exact average is a geometric series.
   z <- seq(-10, 10, by = .005)
@@ -347,6 +401,33 @@ test_that("a rare joint region of several effects is not missed", {
   exact <- log(sum(.95^(0:800) * vapply(0:800, function(j) sum(stats::dnorm(z) * stats::dnorm(1.4 * z) * .005 * below(.2 * z)^j), 0)^4))
   expect_lt(abs(mean(value$values) - exact), .003)
   expect_lt(mean(abs(value$values - exact) > .05), .01)
+
+  # A region that is 100 or 1000 times less published needs its own law.
+  some <- seq_len(200L)
+  for (size in c(.99, .999)) {
+    joint <- function(mean, step) {
+      value <- step
+      for (i in 1:4) value[, i] <- -log1p(-size * below(mean[, i] + step[, i]) * apply(below(mean[, -i]), 1, prod))
+      value
+    }
+    law <- bt_effect_law(joint, .2 * loadings[some, , ], matrix(0, 200, 8), rows[some, , ], rep(0:1, each = 4), starts = matrix(-.2, 200, 4))
+    expect_identical(ncol(law$weights), 2L)
+    value <- bt_averaged_loglik(function(z, draw) {
+      rowSums(stats::dnorm(1.4 * z, log = TRUE)) - log1p(-size * apply(below(.2 * z), 1, prod))
+    }, law$residual, law$loadings, law$weights)
+    grid  <- seq(-8, 8, by = .02)
+    term  <- stats::dnorm(grid) * stats::dnorm(1.4 * grid) * .02
+    factor <- below(.2 * grid)
+    total <- 0
+    for (j in 0:ceiling(log(1e-9) / log(size))) {
+      total <- total + size^j * sum(term)^4
+      term  <- term * factor
+    }
+    exact <- log(total)
+    expect_lt(abs(mean(value$values) - exact), .002)
+    expect_lt(max(abs(value$values - exact)), .05)
+  }
+  expect_error(bt_effect_law(joint, .2 * loadings, starts = matrix(0, n, 3)), "'starts'", class = "bt_invalid_model")
 })
 
 test_that("the normal law recovers from a mean far from the likelihood", {

@@ -18,13 +18,17 @@
 #'    error is of order \eqn{e^{-2\pi d/h}}, and for a normal factor of SD \eqn{\sigma} of order
 #'    \eqn{e^{-2\pi^2\sigma^2/h^2}}. Normal probabilities of row \eqn{i} change on the scale \eqn{1/|w_i|}. Therefore
 #'    \deqn{h=\min\{.84P^{-1/2},.7/\max_i|w_i|\}.}
-#'    `.line_sums()` adds nodes on each side until every integrand decreases and is below \eqn{e^{-20}} of its maximum.
+#'    `.line_sums()` adds nodes on each side until every integrand decreases and is below \eqn{e^{-20}} of its maximum. Further peaks beyond a deeper
+#'    valley would be missed. More columns of `weights` than likelihoods announce them, and `.line_average()` then also looks at 150 points within 6.5 SDs of each
+#'    further working law. If one is not negligible the nodes extend to it.
 #'    The even and the odd nodes are two rules with the step \eqn{2h}. `.line_average()` halves \eqn{h} while the logarithms of the two sums
 #'    differ by more than .01, at most 12 times, and half of this difference is the returned error. The two rules can agree by chance if the step is
-#'    wider than the peaks of the likelihood, so the rows have to contain the scale of the narrowest observation.
+#'    wider than the peaks of the likelihood. Therefore the rows have to contain the scale of the narrowest observation, and with further laws the rules have to
+#'    agree for two steps in a row.
 #' 3. Several effects: \eqn{w_i^\top z} depends on the projection of \eqn{z} on the span of the rows. `.effect_basis()` has its
-#'    orthonormal basis \eqn{B}, and the other directions integrate to one. The part of \eqn{w_i} outside the span of the previous rows is rounding error
-#'    if it is below \eqn{10^{-15}|w_i|}, which is the precision of \eqn{w_i^\top z} itself. Larger parts are directions of their own. With nodes \eqn{u_t} of the standard normal and
+#'    orthonormal basis \eqn{B} at each draw, and the other directions integrate to one. It eliminates the rows with the largest remaining entry as the pivot and a bound of the
+#'    rounding error of every entry (`bt::echelon_rows()` in C++). Only an entry within its bound is zero, so that no direction is lost because it is small. Draws with one
+#'    direction use step 2 also if others have more. With nodes \eqn{u_t} of the standard normal and
 #'    \eqn{z=c+Lu}, where \eqn{LL^\top=P^{-1}} at first, `.lattice_average()` averages importance ratios.
 #'    The nodes come from a mixture of normal laws \eqn{q_m=N(c_m,s_m^2L_mL_m^\top)} with shares \eqn{\pi_m} of the nodes, and the ratios use its density,
 #'    \deqn{e^{l_s(z_t)}\varphi(z_t)\Big/\sum_m\pi_mq_m(z_t).}
@@ -42,6 +46,8 @@
 #'    near their distribution, and the first nodes are 512. They are 1024 if it leaves the location of a row without a power more than 1.5 of its units wide.
 #'    Such a row stands for a deleted estimate that is published with others, and its publication probability can change within a small part of this width.
 #'    Before that, a law with few effective nodes gets the weighted moments of the nodes for its likelihood.
+#'    Many nodes do not replace a law in a rare region that holds a relevant part of the average. Columns of `weights` beyond the likelihoods add such laws
+#'    \eqn{q_m}, which `bt_effect_law()` finds from its `starts`. Laws of a draw that are nearly equal (`.same_law()`) count once.
 #'
 #' @section What must not change:
 #' All columns of `log_lik` use the same nodes. Each column has its own law in the mixture, because the likelihood without some rows can be
@@ -71,7 +77,7 @@ NULL
 #'   of a row with an effect, divided by the SD of the row.
 #' @param weights Likelihood powers of the rows, one by default. A matrix has one column of powers per likelihood, for example
 #'   with zeros for the rows that a likelihood lacks. Supply it if the likelihoods have different rows and there are several effects,
-#'   because the first nodes follow these powers.
+#'   because the first nodes follow these powers. Columns after the ones of the likelihoods describe further regions in which a likelihood can be large.
 #'
 #' @details
 #' `residual`, `loadings` and `weights` describe a normal approximation to the likelihood. They only place the nodes of the
@@ -84,7 +90,8 @@ NULL
 #' extend until the integrand is negligible. Rows with the weight zero count for the step. The step is halved, up to 12 times, while the even and the odd nodes
 #' give averages that differ by more than one percent. The result is accurate if the step at first is not much wider than the peaks of the likelihood.
 #' Supply rows with the scale of the narrowest observations, with the weight zero if they are not normal. Any number of effects is possible. Several effects use a lattice of points, more of them
-#' while the error is above .03, and `error` is the standard error of each log average. [bt_effect_law()] improves the approximation for likelihoods that are not normal.
+#' while the error is above .03, and `error` is the standard error of each log average. It cannot show a region that all nodes miss.
+#' [bt_effect_law()] improves the approximation for likelihoods that are not normal, and adds the regions in its `starts`. Use it for publication probabilities of several results.
 #'
 #' @returns A list with `values`, a matrix of log averages with one row per draw and one column per
 #' likelihood, and `error`, a matrix of their standard errors, or for one effect half of the difference between
@@ -113,7 +120,8 @@ bt_averaged_loglik <- function(log_lik, residual, loadings, weights = NULL) {
   }
   n <- nrow(residual)
   if (is.null(weights)) weights <- rep(1, ncol(residual))
-  columns <- if (is.matrix(weights)) ncol(weights)
+  columns <- NULL
+  most <- if (is.matrix(weights)) ncol(weights) else Inf
   weights <- as.matrix(weights)
   if (!is.numeric(weights) || nrow(weights) != ncol(residual) || !ncol(weights) || any(!is.finite(weights) | weights < 0)) {
     .model_stop("Supply one nonnegative weight per row, or a matrix of weights with one column per likelihood.")
@@ -125,13 +133,23 @@ bt_averaged_loglik <- function(log_lik, residual, loadings, weights = NULL) {
       .model_stop("The likelihood needs one row of values per draw, without missing or infinite ones.")
     }
     if (is.null(columns)) columns <<- ncol(value)
-    if (ncol(value) != columns) .model_stop("The likelihood needs the same number of columns at all effects, one per column of 'weights'.")
+    if (ncol(value) != columns || columns > most) .model_stop("The likelihood needs the same number of columns at all effects, and a column of 'weights' for each.")
     value
   }
   basis <- if (dim(loadings)[3L] == 1L) list(matrix(1, n, 1L)) else .effect_basis(list(loadings))
   if (!length(basis)) {
     value <- evaluate(matrix(0, n, dim(loadings)[3L]), seq_len(n))
     return(list(values = value, error = matrix(0, n, ncol(value))))
+  }
+  # Each draw has the method for its own number of directions.
+  several <- .basis_rank(basis, n) > 1L
+  if (any(several) && !all(several)) {
+    parts <- lapply(split(seq_len(n), several), function(at) {
+      c(list(at = at), bt_averaged_loglik(function(z, draw) evaluate(z, at[draw]), residual[at, , drop = FALSE], loadings[at, , , drop = FALSE],
+                                          if (is.finite(most)) weights else weights[, 1L]))
+    })
+    order <- order(unlist(lapply(parts, `[[`, "at")))
+    return(lapply(c(values = "values", error = "error"), function(x) do.call(rbind, lapply(unname(parts), `[[`, x))[order, , drop = FALSE]))
   }
   r <- length(basis)
   W <- lapply(basis, function(b) {
@@ -145,7 +163,7 @@ bt_averaged_loglik <- function(log_lik, residual, loadings, weights = NULL) {
     precision <- 1 + product(W[[1L]], W[[1L]])
     largest <- do.call(pmax, c(list(0), lapply(seq_len(ncol(residual)), function(i) abs(W[[1L]][, i]))))
     return(.line_average(function(z, draw) evaluate(basis[[1L]][draw, , drop = FALSE] * z, draw),
-                           product(W[[1L]], residual)[, 1L] / precision[, 1L], pmin(.84 / sqrt(do.call(pmax, as.data.frame(precision))), .7 / largest)))
+                           product(W[[1L]], residual) / precision, 1 / sqrt(precision), .7 / largest))
   }
   P <- lapply(seq_len(r), function(i) lapply(seq_len(i), function(j) product(W[[i]], W[[j]]) + (i == j)))
   b <- lapply(W, product, residual)
@@ -169,15 +187,18 @@ bt_averaged_loglik <- function(log_lik, residual, loadings, weights = NULL) {
     }
     nodes[wide > 1.5^2] <- 1024L
   }
+  # Equal laws of a draw share their nodes. The number of the law of each column:
+  own <- matrix(seq_len(ncol(weights)), n, ncol(weights), byrow = TRUE)
+  for (s in seq_len(ncol(weights))[-1L]) for (j in rev(seq_len(s - 1L))) own[.same_law(working[[j]], working[[s]]) & own[, j] == j, s] <- j
   # Parts of the draws limit the memory.
-  sets  <- unlist(lapply(split(seq_len(n), nodes), function(at) split(at, (seq_along(at) - 1L) %/% max(500L, 50000L %/% max(10L, r)))), FALSE)
+  sets  <- unlist(lapply(split(seq_len(n), c(list(nodes), as.data.frame(own)), drop = TRUE), function(at) split(at, (seq_along(at) - 1L) %/% max(500L, 50000L %/% max(10L, r)))), FALSE)
   parts <- lapply(sets, function(at) {
     take <- function(law) .normal_law(law$center[at, , drop = FALSE], law$root[at, , , drop = FALSE], law$inverse[at, , , drop = FALSE])
     .lattice_average(function(u, draw) {
       z <- 0
       for (i in seq_len(r)) z <- z + basis[[i]][at[draw], , drop = FALSE] * u[, i]
       evaluate(z, at[draw])
-    }, lapply(working, take), if (nodes[at[1L]] > 64L) nodes[at[1L]] else c(64L, 256L))
+    }, lapply(working, take)[unique(own[at[1L], ])], match(own[at[1L], ], unique(own[at[1L], ])), if (nodes[at[1L]] > 64L) nodes[at[1L]] else c(64L, 256L))
   })
   order <- order(unlist(sets))
   list(values = do.call(rbind, lapply(parts, `[[`, "values"))[order, , drop = FALSE], error = do.call(rbind, lapply(parts, `[[`, "error"))[order, , drop = FALSE])
@@ -192,8 +213,8 @@ bt_averaged_loglik <- function(log_lik, residual, loadings, weights = NULL) {
 }
 
 # Logarithms of the sums of exp(term) over the even and the odd multiples of `step` from `center`, by draw and column, and the numbers of steps
-# to each side until every integrand is negligible
-.line_sums <- function(term, center, step) {
+# to each side until every integrand is negligible and at least `reach` steps
+.line_sums <- function(term, center, step, reach = matrix(0, length(center), 2L)) {
   best <- start <- term(center, seq_along(center))
   # A sum is exp(level) * total, with a new level if an integrand rises far above it.
   level <- pmax(start, -.Machine$double.xmax)
@@ -218,22 +239,47 @@ bt_averaged_loglik <- function(log_lik, residual, loadings, weights = NULL) {
       total[[own]][draw, ] <- total[[own]][draw, , drop = FALSE] + exp(part)
       best[draw, ] <- pmax(best[draw, , drop = FALSE], now)
       size[draw, side] <- k
-      more <- rowSums(now > best[draw, , drop = FALSE] - 20 | now > last) > 0
+      more <- k < reach[draw, side] | rowSums(now > best[draw, , drop = FALSE] - 20 | now > last) > 0
       last <- now[more, , drop = FALSE]
       draw <- draw[more]
     }
   }
-  list(even = log(total[[1L]]) + level, odd = log(total[[2L]]) + level, size = size)
+  list(even = log(total[[1L]]) + level, odd = log(total[[2L]]) + level, size = size, best = best)
 }
 
-.line_average <- function(log_lik, center, step, tolerance = .01) {
-  term  <- function(z, draw) log_lik(z, draw) - .5 * z^2
-  draw  <- seq_along(center)
-  sums  <- .line_sums(term, center, step)
+# `centers` and `sds` have the working laws in columns, first the ones of the likelihoods. `resolution` is the largest step for the rows.
+.line_average <- function(log_lik, centers, sds, resolution, tolerance = .01) {
+  term   <- function(z, draw) log_lik(z, draw) - .5 * z^2
+  center <- centers[, 1L]
+  step   <- pmin(.84 * do.call(pmin, as.data.frame(sds)), resolution)
+  draw   <- seq_along(center)
+  sums   <- .line_sums(term, center, step)
+  # More laws than likelihoods show that the likelihood can have several peaks. Look for values outside the nodes that are not negligible.
+  more <- seq_len(ncol(centers))[-seq_len(max(1L, if (ncol(centers) > 1L) ncol(sums$even)))]
+  if (length(more)) {
+    reach <- 0 * sums$size
+    for (s in more) for (x in seq(-6.5, 6.5, length.out = 150L)) {
+      steps <- (centers[, s] + x * sds[, s] - center) / step
+      at    <- which(steps < -sums$size[, 1L] | steps > sums$size[, 2L])
+      if (!length(at)) next
+      now   <- term((centers[, s] + x * sds[, s])[at], at)
+      found <- at[rowSums(now > sums$best[at, , drop = FALSE] - 20) > 0]
+      side  <- cbind(found, ifelse(steps[found] < 0, 1L, 2L))
+      reach[side] <- pmax(reach[side], ceiling(abs(steps[found])))
+    }
+    again <- which(rowSums(reach) > 0)
+    if (length(again)) {
+      new <- .line_sums(function(z, draw) term(z, again[draw]), center[again], step[again], reach[again, , drop = FALSE])
+      for (x in names(new)) sums[[x]][again, ] <- new[[x]]
+    }
+  }
   even  <- sums$even
   odd   <- sums$odd
   lower <- center - sums$size[, 1L] * step
   steps <- rowSums(sums$size)
+  # The two rules can agree by chance if the step is wider than a peak. Without the scale of every peak they have to agree twice.
+  agree <- numeric(length(center))
+  need  <- if (length(more)) 2 else 1
   values <- error <- matrix(0, length(center), ncol(even))
   for (halving in 0:12) {
     # Two averages with twice the step. Their mean has a much smaller error than their difference for a smooth integrand.
@@ -242,7 +288,8 @@ bt_averaged_loglik <- function(log_lik, residual, loadings, weights = NULL) {
     difference[both == -Inf] <- 0
     values[draw, ] <- both + log(step) - .5 * log(2 * pi)
     error[draw, ]  <- difference / 2
-    poor <- which(rowSums(difference > tolerance) > 0)
+    agree[draw] <- ifelse(rowSums(difference > tolerance) > 0, 0, agree[draw] + 1)
+    poor <- which(agree[draw] < need)
     if (!length(poor) || halving == 12L) break
     draw  <- draw[poor]
     lower <- lower[poor]
@@ -261,29 +308,18 @@ bt_averaged_loglik <- function(log_lik, residual, loadings, weights = NULL) {
   list(values = values, error = error)
 }
 
-# Orthonormal directions of the effects that change the mean of a row, by draw. Draws with fewer directions have zeros in the last ones.
-# `loadings` is a list of arrays of draws by rows by effects.
+# Orthonormal directions of the effects that change the mean of a row, as matrices of draws by effects. Draws with fewer directions have zeros
+# in the last ones. `loadings` is a list of arrays of draws by rows by effects.
 .effect_basis <- function(loadings) {
-  d <- dim(loadings[[1L]])
-  basis <- list()
-  rank <- integer(d[1L])
-  for (x in loadings) for (i in seq_len(dim(x)[2L])) {
-    if (all(rank == d[3L])) break
-    v <- matrix(x[, i, ], d[1L], d[3L])
-    size <- rowSums(v^2)
-    for (pass in 1:2) for (b in basis) v <- v - rowSums(v * b) * b
-    left <- rowSums(v^2)
-    # the rounding error of a sum of the effects with these loadings
-    use <- left > 1e-30 * size & rank < d[3L]
-    rank[use] <- rank[use] + 1L
-    for (k in unique(rank[use])) {
-      at <- which(use & rank == k)
-      if (k > length(basis)) basis[[k]] <- matrix(0, d[1L], d[3L])
-      basis[[k]][at, ] <- v[at, , drop = FALSE] / sqrt(left[at])
-    }
-  }
-  basis
+  for (i in seq_along(loadings)) storage.mode(loadings[[i]]) <- "double"
+  directions <- .Call(C_bt_effect_basis, loadings)
+  size <- dim(directions)
+  basis <- lapply(seq_len(size[3L]), function(k) matrix(directions[, , k], size[1L]))
+  basis[vapply(basis, function(b) any(b != 0), TRUE)]
 }
+
+# The number of directions of each draw
+.basis_rank <- function(basis, n) Reduce(`+`, lapply(basis, function(b) rowSums(b != 0) > 0), integer(n))
 
 # Cholesky factors of an array of matrices, and their inverses
 .row_cholesky <- function(S) {
@@ -326,6 +362,14 @@ bt_averaged_loglik <- function(log_lik, residual, loadings, weights = NULL) {
   list(center = center, root = root, inverse = inverse, log_det = log_det)
 }
 
+# Draws for which two normal laws are nearly equal
+.same_law <- function(x, y) {
+  r <- ncol(x$center)
+  distance <- rowSums(.row_product(x$inverse, y$center - x$center)^2)
+  for (i in seq_len(r)) distance <- distance + rowSums((.row_product(x$inverse, matrix(y$root[, , i], ncol = r)) - rep(seq_len(r) == i, each = nrow(x$center)))^2)
+  distance < .1
+}
+
 # Mean over the nodes by draw, and its standard error from interleaved parts
 .lattice_mean <- function(x, part) {
   m <- max(part)
@@ -360,7 +404,8 @@ bt_averaged_loglik <- function(log_lik, residual, loadings, weights = NULL) {
   x - floor(x)
 }
 
-.lattice_average <- function(log_lik, laws, first, tolerance = .03) {
+# `own` has the number of the law of each likelihood. Other laws only add nodes.
+.lattice_average <- function(log_lik, laws, own, first, tolerance = .03) {
   n <- nrow(laws[[1L]]$center)
   r <- ncol(laws[[1L]]$center)
   nodes <- c(first, setdiff(c(1024L, 2048L, 4096L), first))
@@ -410,7 +455,10 @@ bt_averaged_loglik <- function(log_lik, residual, loadings, weights = NULL) {
     })
     controls <- .lattice_controls(relative - 1)
     columns <- dim(terms)[2L]
-    if (is.null(values)) values <- error <- matrix(0, n, columns)
+    if (is.null(values)) {
+      values <- error <- matrix(0, n, columns)
+      own <- if (length(own) == 1L) rep(1L, columns) else own[seq_len(columns)]
+    }
     poor <- logical(n)
     shares <- vector("list", columns)
     for (s in seq_len(columns)) {
@@ -436,9 +484,9 @@ bt_averaged_loglik <- function(log_lik, residual, loadings, weights = NULL) {
     # if there are few effective nodes.
     use <- which(poor)
     last <- laws
+    take <- function(law) .normal_law(law$center[use, , drop = FALSE], law$root[use, , , drop = FALSE], law$inverse[use, , , drop = FALSE])
     laws <- lapply(seq_len(columns), function(s) {
-      law <- last[[min(s, m)]]
-      law <- .normal_law(law$center[use, , drop = FALSE], law$root[use, , , drop = FALSE], law$inverse[use, , , drop = FALSE])
+      law <- take(last[[own[s]]])
       effective <- 1 / rowSums(shares[[s]][use, , drop = FALSE]^2)
       bad <- which(effective * m < .2 * size & error[draw[use], s] > tolerance / 2)
       if (!length(bad)) return(law)
@@ -461,6 +509,8 @@ bt_averaged_loglik <- function(log_lik, residual, loadings, weights = NULL) {
       law$inverse[bad, , ] <- .inverse_lower(root)
       .normal_law(law$center, law$root, law$inverse)
     })
+    laws <- c(laws, lapply(last[setdiff(seq_len(m), own)], take))
+    own  <- seq_len(columns)
     draw <- draw[use]
   }
   list(values = values, error = error)
