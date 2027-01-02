@@ -451,7 +451,7 @@ bt_sampler_program <- function(model, groups, sites, gaussian = NULL, orbit = NU
                                inactive_likelihood_invariant = FALSE,
                                branches = 0L, grid = c(0, 0, 0),
                                rules = 3L, min_acceptance = 0, effects = NULL,
-                               jumps = NULL) {
+                               jumps = NULL, average = NULL) {
   if (!inherits(model, "bt_model") || length(model$sampler_plan)) {
     .model_stop("Supply an unmarked model.")
   }
@@ -663,6 +663,7 @@ bt_sampler_program <- function(model, groups, sites, gaussian = NULL, orbit = NU
     effects = if (!is.null(effects)) .effect_plan(effects, model),
     jumps = if (!is.null(jumps)) .jump_plan(jumps, sites, claimed, model)
   )
+  if (!is.null(average)) fields$sampler_plan_spec$average <- .gaussian_average_plan(average, model, sites, branches)
   bt_record("bt_model", fields)
 }
 

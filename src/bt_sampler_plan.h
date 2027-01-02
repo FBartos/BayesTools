@@ -412,6 +412,13 @@ struct ReducedPlanData {
   std::vector<double> table;       // probability of a state, by its cell
   std::vector<std::size_t> stride; // of every table gate in the cell index
   std::vector<NodeRef> table_gates;
+  struct Components {
+    int unit = -1;
+    double scale = 1.;
+    std::vector<int> sticks, gates;
+    bool exchange = false;
+  } components;
+  bool joint_beta = false;           // Bernoulli model with a random intercept
   int latent = -1;                 // latent variables of the likelihood
   int shape = -1;                  // coordinate of its shape parameter
   NodeRef plan, beta, state, scale, loading, rows, shape_value;
@@ -605,10 +612,26 @@ struct JumpPlanData {
   std::vector<Coordinate> coordinates;
 };
 
+// An average over Gaussian branches, some with a positive slope. The
+// coefficients of each sampled block are stored by group, then by column.
+struct AveragePlan {
+  enum Type { FixedCorrelation, FreeCorrelation, Nested, Cluster, SplitCluster, Diagonal };
+  Type type;
+  std::vector<jags::StochasticNode*> nodes;
+  std::vector<int> gates, group, second;
+  std::vector<double> design, variance, diagonal;
+  std::vector<NodeRef> sticks;
+  // Optional proposal for switching the sampled component under selection.
+  std::vector<double> observed;
+  std::vector<NodeRef> weight;
+  NodeRef mean, precision;
+};
+
 struct ResolvedPlan {
   std::vector<ResolvedGroup> groups;
   std::shared_ptr<EffectPlanData> effects;
   std::shared_ptr<JumpPlanData> jumps;
+  std::shared_ptr<AveragePlan> average;
 };
 
 }  // namespace bt

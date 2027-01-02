@@ -1,7 +1,8 @@
-# BayesTools 1.0.0.9025
+# BayesTools 1.0.0.9027
 
 - Refit analyses with the matching BayesTools and RoBMA releases.
 - Run parallel chains in threads instead of new R processes.
+- Update related variances, indicators and coefficients together in eligible logistic and count mixed models.
 
 - Specify models, joint draws and contrasts using the new BayesTools interfaces.
 - Fit ordered predictors and shared shrinkage priors and evaluate their marginal likelihoods.
@@ -16,6 +17,7 @@
 - `random_new_levels()` and the argument `new_levels` of `prior_random()` and `random_block()` are removed.
 - Evaluate exact prior densities and probabilities for random-share ordered-level contrasts.
 - Fit Gaussian mixed models with integrated group effects using `bt_gaussian()`.
+- Declare a joint update of the Gaussian branches of a mixture with sampled group effects in `bt_sampler_program()`.
 - Fit random effects of related groups and of several memberships by the `members` of a random term in `bt_gaussian()`, `bt_latent_gaussian()` and `bt_rows()`.
 - Estimate posterior densities of regression coefficients with the other coefficients and group effects integrated using `bt_gaussian_ordinate()`, and posterior inclusion odds using `bt_gaussian_inclusion()`.
 - Sample logistic, probit, Poisson, negative binomial and Student-t mixed models with integrated group effects using `bt_latent_gaussian()`.

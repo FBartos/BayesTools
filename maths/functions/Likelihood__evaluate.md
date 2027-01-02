@@ -10,7 +10,7 @@ Supplies the observed likelihood to [`.bridge_log_target()`](dot-bridge_log_targ
 | Function | `Likelihood::evaluate()` in [src/jags-target.cpp](../../src/jags-target.cpp) |
 | Refers to | [`.bridge_log_target()`](dot-bridge_log_target.md), [`bt_jags_target()`](bt_jags_target.md) |
 | Referred to by | [`.bridge_log_target()`](dot-bridge_log_target.md) |
-| Name also occurs in | `.smooth_bind()`, `.transform_bind()`, `.transform_values()`, `bt_averaged_loglik()`, `bt_covariance_at()`, `bt_gaussian_inclusion()`, `bt_gaussian_ordinate()`, `bt_group_loglik()`, `bt_hypothesis()`, `bt_linear_probability()`, `src/budget_sweep.h`, `src/effect-moves.cpp`, `src/gaussian-nodes.cpp`, `src/jags-target.cpp`, `src/log_gamma_mixture.h`, `src/mode-jumps.cpp`, `src/reduced-sampler.cpp`, `src/row-families.cpp`, `src/row_nodes.h` |
+| Name also occurs in | `.smooth_bind()`, `.transform_bind()`, `.transform_values()`, `bt_averaged_loglik()`, `bt_covariance_at()`, `bt_gaussian_inclusion()`, `bt_gaussian_ordinate()`, `bt_group_loglik()`, `bt_hypothesis()`, `bt_linear_probability()`, `src/budget_sweep.h`, `src/effect-moves.cpp`, `src/gaussian-average.cpp`, `src/gaussian-nodes.cpp`, `src/jags-target.cpp`, `src/latent_shape.h`, `src/log_gamma_mixture.h`, `src/mode-jumps.cpp`, `src/reduced-sampler.cpp`, `src/row-families.cpp`, `src/row_nodes.h` |
 
 ## Model and estimand of the replayed log likelihood
 

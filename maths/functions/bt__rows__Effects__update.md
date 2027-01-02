@@ -8,7 +8,7 @@ Each group gets a Gaussian proposal followed by [`Effects::elliptical()`](bt__ro
 | Function | `bt::rows::Effects::update()` in [src/row_updates.h](../../src/row_updates.h) |
 | Refers to | [`bt::rows::Approximation::excess()`](bt__rows__Approximation__excess.md), [`bt::rows::Conditional::sum()`](bt__rows__Conditional__sum.md), [`bt::rows::Effects::elliptical()`](bt__rows__Effects__elliptical.md) |
 | Referred to by | [`bt::rows::Effects::approximate()`](bt__rows__Effects__approximate.md), [`bt::rows::Effects::elliptical()`](bt__rows__Effects__elliptical.md) |
-| Name also occurs in | `bt_gaussian_ordinate()`, `src/budget-sweep.cpp`, `src/budget_sweep.h`, `src/deleted_rows.h`, `src/effect-moves.cpp`, `src/gaussian-nodes.cpp`, `src/gaussian_joint.h`, `src/jags-console.cpp`, `src/jags-target.cpp`, `src/latent_rows.h`, `src/mode-jumps.cpp`, `src/normal_sweep.h`, `src/reduced-sampler.cpp`, `src/row-families.cpp`, `src/row_updates.h`, `src/samplers.cpp` |
+| Name also occurs in | `bt_gaussian_ordinate()`, `src/budget-sweep.cpp`, `src/budget_sweep.h`, `src/deleted_rows.h`, `src/effect-moves.cpp`, `src/gaussian-average.cpp`, `src/gaussian-nodes.cpp`, `src/gaussian_average.h`, `src/gaussian_joint.h`, `src/jags-console.cpp`, `src/jags-target.cpp`, `src/latent_rows.h`, `src/latent_shape.h`, `src/mode-jumps.cpp`, `src/normal_sweep.h`, `src/reduced-sampler.cpp`, `src/row-families.cpp`, `src/row_updates.h`, `src/samplers.cpp` |
 
 ## Model and estimand of a group innovation update
 

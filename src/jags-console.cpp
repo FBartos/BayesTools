@@ -797,6 +797,26 @@ std::shared_ptr<bt::ReducedPlanData> parse_reduced(SEXP x, jags::BUGSModel& bm, 
   if (empty) throw std::runtime_error("Empty joint sampler");
   out->plan = bt::resolve_node_ref(bm, "btPlan[]");
   if (out->latent >= 0) {
+    out->joint_beta = require_bool(list_field(x, "joint"), "budget.joint");
+    SEXP parts = list_field(x, "components");
+    if (parts != R_NilValue) {
+      auto& own = out->components;
+      own.unit = require_int(list_field(parts, "unit"), "components.unit") - 1;
+      own.scale = require_double(list_field(parts, "scale"), "components.scale");
+      own.exchange = require_bool(list_field(parts, "exchange"), "components.exchange");
+      if (own.unit < 0 || static_cast<std::size_t>(own.unit) >= out->units.size() || !(own.scale > 0.) ||
+          out->prior.redistribute || !out->table.empty() || out->sweeps != 1) {
+        throw std::runtime_error("Invalid random variance unit");
+      }
+      const auto coordinates = [&](const char* name, std::vector<int>& dest) {
+        for (int at : read_int_vec(list_field(parts, name), name)) {
+          if (at < 1 || at > out->latent) throw std::runtime_error("Invalid random variance coordinate");
+          dest.push_back(at - 1);
+        }
+      };
+      coordinates("sticks", own.sticks);
+      coordinates("gates", own.gates);
+    }
     out->rows = bt::resolve_node_ref(bm, "btRows[]");
     out->shape_value = bt::resolve_node_ref(bm, "btShape");
   } else if (out->shape >= 0) {
@@ -807,6 +827,42 @@ std::shared_ptr<bt::ReducedPlanData> parse_reduced(SEXP x, jags::BUGSModel& bm, 
   out->scale = bt::resolve_node_ref(bm, "btScale");
   out->loading = bt::resolve_node_ref(bm, "btLoading[]");
   return out;
+}
+
+std::shared_ptr<bt::AveragePlan> parse_average(SEXP x, jags::BUGSModel& bm) {
+  using Plan = bt::AveragePlan;
+  auto plan = std::make_shared<Plan>();
+  const std::string type = require_string(list_field(x, "type"), "average.type");
+  if (type == "fixed") plan->type = Plan::FixedCorrelation;
+  else if (type == "correlation") plan->type = Plan::FreeCorrelation;
+  else if (type == "nested") plan->type = Plan::Nested;
+  else if (type == "cluster") plan->type = Plan::Cluster;
+  else if (type == "split") plan->type = Plan::SplitCluster;
+  else if (type == "diagonal") plan->type = Plan::Diagonal;
+  else throw std::runtime_error("Unknown Gaussian average covariance");
+  for (const auto& name : read_string_vec(list_field(x, "nodes"), "average.nodes")) {
+    plan->nodes.push_back(bt::resolve_stochastic_target(bm, name));
+  }
+  plan->gates = read_int_vec(list_field(x, "gates"), "average.gates");
+  plan->group = read_int_vec(list_field(x, "group"), "average.group");
+  plan->second = read_int_vec(list_field(x, "second"), "average.second");
+  plan->design = read_double_vec(list_field(x, "design"), "average.design");
+  plan->variance = read_double_vec(list_field(x, "variance"), "average.variance");
+  plan->diagonal = read_double_vec(list_field(x, "diagonal"), "average.diagonal");
+  for (const auto& name : read_string_vec(list_field(x, "sticks"), "average.sticks")) {
+    plan->sticks.push_back(bt::resolve_node_ref(bm, name));
+  }
+  SEXP component = list_field(x, "component");
+  if (component != R_NilValue) {
+    auto node = [&](const char* key) { return bt::resolve_node_ref(bm, require_string(list_field(component, key), key)); };
+    plan->mean = node("mean");
+    plan->precision = node("precision");
+    plan->observed = read_double_vec(list_field(component, "observed"), "average.observed");
+    for (const auto& name : read_string_vec(list_field(component, "weights"), "average.weights")) {
+      plan->weight.push_back(bt::resolve_node_ref(bm, name));
+    }
+  }
+  return plan;
 }
 
 std::shared_ptr<bt::JumpPlanData> parse_jumps(SEXP x, jags::BUGSModel& bm) {
@@ -1167,6 +1223,8 @@ bt::ResolvedPlan parse_sampler_plan(SEXP s_plan, jags::BUGSModel& bm) {
 
     plan.groups.push_back(std::move(grp));
   }
+  SEXP average = list_field(s_plan, "average");
+  if (average != R_NilValue) plan.average = parse_average(average, bm);
   SEXP effects = list_field(s_plan, "effects");
   if (effects != R_NilValue) plan.effects = parse_effects(effects, bm);
   SEXP jumps = list_field(s_plan, "jumps");
