@@ -455,8 +455,10 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
     identical(model$priors[[ids]]$distribution, "normal") && all(model$design$matrix[, 1L] == 1)
 }
 
-# Match positive scalars to graph coordinates and powers. Leave parameters
-# used by a predictor with their own samplers.
+# The coordinates of positive parameters of a likelihood by rows, the places
+# of these parameters among its scalars, and the powers of the coordinates that
+# they are. With the 'program', those that the 'terms' of a predictor involve
+# keep their own samplers.
 .sampler_positive <- function(model, names, terms, program, group) {
   out <- list(at = integer(), scalar = integer(), power = numeric())
   if (is.null(names) && !is.null(program)) names <- model$reduced$positive
@@ -473,7 +475,7 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
   out
 }
 
-# Bind the primitive shape coordinate for the latent update, leaving fixed shapes alone.
+# The shape of a likelihood is updated with its latent variables only.
 .sampler_shape <- function(model, shape, group) {
   law <- model$priors[[shape]]
   gated <- shape %in% names(model$nulls)
@@ -490,7 +492,9 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
   isTRUE(model$priors[[sd]]$distribution %in% c("invgamma", "invchi")) || any(vapply(model$sites, function(s) identical(s$id, sd), NA))
 }
 
-# Locate the requested rows in the lower triangles stacked by column.
+# The positions of rows of the covariance factors in the vector that stacks
+# the lower triangles of all factors by column. 'rows' is a list by random
+# term.
 .sampler_rows <- function(model, rows, fail) {
   size <- model$reduced$size
   if (is.null(rows)) return(integer())
@@ -557,7 +561,7 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
   is.numeric(law) || law$distribution %in% c("invgamma", "invchi", "betaprime") || (.direct_site(law) && law$lower >= 0)
 }
 
-# Select the declared multipliers and links for columns outside the budget.
+# Columns outside the budget with their multipliers
 .sampler_multipliers <- function(model, coefficients, free, fail) {
   ids <- model$design$ids[free]
   if (is.null(coefficients)) {
@@ -935,7 +939,7 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
                                gram = if (any(gram[upper.tri(gram)] != 0) || any(diag(gram) != 1)) as.numeric(gram) else numeric()))
 }
 
-# Claim only direct, ungated coefficients with no shared node.
+# Ungated coefficients with any other prior of one coordinate
 .sampler_direct <- function(model, multipliers, group) {
   shared <- c(unlist(model$aliases, use.names = FALSE), names(model$aliases))
   own <- vapply(names(multipliers), function(id) {
