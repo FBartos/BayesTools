@@ -144,7 +144,7 @@ extern "C" SEXP bt_deleted_rows(SEXP law, SEXP y, SEXP size, SEXP center, SEXP l
           z.push_back(node);
           value.insert(value.end(), last.begin(), last.end());
           std::copy(last.begin(), last.end(), now.begin());
-          for (double x : last) if (std::isnan(x)) throw std::domain_error("The likelihood is not representable at a node of an integral.");
+          for (double x : last) if (std::isnan(x) || x == HUGE_VAL) throw std::domain_error("The likelihood is not representable at a node of an integral.");
           for (std::size_t k = 0; k < moments; ++k) now[width + k] = last[k + 1] + power*M[INTEGER(own)[k] - 1]*node;
         };
         integrand.side();

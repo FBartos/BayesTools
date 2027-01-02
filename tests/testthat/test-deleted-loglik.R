@@ -289,3 +289,21 @@ test_that("scores of large groups end where the integrands do", {
     expect_lt(abs(scores[1L] - exact), 1e-4)
   }
 })
+
+test_that("positive hurdle counts have a finite density at tiny means", {
+  density <- function(family, parameters) vapply(c(1, 2), function(y) bt_deleted_loglik(c(y, 1), family, matrix(-800, 2), matrix(0, 2), deleted = 1L, parameters = parameters)[1L], 0)
+  expect_equal(density("hurdle_negbinomial", list(shape = .5, hu = .1)), c(log(.9), log(.9) - 800 + log(1.5)))
+  expect_equal(density("hurdle_poisson", list(hu = .1)), c(log(.9), log(.9) - 800 - log(2)))
+
+  # The search for modes reaches such means of the first observation.
+  set.seed(1)
+  y <- stats::rnbinom(2000, mu = 100, size = .5)
+  y <- c(1, y[y > 0][1:1000])
+  z <- seq(-1, 1, length.out = 4001L)
+  rows <- function(y, x) stats::dnbinom(y, .5, mu = exp(x), log = TRUE) - log(-expm1(-.5 * log1p(exp(x) / .5)))
+  counts <- table(y[-1L])
+  others <- drop(vapply(as.numeric(names(counts)), rows, z, x = log(100) + 3 * z) %*% as.numeric(counts)) - z^2 / 2
+  log_sum <- function(x) max(x) + log(sum(exp(x - max(x))))
+  score <- bt_deleted_loglik(y, "hurdle_negbinomial", matrix(c(0, rep(log(100), 1000))), matrix(c(6, rep(3, 1000))), deleted = 1L, parameters = list(shape = .5, hu = .1))
+  expect_lt(abs(score[1L] - log(.9) - log_sum(others + rows(1, 6 * z)) + log_sum(others)), 1e-6)
+})

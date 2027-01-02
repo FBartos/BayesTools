@@ -187,7 +187,7 @@ public:
       return (1. + size*std::log1p((more - 1.)/size))/(1. + std::exp(sign*eta));
     }
     case rows::Law::kZeroInflatedPoisson: case rows::Law::kZeroInflatedNegBinomial: case rows::Law::kHurdleNegBinomial: {
-      const double mean = std::exp(eta), slope = shape() ? y/(1. + mean*std::exp(-at[1])) - 1./(std::exp(-eta) + std::exp(-at[1])) : y - mean;
+      const double mean = std::exp(eta), inverse = shape() ? std::exp(-at[1]) : 0., slope = shape() ? y/(1. + mean*inverse) - 1./(1./mean + inverse) : y - mean;
       const bool hurdle = law_ == rows::Law::kHurdleNegBinomial;
       // The truncation at zero adds at most one.
       if (y > 0.) return std::max(0., sign*slope + (hurdle && sign < 0. ? 1. : 0.));
