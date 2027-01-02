@@ -14,6 +14,7 @@
 - Match the groups of new data to the fitted groups using `bt_match_groups()`, which warns about labels that the fitted data do not have.
 - Average likelihoods over any number of normal random effects using `bt_averaged_loglik()` and `bt_effect_law()`.
 - Evaluate the likelihood of observations as a function of several effects using `bt_effect_loglik()`.
+- Integrate normal effects out of normal observations with SDs that depend on other effects using `bt_normal_effects()`.
 - Score observations given the others that share a normal effect using `bt_deleted_loglik()`.
 - Return the factor levels of a design at new data using `bt_design_levels()`.
 - `random_new_levels()` and the argument `new_levels` of `prior_random()` and `random_block()` are removed.

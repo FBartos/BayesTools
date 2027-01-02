@@ -507,3 +507,31 @@ test_that("compiled likelihoods of several effects agree with the densities of t
   }
   expect_error(bt_effect_loglik(-count, "poisson", center, design), "count", class = "bt_invalid_model")
 })
+
+test_that("normal rows with shared effects have the density and law of their covariance matrix", {
+  set.seed(4)
+  n <- 3L
+  rows <- 5L
+  residual <- matrix(stats::rnorm(n * rows), n)
+  loadings <- array(stats::rnorm(n * rows * 2), c(n, rows, 2))
+  draw <- c(3, 1, 1, 2)
+  sd <- matrix(exp(stats::rnorm(length(draw) * rows, 0, .5)), length(draw))
+  own <- c(4, 2)
+  value <- bt_normal_effects(residual, loadings, own)(sd, draw)
+  for (e in seq_along(draw)) {
+    shared <- tcrossprod(loadings[draw[e], , ])
+    V <- shared + diag(sd[e, ]^2)
+    solved <- solve(V, cbind(residual[draw[e], ], shared[, own]))
+    expect_equal(value$log_lik[e], -.5 * (rows * log(2 * pi) + as.numeric(determinant(V)$modulus) + sum(residual[draw[e], ] * solved[, 1])), tolerance = 1e-12)
+    expect_equal(value$mean[e, ], drop(shared[own, ] %*% solved[, 1]), tolerance = 1e-12)
+    expect_equal(value$variance[e, ], diag(shared[own, own] - shared[own, ] %*% solved[, -1]), tolerance = 1e-12)
+  }
+  # No effects
+  none <- bt_normal_effects(residual, array(0, c(n, rows, 0L)))(sd, draw)
+  expect_equal(none$log_lik, rowSums(stats::dnorm(residual[draw, ], 0, sd, log = TRUE)), tolerance = 1e-12)
+  expect_identical(none$variance, 0 * sd)
+  expect_error(bt_normal_effects(residual, loadings)(-sd, draw), "positive", class = "bt_invalid_model")
+  expect_error(bt_normal_effects(residual, loadings)(sd, 1:3), "evaluations by rows", class = "bt_invalid_model")
+  expect_error(bt_normal_effects(residual, loadings)(sd, draw + 1), "'draw'", class = "bt_invalid_model")
+  expect_error(bt_normal_effects(residual, loadings, 6), "'rows'", class = "bt_invalid_model")
+})

@@ -202,3 +202,72 @@ bt_effect_law <- function(ratio, loadings, residual = NULL, rows = NULL, weights
   }
   law(TRUE)
 }
+
+# Normal rows with shared effects.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Likelihood of normal rows and the law of their effects
+#'
+#' Evaluates normal rows at many SDs, for `bt_averaged_loglik()` over effects on these SDs.
+#'
+#' @section Model and estimand of normal rows:
+#' At each evaluation the rows have the residuals \eqn{e_j=m_j^\top z+\epsilon_j} with \eqn{z\sim N(0,I_r)} and independent
+#' \eqn{\epsilon_j\sim N(0,s_j^2)}. The results are \eqn{\log p(e)} without \eqn{z}, and the mean and variance of \eqn{x_j=m_j^\top z} given \eqn{e}.
+#'
+#' @section Derivation:
+#' 1. \eqn{M=I+\sum_js_j^{-2}m_jm_j^\top=LL^\top} is the precision of \eqn{z} given \eqn{e} and \eqn{b=\sum_js_j^{-2}m_je_j} its linear term.
+#' 2. The integral over \eqn{z} is \deqn{\log p(e)=\sum_j\log N(e_j;0,s_j^2)+\tfrac12|L^{-1}b|^2-\log|L|.}
+#' 3. \eqn{x_j} has the mean \eqn{(L^{-1}m_j)^\top L^{-1}b} and the variance \eqn{|L^{-1}m_j|^2}.
+#'
+#' @section What must not change:
+#' The density has all constants.
+#'
+#' @section Decisions:
+#' `2027-01-01-loo-averages-over-effects`
+#'
+#' @section Checks:
+#' `tests/testthat/test-averaged-loglik.R` compares the results with the covariance matrix of the rows.
+#'
+#' @param residual,loadings,rows Arguments of `bt_normal_effects()`.
+#' @return A function that gives the log densities, means and variances.
+#' @name bt_normal_effects
+#' @noRd
+NULL
+
+#' Normal rows with shared effects
+#'
+#' Give the likelihood of normal rows, averaged over the effects on their means, as a function of their SDs. Use it in
+#' [bt_averaged_loglik()] to average over effects on the SDs.
+#'
+#' @param residual A matrix of draws by rows: the outcomes minus their means without the effects.
+#' @param loadings An array of draws by rows by effects: the change of the mean of a row with a standard normal effect.
+#' @param rows The rows whose effects are summarized.
+#'
+#' @returns A function of `sd`, a matrix of evaluations by rows, and `draw`, the draw of each evaluation. It returns a list with the
+#'   log-likelihood of all rows by evaluation (`log_lik`), and the `mean` and `variance` of the total effect on each of `rows` given all rows,
+#'   both matrices of evaluations by `rows`.
+#' @seealso [bt_averaged_loglik()]
+#' @export
+#' @examples
+#' # Three rows with one effect at two SDs
+#' f <- bt_normal_effects(matrix(c(.2, .5, -.1), 1), array(.4, c(1, 3, 1)))
+#' f(rbind(rep(.3, 3), rep(.6, 3)), c(1, 1))
+bt_normal_effects <- function(residual, loadings, rows = seq_len(ncol(residual))) {
+  if (!is.matrix(residual) || !is.numeric(residual) || !length(residual) || any(!is.finite(residual))) .model_stop("Supply 'residual' as a matrix of draws by rows.")
+  if (!is.numeric(loadings) || length(dim(loadings)) != 3L || !identical(dim(loadings)[1:2], dim(residual)) || any(!is.finite(loadings))) {
+    .model_stop("Supply 'loadings' as an array of draws by rows by effects.")
+  }
+  if (!is.numeric(rows) || any(!rows %in% seq_len(ncol(residual)))) .model_stop("Supply 'rows' as columns of 'residual'.")
+  size <- dim(residual)
+  residual <- t(residual) + 0
+  loadings <- aperm(loadings, 3:1) + 0
+  rows <- as.integer(rows)
+  function(sd, draw = seq_len(size[1L])) {
+    if (!is.numeric(draw) || any(!draw %in% seq_len(size[1L]))) .model_stop("Supply 'draw' as rows of 'residual'.")
+    if (!is.matrix(sd) || !is.numeric(sd) || !identical(dim(sd), c(length(draw), size[2L])) || anyNA(sd) || any(sd <= 0)) {
+      .model_stop("Supply 'sd' as a matrix of positive SDs, evaluations by rows.")
+    }
+    out <- .Call(C_bt_normal_effects, residual, loadings, sd + 0, as.integer(draw), rows)
+    list(log_lik = out[[1L]], mean = out[[2L]], variance = out[[3L]])
+  }
+}

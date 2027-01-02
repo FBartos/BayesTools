@@ -200,6 +200,58 @@ extern "C" SEXP bt_effect_basis(SEXP loadings) {
         if (!bt::append_orthonormal(basis, kept, v, r)) continue;
         for (int q = 0; q < r; ++q) result[i + static_cast<size_t>(n) * (q + width * kept)] = basis[kept * width + q];
         ++kept;
+
+// See `bt_normal_effects()` in R for the model and derivation. `residual` is rows x draws, `loadings` effects x rows x draws, `sd` has one row per
+// evaluation, and `rows` are the places of the rows whose effects are summarized.
+extern "C" SEXP bt_normal_effects(SEXP residual, SEXP loadings, SEXP sd, SEXP draw, SEXP rows) {
+  const int k = Rf_nrows(residual), N = Rf_ncols(residual), n = Rf_nrows(sd), q = Rf_length(rows);
+  const int r = N && k ? static_cast<int>(XLENGTH(loadings) / (static_cast<R_xlen_t>(N) * k)) : 0;
+  if (!Rf_isReal(residual) || !Rf_isReal(loadings) || !Rf_isReal(sd) || !Rf_isInteger(draw) || !Rf_isInteger(rows) || !N || Rf_ncols(sd) != k ||
+      Rf_length(draw) != n || XLENGTH(loadings) != static_cast<R_xlen_t>(N) * k * r) {
+    Rf_error("Invalid normal effects input.");
+  }
+  SEXP out = PROTECT(Rf_allocVector(VECSXP, 3));
+  SET_VECTOR_ELT(out, 0, Rf_allocVector(REALSXP, n));
+  SET_VECTOR_ELT(out, 1, Rf_allocMatrix(REALSXP, n, q));
+  SET_VECTOR_ELT(out, 2, Rf_allocMatrix(REALSXP, n, q));
+  double *value = REAL(VECTOR_ELT(out, 0)), *mean = REAL(VECTOR_ELT(out, 1)), *variance = REAL(VECTOR_ELT(out, 2));
+  const double *y = REAL(residual), *l = REAL(loadings), *s = REAL(sd);
+  {
+    std::vector<double> a, b(r), x(r);
+    for (int e = 0; e < n; ++e) {
+      const int i = INTEGER(draw)[e] - 1;
+      const double *own = l + static_cast<R_xlen_t>(r) * k * i, *left = y + static_cast<R_xlen_t>(k) * i;
+      a.assign(static_cast<size_t>(r) * r, 0.);
+      std::fill(b.begin(), b.end(), 0.);
+      double total = -.5 * k * std::log(2. * M_PI);
+      for (int j = 0; j < k; ++j) {
+        const double* m = own + static_cast<size_t>(j) * r;
+        const double scale = s[e + static_cast<R_xlen_t>(n) * j], z = left[j] / scale;
+        total -= std::log(scale) + .5 * z * z;
+        add_square(a, m, 1. / (scale * scale), r);
+        const double f = z / scale;
+        for (int h = 0; h < r; ++h) b[h] += f * m[h];
+      }
+      for (int h = 0; h < r; ++h) a[static_cast<size_t>(h) * r + h] += 1.;
+      const bool ok = factorize(a, r);
+      if (ok) {
+        forward(a, b.data(), r);
+        for (int h = 0; h < r; ++h) total += .5 * b[h] * b[h] - std::log(a[static_cast<size_t>(h) * r + h]);
+      }
+      value[e] = ok ? total : NA_REAL;
+      for (int j = 0; j < q; ++j) {
+        const double* m = own + static_cast<size_t>(INTEGER(rows)[j] - 1) * r;
+        double first = 0., second = 0.;
+        if (ok) {
+          std::copy(m, m + r, x.begin());
+          forward(a, x.data(), r);
+          for (int h = 0; h < r; ++h) {
+            first += x[h] * b[h];
+            second += x[h] * x[h];
+          }
+        }
+        mean[e + static_cast<R_xlen_t>(n) * j] = ok ? first : NA_REAL;
+        variance[e + static_cast<R_xlen_t>(n) * j] = ok ? second : NA_REAL;
       }
     }
   }
