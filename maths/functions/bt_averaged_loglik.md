@@ -7,7 +7,7 @@ Averages a likelihood supplied by a package at values of the effects.
 | --- | --- |
 | Function | `bt_averaged_loglik()` in [R/averaged-loglik.R](../../R/averaged-loglik.R) |
 | Refers to | none |
-| Referred to by | [`bt_deleted_loglik()`](bt_deleted_loglik.md), [`bt_effect_law()`](bt_effect_law.md) |
+| Referred to by | [`bt_deleted_loglik()`](bt_deleted_loglik.md), [`bt_effect_law()`](bt_effect_law.md), [`bt_effect_loglik()`](bt_effect_loglik.md) |
 | Name also occurs in | none |
 
 ## Model and estimand of the averages
@@ -36,8 +36,9 @@ $`e^{-2\pi^2\sigma^2/h^2}`$. Normal probabilities of row $`i`$ change on the sca
 h=\min\{.84P^{-1/2},.7/\max_i|w_i|\}.
 ```
 
-`.line_average()` adds nodes on each side until every integrand decreases and is below
-$`e^{-20}`$ of its maximum.
+`.line_sums()` adds nodes on each side until every integrand decreases and is below $`e^{-20}`$ of its maximum.
+The even and the odd nodes are two rules with the step $`2h`$. `.line_average()` halves $`h`$ while the logarithms of the two sums
+differ by more than .01, and half of this difference is the returned error.
 
 **Step 3.** Several effects: $`w_i^\top z`$ depends on the projection of $`z`$ on the span of the rows. `.effect_basis()` has its
 orthonormal basis $`B`$, and the other directions integrate to one. With nodes $`u_t`$ of the standard normal and
@@ -48,15 +49,17 @@ The nodes come from a mixture of normal laws $`q_m=N(c_m,s_m^2L_mL_m^\top)`$ wit
 e^{l_s(z_t)}\varphi(z_t)\Big/\sum_m\pi_mq_m(z_t).
 ```
 
-The working model of each column of `weights` has $`n`$ nodes, at first 64, or 128 for more than ten effects, for one column. Its copy with $`s^2=1+3/\sqrt r`$ has $`n/4`$, because
+The working model of each column of `weights` has $`n`$ nodes, at first 64 for one column. Its copy with $`s^2=1+3/\sqrt r`$ has $`n/4`$, because
 likelihoods with publication weights can have wider tails, and the averages would then be too small by more than their standard error shows.
 The variance of the log ratio of these two laws does not grow with $`r`$. The distribution $`N(0,I)`$ of the effects also has $`n/4`$ nodes, so
 that the ratios stay bounded for a bounded likelihood. The probabilities of $`u_t`$ are the fractional parts of $`t\sqrt{p_j}`$ with primes $`p_j`$,
 with an irregular shift for each draw, law and number of nodes (`.lattice_shift()`), so that the errors average out over draws. Every node
 $`c+sLu`$ comes with $`c-sLu`$, which cancels the odd terms around the center of a law.
 The densities $`q_m`$ have integral one. `.lattice_controls()` regresses the ratios on $`q_m(z_t)/\sum_l\pi_lq_l(z_t)-1`$, which have
-mean zero, so that the average of a normal likelihood with the law $`q_m`$ is exact. The values without the regression are used if their error is smaller.
-Eight interleaved parts of the nodes give the standard error. Draws with an error above .03 get 256 or 512, and then 1024, 2048 and 4096 nodes.
+mean zero, so that the average of a normal likelihood with the law $`q_m`$ is exact up to the ridge $`10^{-8}`$ of the regression. The values without the regression are used if their error is smaller.
+Eight interleaved parts of the nodes give the standard error. Draws with an error above .03 get 256, 1024, 2048 and 4096 nodes.
+The parts cannot show a region that all nodes miss. If the trace of $`P^{-1}`$ is above 1.5, the working model leaves several effects
+near their distribution, and the first nodes are 512.
 Before that, a law with few effective nodes gets the weighted moments of the nodes for its likelihood.
 
 ## What must not change

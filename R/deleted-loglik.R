@@ -163,17 +163,47 @@ bt_deleted_loglik <- function(y, family, center, loading, deleted = seq_along(y)
   list(law = as.integer(law), y = response$y, size = response$size, center = center, parameters = encoded)
 }
 
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Likelihood of rows as a function of effects
+#'
+#' Evaluates the integrand of `bt_averaged_loglik()` for a model family.
+#'
+#' @section Model and estimand of the row likelihoods:
+#' At draw \eqn{s} the location of row \eqn{i} is \eqn{\eta_{is}=c_{is}+d_i^\top b} on the scale of the link, with the effects \eqn{b}. For the sum \eqn{k} with the rows
+#' \eqn{R_k} the value is \eqn{\sum_{i\in R_k}\log f(y_i\mid\eta_{is},\theta_{is})}, with every normalizing constant.
+#'
+#' @section Derivation:
+#' 1. `bt_effect_rows` in C++ computes the terms that depend on \eqn{\eta} with the densities of `bt_deleted_loglik()`. Its vector code is for binomial
+#'    logit, Poisson, negative binomial and Student rows with \eqn{|\eta|} up to 650, 650, 300 and \eqn{10^{100}}. Other rows use the scalar densities.
+#' 2. A first call without effects returns the constants of each sum, which are added in R.
+#'
+#' @section What must not change:
+#' The values are log densities of the responses, not ratios.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-averaged-loglik.R`
+#'
+#' @param y,family,center,design,part,parameters,size Arguments of `bt_effect_loglik()`.
+#' @return A function of the effects and the draws.
+#' @name bt_effect_loglik
+#' @noRd
+NULL
+
 #' Log-likelihood as a function of several effects
 #'
 #' Evaluate the likelihood of observations whose locations move with effects, such as random effects. It is the integrand of
-#' [bt_averaged_loglik()] and [bt_effect_law()] for the families of [bt_deleted_loglik()].
+#' [bt_averaged_loglik()] for the families of [bt_deleted_loglik()]. With one sum per location it also gives the `ratio` of [bt_effect_law()].
 #'
 #' @inheritParams bt_deleted_loglik
 #' @param center A matrix of observations by draws: the location if the effects are zero, on the scale of the link.
 #' @param design A matrix of observations by effects: the change of the location with an effect.
 #' @param part The sum that each observation belongs to, as numbers from one. All observations have a common sum by default.
 #'
-#' @returns A function of `effects`, a matrix with one row of effects per element of `draw`, and `draw`, the numbers of the draws. It returns
+#' @returns A function of `effects`, a matrix with one row of effects per element of `draw`, and `draw`, the numbers of the draws, all by default. It returns
 #'   a matrix with one row per element of `draw` and one column per sum of log-likelihoods.
 #' @seealso [bt_averaged_loglik()]
 #' @examples
@@ -189,7 +219,7 @@ bt_effect_loglik <- function(y, family, center, design, part = NULL, parameters 
     .model_stop("Supply 'design' as a matrix with one row per observation and one column per effect.")
   }
   if (is.null(part)) part <- rep(1L, n)
-  if (!is.numeric(part) || length(part) != n || !all(part %in% seq_len(max(part)))) .model_stop("Supply one whole number of a sum per observation in 'part'.")
+  if (!is.numeric(part) || length(part) != n || any(!is.finite(part) | part < 1 | part > n | part != floor(part))) .model_stop("Supply one whole number of a sum per observation in 'part'.")
   storage.mode(design) <- "double"
   part <- as.integer(part)
   sums <- function(effects, draw) {
@@ -198,9 +228,11 @@ bt_effect_loglik <- function(y, family, center, design, part = NULL, parameters 
   }
   constant <- sums(NULL, seq_len(ncol(center)))
   function(effects, draw = seq_len(ncol(center))) {
-    if (!is.matrix(effects) || !is.numeric(effects) || ncol(effects) != ncol(design) || nrow(effects) != length(draw) || !all(draw %in% seq_len(ncol(center)))) {
+    if (!is.numeric(draw) || any(!is.finite(draw) | draw < 1 | draw > ncol(center) | draw != floor(draw))) .model_stop("Supply the numbers of the draws in 'draw'.")
+    if (!is.matrix(effects) || !is.numeric(effects) || ncol(effects) != ncol(design) || nrow(effects) != length(draw) || any(!is.finite(effects))) {
       .model_stop("Supply 'effects' as a matrix with one row per element of 'draw' and one column per effect.")
     }
+    draw <- as.integer(draw)
     storage.mode(effects) <- "double"
     sums(effects, draw) + constant[draw, , drop = FALSE]
   }

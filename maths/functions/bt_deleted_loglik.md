@@ -7,7 +7,7 @@ Compiled integrals of `bt_deleted_loglik()` over the effect of a deleted observa
 | --- | --- |
 | Function | `bt_deleted_loglik()` in [R/deleted-loglik.R](../../R/deleted-loglik.R) |
 | Refers to | [`bt_averaged_loglik()`](bt_averaged_loglik.md) |
-| Referred to by | none |
+| Referred to by | [`bt_effect_loglik()`](bt_effect_loglik.md) |
 | Name also occurs in | `src/deleted_rows.h`, `src/row-families.cpp` |
 
 ## Model and estimand of a deleted observation

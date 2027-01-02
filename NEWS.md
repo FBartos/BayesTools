@@ -1,4 +1,4 @@
-# BayesTools 1.0.0.9029
+# BayesTools 1.0.0.9030
 
 - Refit analyses with the matching BayesTools and RoBMA releases.
 - Allow domain packages to correct sampler proposals with auxiliary draws.

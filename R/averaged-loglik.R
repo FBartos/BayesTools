@@ -18,22 +18,25 @@
 #'    error is of order \eqn{e^{-2\pi d/h}}, and for a normal factor of SD \eqn{\sigma} of order
 #'    \eqn{e^{-2\pi^2\sigma^2/h^2}}. Normal probabilities of row \eqn{i} change on the scale \eqn{1/|w_i|}. Therefore
 #'    \deqn{h=\min\{.84P^{-1/2},.7/\max_i|w_i|\}.}
-#'    `.line_average()` adds nodes on each side until every integrand decreases and is below
-#'    \eqn{e^{-20}} of its maximum.
+#'    `.line_sums()` adds nodes on each side until every integrand decreases and is below \eqn{e^{-20}} of its maximum.
+#'    The even and the odd nodes are two rules with the step \eqn{2h}. `.line_average()` halves \eqn{h} while the logarithms of the two sums
+#'    differ by more than .01, and half of this difference is the returned error.
 #' 3. Several effects: \eqn{w_i^\top z} depends on the projection of \eqn{z} on the span of the rows. `.effect_basis()` has its
 #'    orthonormal basis \eqn{B}, and the other directions integrate to one. With nodes \eqn{u_t} of the standard normal and
 #'    \eqn{z=c+Lu}, where \eqn{LL^\top=P^{-1}} at first, `.lattice_average()` averages importance ratios.
 #'    The nodes come from a mixture of normal laws \eqn{q_m=N(c_m,s_m^2L_mL_m^\top)} with shares \eqn{\pi_m} of the nodes, and the ratios use its density,
 #'    \deqn{e^{l_s(z_t)}\varphi(z_t)\Big/\sum_m\pi_mq_m(z_t).}
-#'    The working model of each column of `weights` has \eqn{n} nodes, at first 64, or 128 for more than ten effects, for one column. Its copy with \eqn{s^2=1+3/\sqrt r} has \eqn{n/4}, because
+#'    The working model of each column of `weights` has \eqn{n} nodes, at first 64 for one column. Its copy with \eqn{s^2=1+3/\sqrt r} has \eqn{n/4}, because
 #'    likelihoods with publication weights can have wider tails, and the averages would then be too small by more than their standard error shows.
 #'    The variance of the log ratio of these two laws does not grow with \eqn{r}. The distribution \eqn{N(0,I)} of the effects also has \eqn{n/4} nodes, so
 #'    that the ratios stay bounded for a bounded likelihood. The probabilities of \eqn{u_t} are the fractional parts of \eqn{t\sqrt{p_j}} with primes \eqn{p_j},
 #'    with an irregular shift for each draw, law and number of nodes (`.lattice_shift()`), so that the errors average out over draws. Every node
 #'    \eqn{c+sLu} comes with \eqn{c-sLu}, which cancels the odd terms around the center of a law.
 #'    The densities \eqn{q_m} have integral one. `.lattice_controls()` regresses the ratios on \eqn{q_m(z_t)/\sum_l\pi_lq_l(z_t)-1}, which have
-#'    mean zero, so that the average of a normal likelihood with the law \eqn{q_m} is exact. The values without the regression are used if their error is smaller.
-#'    Eight interleaved parts of the nodes give the standard error. Draws with an error above .03 get 256 or 512, and then 1024, 2048 and 4096 nodes.
+#'    mean zero, so that the average of a normal likelihood with the law \eqn{q_m} is exact up to the ridge \eqn{10^{-8}} of the regression. The values without the regression are used if their error is smaller.
+#'    Eight interleaved parts of the nodes give the standard error. Draws with an error above .03 get 256, 1024, 2048 and 4096 nodes.
+#'    The parts cannot show a region that all nodes miss. If the trace of \eqn{P^{-1}} is above 1.5, the working model leaves several effects
+#'    near their distribution, and the first nodes are 512.
 #'    Before that, a law with few effective nodes gets the weighted moments of the nodes for its likelihood.
 #'
 #' @section What must not change:
@@ -74,11 +77,13 @@ NULL
 #' Likelihoods in several columns share the nodes, for example with and without some of the rows.
 #'
 #' One effect uses the trapezoidal rule. Its step resolves normal densities and probabilities of every row, and the nodes
-#' extend until the integrand is negligible. Rows with the weight zero count for the step. Any number of effects is possible. Several effects use a lattice of points, more of them while the error is above .03,
-#' and `error` is the standard error of each log average. [bt_effect_law()] improves the approximation for likelihoods that are not normal.
+#' extend until the integrand is negligible. Rows with the weight zero count for the step. The step is halved while the even and the odd nodes
+#' give averages that differ by more than one percent. Any number of effects is possible. Several effects use a lattice of points, more of them
+#' while the error is above .03, and `error` is the standard error of each log average. [bt_effect_law()] improves the approximation for likelihoods that are not normal.
 #'
 #' @returns A list with `values`, a matrix of log averages with one row per draw and one column per
-#' likelihood, and `error`, a matrix of their standard errors, or zeros for one effect. A likelihood that is zero at all
+#' likelihood, and `error`, a matrix of their standard errors, or for one effect half of the difference between
+#' the averages over the even and the odd nodes, which is an upper estimate. A likelihood that is zero at all
 #' nodes has the log average `-Inf`, as the positive part of a mean that is always negative. The approximation has to
 #' place nodes where the likelihood is positive.
 #'
@@ -134,9 +139,8 @@ bt_averaged_loglik <- function(log_lik, residual, loadings, weights = NULL) {
   if (r == 1L) {
     precision <- 1 + product(W[[1L]], W[[1L]])
     largest <- do.call(pmax, c(list(0), lapply(seq_len(ncol(residual)), function(i) abs(W[[1L]][, i]))))
-    value <- .line_average(function(z, draw) evaluate(basis[[1L]][draw, , drop = FALSE] * z, draw),
-                           product(W[[1L]], residual)[, 1L] / precision[, 1L], pmin(.84 / sqrt(do.call(pmax, as.data.frame(precision))), .7 / largest))
-    return(list(values = value, error = matrix(0, n, ncol(value))))
+    return(.line_average(function(z, draw) evaluate(basis[[1L]][draw, , drop = FALSE] * z, draw),
+                           product(W[[1L]], residual)[, 1L] / precision[, 1L], pmin(.84 / sqrt(do.call(pmax, as.data.frame(precision))), .7 / largest)))
   }
   P <- lapply(seq_len(r), function(i) lapply(seq_len(i), function(j) product(W[[i]], W[[j]]) + (i == j)))
   b <- lapply(W, product, residual)
@@ -148,16 +152,20 @@ bt_averaged_loglik <- function(log_lik, residual, loadings, weights = NULL) {
     root <- aperm(.inverse_lower(factor), c(1L, 3L, 2L))
     .normal_law(.row_product(root, .row_product(aperm(root, c(1L, 3L, 2L)), matrix(vapply(b, function(x) x[, s], numeric(n)), n))), root, aperm(factor, c(1L, 3L, 2L)))
   })
+  # A likelihood that leaves several effects near their distribution can differ in a region that few nodes do not show.
+  spread <- do.call(pmax, lapply(working, function(law) rowSums(law$root^2)))
   # Parts of the draws limit the memory.
-  parts <- lapply(split(seq_len(n), (seq_len(n) - 1L) %/% max(500L, 50000L %/% max(10L, r))), function(at) {
+  sets  <- unlist(lapply(split(seq_len(n), spread > 1.5), function(at) split(at, (seq_along(at) - 1L) %/% max(500L, 50000L %/% max(10L, r)))), FALSE)
+  parts <- lapply(sets, function(at) {
     take <- function(law) .normal_law(law$center[at, , drop = FALSE], law$root[at, , , drop = FALSE], law$inverse[at, , , drop = FALSE])
     .lattice_average(function(u, draw) {
       z <- 0
       for (i in seq_len(r)) z <- z + basis[[i]][at[draw], , drop = FALSE] * u[, i]
       evaluate(z, at[draw])
-    }, lapply(working, take))
+    }, lapply(working, take), if (spread[at[1L]] > 1.5) 512L else c(64L, 256L))
   })
-  list(values = do.call(rbind, lapply(parts, `[[`, "values")), error = do.call(rbind, lapply(parts, `[[`, "error")))
+  order <- order(unlist(sets))
+  list(values = do.call(rbind, lapply(parts, `[[`, "values"))[order, , drop = FALSE], error = do.call(rbind, lapply(parts, `[[`, "error"))[order, , drop = FALSE])
 }
 
 # See `bt_averaged_loglik()` for the model and derivation.
@@ -168,35 +176,74 @@ bt_averaged_loglik <- function(log_lik, residual, loadings, weights = NULL) {
   largest
 }
 
-.line_average <- function(log_lik, center, step) {
-  term <- function(z, draw) log_lik(z, draw) - .5 * z^2
+# Logarithms of the sums of exp(term) over the even and the odd multiples of `step` from `center`, by draw and column, and the numbers of steps
+# to each side until every integrand is negligible
+.line_sums <- function(term, center, step) {
   best <- start <- term(center, seq_along(center))
-  # The sum is exp(level) * total, with a new level if an integrand rises far above it.
+  # A sum is exp(level) * total, with a new level if an integrand rises far above it.
   level <- pmax(start, -.Machine$double.xmax)
-  total <- (start > -Inf) + 0
-  for (side in c(-1, 1)) {
+  total <- list((start > -Inf) + 0, 0 * level)
+  size  <- matrix(0, length(center), 2L)
+  for (side in 1:2) {
     draw <- seq_along(center)
     last <- start
     k <- 0
     while (length(draw)) {
       k <- k + 1
       if (k > 50000) .model_stop("The likelihood is too narrow for its average over an effect.", "bt_quadrature_unavailable")
-      now <- term(center[draw] + side * k * step[draw], draw)
+      now <- term(center[draw] + c(-1, 1)[side] * k * step[draw], draw)
       part <- now - level[draw, , drop = FALSE]
       if (any(part > 100)) {
         high <- part > 100
-        total[draw, ][high] <- total[draw, ][high] * exp(-part[high])
+        for (j in 1:2) total[[j]][draw, ][high] <- total[[j]][draw, ][high] * exp(-part[high])
         level[draw, ][high] <- now[high]
         part[high] <- 0
       }
-      total[draw, ] <- total[draw, , drop = FALSE] + exp(part)
+      own <- k %% 2L + 1L
+      total[[own]][draw, ] <- total[[own]][draw, , drop = FALSE] + exp(part)
       best[draw, ] <- pmax(best[draw, , drop = FALSE], now)
+      size[draw, side] <- k
       more <- rowSums(now > best[draw, , drop = FALSE] - 20 | now > last) > 0
       last <- now[more, , drop = FALSE]
       draw <- draw[more]
     }
   }
-  log(total) + level + log(step) - .5 * log(2 * pi)
+  list(even = log(total[[1L]]) + level, odd = log(total[[2L]]) + level, size = size)
+}
+
+.line_average <- function(log_lik, center, step, tolerance = .01) {
+  term  <- function(z, draw) log_lik(z, draw) - .5 * z^2
+  draw  <- seq_along(center)
+  sums  <- .line_sums(term, center, step)
+  even  <- sums$even
+  odd   <- sums$odd
+  lower <- center - sums$size[, 1L] * step
+  steps <- rowSums(sums$size)
+  values <- error <- matrix(0, length(center), ncol(even))
+  for (halving in 0:12) {
+    # Two averages with twice the step. Their mean has a much smaller error than their difference for a smooth integrand.
+    both <- .log_pair(even, odd)
+    difference <- abs(even - odd)
+    difference[both == -Inf] <- 0
+    values[draw, ] <- both + log(step) - .5 * log(2 * pi)
+    error[draw, ]  <- difference / 2
+    poor <- which(rowSums(difference > tolerance) > 0)
+    if (!length(poor) || halving == 12L) break
+    draw  <- draw[poor]
+    lower <- lower[poor]
+    steps <- steps[poor]
+    step  <- step[poor]
+    # The new nodes are between the old ones.
+    even <- both[poor, , drop = FALSE]
+    odd  <- even - Inf
+    for (k in seq_len(max(steps))) {
+      at <- which(steps >= k)
+      odd[at, ] <- .log_pair(odd[at, , drop = FALSE], term(lower[at] + (k - .5) * step[at], draw[at]))
+    }
+    step  <- step / 2
+    steps <- 2 * steps
+  }
+  list(values = values, error = error)
 }
 
 # Orthonormal directions of the effects that change the mean of a row, by draw. Draws with fewer directions have zeros in the last ones.
@@ -211,7 +258,7 @@ bt_averaged_loglik <- function(log_lik, residual, loadings, weights = NULL) {
     size <- rowSums(v^2)
     for (pass in 1:2) for (b in basis) v <- v - rowSums(v * b) * b
     left <- rowSums(v^2)
-    use <- left > 1e-20 * size & rank < d[3L]
+    use <- left > 1e-26 * size & rank < d[3L]
     rank[use] <- rank[use] + 1L
     for (k in unique(rank[use])) {
       at <- which(use & rank == k)
@@ -297,10 +344,10 @@ bt_averaged_loglik <- function(log_lik, residual, loadings, weights = NULL) {
   x - floor(x)
 }
 
-.lattice_average <- function(log_lik, laws, tolerance = .03) {
+.lattice_average <- function(log_lik, laws, first, tolerance = .03) {
   n <- nrow(laws[[1L]]$center)
   r <- ncol(laws[[1L]]$center)
-  nodes <- c(if (r > 10L) c(128L, 512L) else c(64L, 256L), 1024L, 2048L, 4096L)
+  nodes <- c(first, 1024L, 2048L, 4096L)
   slope <- sqrt(.first_primes(r))
   wide <- sqrt(1 + 3 / sqrt(r))
   draw <- seq_len(n)

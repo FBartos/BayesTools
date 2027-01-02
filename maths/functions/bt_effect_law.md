@@ -35,17 +35,18 @@ term has the same moments,
 \lambda_j\leftarrow\lambda_j+1/v_j'-1/v_j,\qquad\nu_j\leftarrow\nu_j+t_j'/v_j'-t_j/v_j.
 ```
 
-All rows are updated at once until no mean $`t_j`$ moves by more than a tenth of its SD, at most `passes` times.
+The five nodes have no moments of a law far from $`t_j`$. If $`|t_j'-t_j|>1.5\sqrt{v_j}`$ the term gets the slope and curvature of $`f`$ at $`t_j`$ instead,
+which is a Newton step. All rows are updated at once until no mean $`t_j`$ moves by more than a tenth of its SD, at most `passes` times.
 
 **Step 3.** If $`P`$ is not positive definite the terms are halved, and dropped after three times.
 
 **Step 4.** $`P-I=LL^\top`$ gives $`r`$ rows with the loadings $`L^\top`$ and the residuals $`L^{-1}Pc`$, for which
-[`bt_averaged_loglik()`](bt_averaged_loglik.md) has the same $`P`$ and $`c`$. Pivots below $`10^{-4}`$ are replaced. $`v_j'/v_j`$ is at least .01, and
+[`bt_averaged_loglik()`](bt_averaged_loglik.md) has the same $`P`$ and $`c`$. Pivots below $`10^{-4}`$ are replaced by that value, or by zero if the slope is zero too. $`v_j'/v_j`$ is at least .01, and
 terms with $`v_j\le10^{-12}|m_j|^2`$ stay.
 
 **Step 5.** A likelihood can be flat along every $`x_j`$ at the means and still depend on them jointly, as a publication probability of the best of
 several results. $`L`$ then lacks a direction. Therefore $`r`$ more rows with the power zero span all $`w_i`$ and $`m_j`$. Each has the
-length of the largest projection of a $`w_i`$, so that the step of a single effect resolves these rows.
+length of the largest projection of a $`w_i`$, or one without normal rows, so that the step of a single effect resolves these rows.
 
 ## What must not change
 

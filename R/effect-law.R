@@ -19,14 +19,15 @@
 #'    `ratio(mean, step)`. Five Gauss-Hermite nodes of \eqn{N(t_j,v_j)} give the mean \eqn{t_j'} and variance \eqn{v_j'} of this law. The new
 #'    term has the same moments,
 #'    \deqn{\lambda_j\leftarrow\lambda_j+1/v_j'-1/v_j,\qquad\nu_j\leftarrow\nu_j+t_j'/v_j'-t_j/v_j.}
-#'    All rows are updated at once until no mean \eqn{t_j} moves by more than a tenth of its SD, at most `passes` times.
+#'    The five nodes have no moments of a law far from \eqn{t_j}. If \eqn{|t_j'-t_j|>1.5\sqrt{v_j}} the term gets the slope and curvature of \eqn{f} at \eqn{t_j} instead,
+#'    which is a Newton step. All rows are updated at once until no mean \eqn{t_j} moves by more than a tenth of its SD, at most `passes` times.
 #' 3. If \eqn{P} is not positive definite the terms are halved, and dropped after three times.
 #' 4. \eqn{P-I=LL^\top} gives \eqn{r} rows with the loadings \eqn{L^\top} and the residuals \eqn{L^{-1}Pc}, for which
-#'    `bt_averaged_loglik()` has the same \eqn{P} and \eqn{c}. Pivots below \eqn{10^{-4}} are replaced. \eqn{v_j'/v_j} is at least .01, and
+#'    `bt_averaged_loglik()` has the same \eqn{P} and \eqn{c}. Pivots below \eqn{10^{-4}} are replaced by that value, or by zero if the slope is zero too. \eqn{v_j'/v_j} is at least .01, and
 #'    terms with \eqn{v_j\le10^{-12}|m_j|^2} stay.
 #' 5. A likelihood can be flat along every \eqn{x_j} at the means and still depend on them jointly, as a publication probability of the best of
 #'    several results. \eqn{L} then lacks a direction. Therefore \eqn{r} more rows with the power zero span all \eqn{w_i} and \eqn{m_j}. Each has the
-#'    length of the largest projection of a \eqn{w_i}, so that the step of a single effect resolves these rows.
+#'    length of the largest projection of a \eqn{w_i}, or one without normal rows, so that the step of a single effect resolves these rows.
 #'
 #' @section What must not change:
 #' An average over the effects must not depend on this law apart from its numerical error. The law must not decide which effects are averaged.
@@ -87,6 +88,7 @@ bt_effect_law <- function(ratio, loadings, residual = NULL, rows = NULL, weights
   }
   if (is.null(weights)) weights <- rep(1, ncol(residual))
   if (!is.numeric(weights) || length(weights) != ncol(residual) || any(!is.finite(weights) | weights < 0)) .model_stop("Supply one nonnegative weight per row.")
+  if (!is.numeric(passes) || length(passes) != 1L || !is.finite(passes) || passes < 1 || passes != floor(passes)) .model_stop("Supply a positive whole number of 'passes'.")
   storage.mode(loadings) <- storage.mode(residual) <- storage.mode(rows) <- storage.mode(weights) <- "double"
   # Gauss-Hermite nodes of the standard normal and the logarithms of their weights
   nodes <- c(0, sqrt(5 - sqrt(10)) * c(-1, 1), sqrt(5 + sqrt(10)) * c(-1, 1))
@@ -102,11 +104,14 @@ bt_effect_law <- function(ratio, loadings, residual = NULL, rows = NULL, weights
     sd <- sqrt(variance)
     lambda <- lambda * state[[3L]]
     nu <- nu * state[[3L]]
+    values <- lapply(nodes, function(node) {
+      value <- ratio(mean, node * sd)
+      if (!is.numeric(value) || length(value) != length(sd)) .model_stop("'ratio' needs one value per draw and row.")
+      value
+    })
     terms <- lapply(seq_along(nodes), function(k) {
       step <- nodes[k] * sd
-      value <- ratio(mean, step)
-      if (!is.numeric(value) || length(value) != length(step)) .model_stop("'ratio' needs one value per draw and row.")
-      value - nu * step + lambda * (mean * step + .5 * step^2) + log_weight[k]
+      values[[k]] - nu * step + lambda * (mean * step + .5 * step^2) + log_weight[k]
     })
     largest <- do.call(pmax, terms)
     total <- first <- second <- 0
@@ -122,6 +127,13 @@ bt_effect_law <- function(ratio, loadings, residual = NULL, rows = NULL, weights
     use <- variance > 1e-12 * size_of_sites & is.finite(first) & is.finite(spread)
     lambda[use] <- lambda[use] + ((1 / spread - 1) / variance)[use]
     nu[use] <- nu[use] + ((mean + sd * first) / (spread * variance) - mean / variance)[use]
+    # Five nodes have no moments of a likelihood far from the mean. Such a row gets its slope and curvature at the mean.
+    far   <- use & abs(first) > 1.5
+    slope <- (values[[3L]] - values[[2L]]) / (2 * nodes[3L] * sd)
+    bend  <- pmax(2 * values[[1L]] - values[[2L]] - values[[3L]], 0) / (nodes[3L] * sd)^2
+    far   <- far & is.finite(slope) & is.finite(bend)
+    lambda[far] <- bend[far]
+    nu[far]     <- (slope + bend * mean)[far]
   }
   state <- law(TRUE)
   # Rows without a power keep all directions of the likelihood and its resolution.

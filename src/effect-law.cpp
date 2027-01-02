@@ -107,6 +107,11 @@ extern "C" SEXP bt_effect_law(SEXP rows, SEXP residual, SEXP weights, SEXP sites
         continue;
       }
       // total = LL' up to small pivots. The columns of L are the rows of the summary.
+      double size = 1., slope = 1.;
+      for (int j = 0; j < r; ++j) {
+        size = std::max(size, total[static_cast<size_t>(j) * (r + 1)]);
+        slope = std::max(slope, std::fabs(b[j]));
+      }
       for (int j = 0; j < r; ++j) {
         double* cj = total.data() + static_cast<size_t>(j) * r;
         for (int l = 0; l < j; ++l) {
@@ -119,7 +124,7 @@ extern "C" SEXP bt_effect_law(SEXP rows, SEXP residual, SEXP weights, SEXP sites
           for (int h = j; h < r; ++h) cj[h] *= d;
         } else {
           for (int h = j + 1; h < r; ++h) cj[h] = 0.;
-          cj[j] = std::fabs(cj[j]) < 1e-12 && std::fabs(b[j]) < 1e-12 ? 0. : .01;
+          cj[j] = std::fabs(cj[j]) < 1e-12 * size && std::fabs(b[j]) < 1e-9 * slope ? 0. : .01;
         }
         b[j] = cj[j] > 0. ? b[j] / cj[j] : 0.;
         for (int h = j + 1; h < r; ++h) b[h] -= cj[h] * b[j];

@@ -21,7 +21,8 @@ because the first nodes follow these powers.}
 }
 \value{
 A list with \code{values}, a matrix of log averages with one row per draw and one column per
-likelihood, and \code{error}, a matrix of their standard errors, or zeros for one effect. A likelihood that is zero at all
+likelihood, and \code{error}, a matrix of their standard errors, or for one effect half of the difference between
+the averages over the even and the odd nodes, which is an upper estimate. A likelihood that is zero at all
 nodes has the log average \code{-Inf}, as the positive part of a mean that is always negative. The approximation has to
 place nodes where the likelihood is positive.
 }
@@ -37,8 +38,9 @@ likelihood as a function of the effects. Multiply correlated rows by the inverse
 Likelihoods in several columns share the nodes, for example with and without some of the rows.
 
 One effect uses the trapezoidal rule. Its step resolves normal densities and probabilities of every row, and the nodes
-extend until the integrand is negligible. Rows with the weight zero count for the step. Any number of effects is possible. Several effects use a lattice of points, more of them while the error is above .03,
-and \code{error} is the standard error of each log average. \code{\link[=bt_effect_law]{bt_effect_law()}} improves the approximation for likelihoods that are not normal.
+extend until the integrand is negligible. Rows with the weight zero count for the step. The step is halved while the even and the odd nodes
+give averages that differ by more than one percent. Any number of effects is possible. Several effects use a lattice of points, more of them
+while the error is above .03, and \code{error} is the standard error of each log average. \code{\link[=bt_effect_law]{bt_effect_law()}} improves the approximation for likelihoods that are not normal.
 }
 \examples{
 # Three outcomes share a normal effect with an SD of .5 or 1.

@@ -96,6 +96,7 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | Name | Computes |
 | --- | --- |
 | [`bt_deleted_loglik()`](functions/bt_deleted_loglik.md) | Density of an observation given the others with the same effect |
+| [`bt_effect_loglik()`](functions/bt_effect_loglik.md) | Likelihood of rows as a function of effects |
 
 ## R/density-ratio.R
 

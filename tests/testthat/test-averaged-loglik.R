@@ -27,7 +27,7 @@ test_that("normal likelihoods have closed-form averages", {
     expect_lt(abs(out$values[d, 1] - .normal_log_density(y, V)), 1e-8)
     for (i in 1:5) expect_lt(abs(out$values[d, i + 1] - .normal_log_density(y[-i], V[-i, -i])), 1e-8)
   }
-  expect_identical(range(out$error), c(0, 0))
+  expect_lt(max(out$error), .005)
 
   # Nested effects: a study with three labs has three directions, and one lab only in the last draw.
   lab <- c(1, 1, 2, 3, 3)
@@ -273,9 +273,58 @@ test_that("effects that change a likelihood only together are averaged, in any u
   value <- bt_averaged_loglik(function(z, draw) -log1p(-.95 * stats::pnorm(5 - 15 * z[, 1])), sharp$residual, sharp$loadings, sharp$weights)$values
   expect_equal(drop(value), log(stats::integrate(function(z) stats::dnorm(z) / (1 - .95 * stats::pnorm(5 - 15 * z)), -10, 10, rel.tol = 1e-10)$value), tolerance = 1e-6)
   # Loadings of very different sizes
-  W <- rbind(c(1e6, 0), c(1e6, .9))
-  both <- bt_averaged_loglik(function(z, draw) rowSums(stats::dnorm(c(0, 0) - z %*% t(W), log = TRUE)), matrix(0, 1, 2), array(W, c(1, 2, 2)))$values
-  expect_equal(drop(both), -log(2 * pi) - .5 * (log1p(2e12) + log1p(.81 * (1 + 1e12) / (1 + 2e12))), tolerance = 1e-7)
+  for (A in c(1e6, 1e11)) {
+    W <- rbind(c(A, 0), c(A, .9))
+    both <- bt_averaged_loglik(function(z, draw) rowSums(stats::dnorm(c(0, 0) - z %*% t(W), log = TRUE)), matrix(0, 1, 2), array(W, c(1, 2, 2)))$values
+    expect_equal(drop(both), -log(2 * pi) - .5 * (log1p(2 * A^2) + log1p(.81 * (1 + A^2) / (1 + 2 * A^2))), tolerance = 1e-5)
+  }
+})
+
+test_that("one effect gets smaller steps until its average is accurate", {
+  # Two effects with one sum of SD 8 and a transition that the normal approximation does not show
+  design <- matrix(c(4.8, 6.4), 1)
+  f <- bt_effect_loglik(1, "probit", matrix(-1), design)
+  law <- bt_effect_law(function(mean, step) matrix(stats::pnorm(-1 + mean + step, log.p = TRUE), 1), array(design, c(1, 1, 2)))
+  value <- bt_averaged_loglik(f, law$residual, law$loadings, law$weights)
+  expect_equal(drop(value$values), stats::pnorm(-1 / sqrt(65), log.p = TRUE), tolerance = 1e-6)
+  expect_lt(value$error, .01)
+  # A likelihood that is zero for one sign, and one that is zero everywhere
+  value <- bt_averaged_loglik(function(z, draw) cbind(log(z[, 1] > .1234), -Inf), matrix(0), matrix(1))
+  expect_lt(abs(value$values[1] - stats::pnorm(-.1234, log.p = TRUE)), .01)
+  expect_identical(value$values[2], -Inf)
+  expect_identical(value$error[2], 0)
+})
+
+test_that("a rare joint region of several effects is not missed", {
+  # A publication is unlikely only if all four effects are low. The exact average is a geometric series.
+  z <- seq(-10, 10, by = .005)
+  below <- function(x) stats::pnorm((qnorm(.95) * .02 - .1 - x) / .02)
+  exact <- log(sum(.84^(0:400) * vapply(0:400, function(j) sum(stats::dnorm(z) * .005 * below(.2 * z)^j), 0)^4))
+  n <- 600L
+  loadings <- array(rep(diag(4), each = n), c(n, 4, 4))
+  law <- bt_effect_law(function(mean, step) {
+    value <- step
+    for (i in 1:4) value[, i] <- -log1p(-.84 * below(mean[, i] + step[, i]) * apply(below(mean[, -i]), 1, prod))
+    value
+  }, .2 * loadings, matrix(0, n, 4), 10 * loadings, rep(0, 4))
+  value <- bt_averaged_loglik(function(z, draw) -log1p(-.84 * apply(below(.2 * z), 1, prod)), law$residual, law$loadings, law$weights)
+  expect_lt(abs(mean(value$values) - exact), .003)
+  expect_lt(mean(abs(value$values - exact) > .05), .01)
+})
+
+test_that("the normal law recovers from a mean far from the likelihood", {
+  # SDs of six groups with 20 observations each, whose likelihoods are steep for too small values
+  set.seed(5)
+  group <- rep(1:6, each = 20)
+  squares <- 20 * exp(c(-3, -1.5, 0, 0, 1, 2))[group]^2 * stats::rchisq(120, 1) / 20
+  ratio <- function(mean, step) -(mean + step) - .5 * rep(squares, each = nrow(mean)) * exp(-2 * (mean + step))
+  law <- bt_effect_law(ratio, array(2.1 * outer(group, 1:6, `==`), c(1, 120, 6)))
+  own <- matrix(law$loadings[1, , ], ncol = 6) * law$weights
+  P <- crossprod(own) + diag(6)
+  center <- 2.1 * solve(P, crossprod(own, law$residual[1, ]))
+  expect_equal(drop(center), log(tapply(squares, group, mean)) / 2, tolerance = .15, ignore_attr = TRUE)
+  expect_equal(2.1 * sqrt(diag(solve(P))), rep(1 / sqrt(40), 6), tolerance = .1)
+  expect_error(bt_effect_law(ratio, array(1, c(1, 120, 1)), passes = 1.5), "'passes'", class = "bt_invalid_model")
 })
 
 test_that("compiled likelihoods of several effects agree with the densities of the families", {
@@ -297,7 +346,7 @@ test_that("compiled likelihoods of several effects agree with the densities of t
     expected <- t(vapply(seq_along(draw), function(k) tapply(density(drop(center[, draw[k]] + design %*% effects[k, ]), draw[k]), part, sum), numeric(3)))
     expect_equal(f(effects, draw), unname(expected), tolerance = 1e-10, ignore_attr = TRUE)
     # large locations use the scalar code
-    far <- effects * 300
+    far <- effects * if (family == "student") 1e101 else 300
     if (family %in% c("logit", "student")) expect_equal(f(far, draw), t(vapply(seq_along(draw), function(k)
       tapply(density(drop(center[, draw[k]] + design %*% far[k, ]), draw[k]), part, sum), numeric(3))), tolerance = 1e-10, ignore_attr = TRUE)
   }
@@ -312,8 +361,11 @@ test_that("compiled likelihoods of several effects agree with the densities of t
   f <- bt_effect_loglik(count, "poisson", center, design)
   expect_identical(dim(f(effects, draw)), c(5L, 1L))
   expect_error(f(effects, 1:2), "one row per element of 'draw'", class = "bt_invalid_model")
-  expect_error(f(effects, c(1, 2, 3, 4, 1)), "'draw'", class = "bt_invalid_model")
+  for (wrong in list(c(1, 2, 3, 4, 1), factor(draw), as.character(draw), draw + .5, c(draw[-1], NA))) expect_error(f(effects, wrong), "'draw'", class = "bt_invalid_model")
+  expect_error(f(effects / 0, draw), "'effects'", class = "bt_invalid_model")
   expect_error(bt_effect_loglik(count, "poisson", center, design[-1, ]), "'design'", class = "bt_invalid_model")
-  expect_error(bt_effect_loglik(count, "poisson", center, design, c(0, 1, 2, 2, 2, 2, 2)), "'part'", class = "bt_invalid_model")
+  for (wrong in list(c(0, 1, 2, 2, 2, 2, 2), c(NA, part[-1]), c(Inf, part[-1]), part + .5)) {
+    expect_error(bt_effect_loglik(count, "poisson", center, design, wrong), "'part'", class = "bt_invalid_model")
+  }
   expect_error(bt_effect_loglik(-count, "poisson", center, design), "count", class = "bt_invalid_model")
 })

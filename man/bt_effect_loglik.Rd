@@ -33,12 +33,12 @@ Ordered categories need \code{disc} and \code{threshold1}, \code{threshold2} and
 \item{size}{The numbers of trials, or the number of ordered categories.}
 }
 \value{
-A function of \code{effects}, a matrix with one row of effects per element of \code{draw}, and \code{draw}, the numbers of the draws. It returns
+A function of \code{effects}, a matrix with one row of effects per element of \code{draw}, and \code{draw}, the numbers of the draws, all by default. It returns
 a matrix with one row per element of \code{draw} and one column per sum of log-likelihoods.
 }
 \description{
 Evaluate the likelihood of observations whose locations move with effects, such as random effects. It is the integrand of
-\code{\link[=bt_averaged_loglik]{bt_averaged_loglik()}} and \code{\link[=bt_effect_law]{bt_effect_law()}} for the families of \code{\link[=bt_deleted_loglik]{bt_deleted_loglik()}}.
+\code{\link[=bt_averaged_loglik]{bt_averaged_loglik()}} for the families of \code{\link[=bt_deleted_loglik]{bt_deleted_loglik()}}. With one sum per location it also gives the \code{ratio} of \code{\link[=bt_effect_law]{bt_effect_law()}}.
 }
 \examples{
 # Counts of two groups
