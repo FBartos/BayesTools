@@ -259,3 +259,33 @@ test_that("many zero counts can have a mode without a peak of any observation", 
     }
   }
 })
+
+test_that("scores of large groups end where the integrands do", {
+  rising <- function(a, k) lgamma(a + k) - lgamma(a)
+  beta_binomial <- function(y, size, phi) function(x, j) {
+    p <- stats::plogis(x)
+    lchoose(size, y[j]) + rising(phi * p, y[j]) + rising(phi * (1 - p), size - y[j]) - rising(phi, size)
+  }
+  group <- rep(c(TRUE, FALSE, FALSE, FALSE, FALSE), 20)
+  few <- rep(c(0, 0, 0, 0, 0, 0, 1, 2, 1, 3), 20)
+  half <- ifelse(group, 0, 250)
+  outlier <- c(rep(c(-.04, .04), 10), 1000)
+  cases <- list(
+    list(y = rep(c(1, 2), 250), family = "hurdle_negbinomial", center = rep(0, 500), loading = rep(2, 500), parameters = list(shape = 3, hu = .1),
+         density = function(x, j) log(.9) + stats::dnbinom(rep(c(1, 2), 250)[j], 3, mu = exp(x), log = TRUE) - log(-expm1(-3 * log1p(exp(x) / 3)))),
+    list(y = few, family = "beta_binomial", center = rep(-4.25, 200), loading = rep(2, 200), parameters = list(phi = 50), size = rep(50, 200),
+         density = beta_binomial(few, 50, 50)),
+    list(y = half, family = "beta_binomial", center = ifelse(group, -log(2500), 0), loading = rep(1, 100), parameters = list(phi = 500),
+         size = rep(500, 100), density = beta_binomial(half, 500, 500)),
+    list(y = outlier, family = "student", center = rep(0, 21), loading = rep(10, 21), parameters = list(sigma = .04, nu = 3),
+         density = function(x, j) stats::dt((outlier[j] - x) / .04, 3, log = TRUE) - log(.04))
+  )
+  for (case in cases) {
+    exact <- deleted_reference(case$density, case$center, case$loading, 1L)[["score"]]
+    score <- function(...) bt_deleted_loglik(case$y, case$family, matrix(case$center), matrix(case$loading), parameters = case$parameters, size = case$size, ...)
+    expect_lt(abs(score(deleted = 1L) - exact), 1e-4)
+    scores <- score()
+    expect_true(all(is.finite(scores)))
+    expect_lt(abs(scores[1L] - exact), 1e-4)
+  }
+})

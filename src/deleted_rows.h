@@ -183,12 +183,14 @@ public:
       // 'more' successes, or failures, raise the density in this direction
       const double more = sign > 0. ? y : size_[i] - y, size = std::exp(at[1]);
       if (more == 0. || (more < size_[i] && sign*eta > std::max(0., std::log(more/(size_[i] - more))))) return 0.;
-      return 1. + size*std::log1p((more - 1.)/size);
+      // The slope has the probability of the other outcome as a factor, which falls ahead.
+      return (1. + size*std::log1p((more - 1.)/size))/(1. + std::exp(sign*eta));
     }
     case rows::Law::kZeroInflatedPoisson: case rows::Law::kZeroInflatedNegBinomial: case rows::Law::kHurdleNegBinomial: {
-      const double mean = std::exp(eta), slope = (y - mean)/(shape() ? 1. + mean*std::exp(-at[1]) : 1.);
+      const double mean = std::exp(eta), slope = shape() ? y/(1. + mean*std::exp(-at[1])) - 1./(std::exp(-eta) + std::exp(-at[1])) : y - mean;
       const bool hurdle = law_ == rows::Law::kHurdleNegBinomial;
-      if (y > 0.) return std::max(0., sign*slope) + (hurdle && sign < 0. ? 1. : 0.);
+      // The truncation at zero adds at most one.
+      if (y > 0.) return std::max(0., sign*slope + (hurdle && sign < 0. ? 1. : 0.));
       return hurdle || sign > 0. ? 0. : std::min(-slope, std::log1p(std::exp(-1. - at[m_])));
     }
     default: return HUGE_VAL;
@@ -309,7 +311,7 @@ public:
 class Integrand {
 public:
   Integrand(Rows& rows, const int* own, std::size_t count, std::size_t n) :
-    rows_(rows), own_(own), count_(count), n_(n), term_(rows.terms()), student_(rows.student()), eta_(n), value_(n), rest_(count), slope_(n), first_term_(n + 1, 0) {
+    rows_(rows), own_(own), count_(count), n_(n), term_(rows.terms()), student_(rows.student()), eta_(n), value_(n), rest_(count), constant_(count), slope_(n), first_term_(n + 1, 0) {
     const std::size_t size = term_.size();
     for (std::vector<double>* x : {&w_, &p_, &q_, &start_, &step_, &level_, &up_, &down_, &log_}) x->resize(size);
     while (ones_ < size && term_[ones_].kind == Rows::Kind::kExponential) ++ones_;
@@ -331,6 +333,7 @@ public:
   void set(const double* c, const double* M, double z) {
     c_ = c;
     M_ = M;
+    reach_ = HUGE_VAL;
     fast_ = !term_.empty();
     if (!fast_) return;
     double largest = 0., heaviest = 0.;
@@ -350,7 +353,9 @@ public:
       largest = std::max(largest, std::abs(start_[j]) + far*std::abs(step_[j]));
     }
     // Other exponentials are not representable, and larger weights need more digits of the logarithms.
-    fast_ = student_ ? largest < 1e100 : largest < (last_ < term_.size() ? 200. : 650.) && heaviest < 1e9;
+    const double limit = student_ ? 1e100 : last_ < term_.size() ? 200. : 650.;
+    fast_ = largest < limit && (student_ || heaviest < 1e9);
+    for (std::size_t j = 0; j < term_.size(); ++j) if (step_[j] != 0.) reach_ = std::min(reach_, (limit - std::abs(start_[j]))/std::abs(step_[j]));
     const std::size_t size = term_.size() - last_;
     for (std::size_t j = 0; j < size; ++j) {
       double own[3] = {0., 0., 0.};
@@ -362,14 +367,11 @@ public:
   // Log integrand of all rows
   double joint(double z) {
     if (fast_) {
+      if (std::abs(z) > reach_) return -HUGE_VAL;
       levels(z);
       return linear_ + across_*z - sum() - .5*z*z;
     }
-    for (std::size_t i = 0; i < n_; ++i) eta_[i] = c_[i] + M_[i]*z;
-    rows_.values(eta_.data(), value_.data());
-    double sum = -.5*z*z;
-    for (double v : value_) sum += v;
-    return sum;
+    return plain(z) - .5*z*z;
   }
 
   // Slope and negative curvature of the joint log integrand, whose value at z is 'middle'.
@@ -401,12 +403,15 @@ public:
   void begin(double a, double h) {
     for (std::size_t k = 0; k < count_; ++k) rest_[k] = rows_.rest(own_[k] - 1);
     if (!fast_) return;
+    first_node_ = a;
+    shifted_ = false;
     levels(a);
     others();
     // The terms of a deleted row leave out a constant.
     for (std::size_t k = 0; k < count_; ++k) {
       const std::size_t i = own_[k] - 1;
-      rest_[k] += rows_.value(i, c_[i] + M_[i]*a) - row(i, a, true);
+      constant_[k] = rows_.value(i, c_[i] + M_[i]*a) - row(i, a, true);
+      rest_[k] += constant_[k];
     }
     if (student_) return;
     first_ = level_;
@@ -424,7 +429,8 @@ public:
 
   // All integrands at the node z, the next one in direction -1 or 1, or the first one
   void next(double z, int direction, double* out) {
-    if (fast_) {
+    const bool terms = fast_ && std::abs(z) <= reach_;
+    if (terms) {
       if (student_ || jump_) {
         levels(z);
         jump_ = false;
@@ -440,10 +446,13 @@ public:
         out[k + 1] = own > -1e6 && std::isfinite(total) ? total - own : without(own_[k] - 1, z);
       }
     } else {
-      for (std::size_t i = 0; i < n_; ++i) eta_[i] = c_[i] + M_[i]*z;
-      rows_.values(eta_.data(), value_.data());
-      double total = 0.;
-      for (double v : value_) total += v;
+      if (fast_ && !shifted_) {
+        // the constant that the terms of all rows leave out. All further nodes on this side are out of reach, too.
+        levels(first_node_);
+        shift_ = plain(first_node_) - (linear_ + across_*first_node_ - sum());
+        shifted_ = true;
+      }
+      const double total = plain(z);
       out[0] = total;
       for (std::size_t k = 0; k < count_; ++k) {
         const std::size_t i = own_[k] - 1;
@@ -456,6 +465,7 @@ public:
       }
     }
     for (std::size_t k = 0; k <= count_; ++k) out[k] -= .5*z*z;
+    if (fast_ && !terms) for (std::size_t k = 0; k <= count_; ++k) out[k] -= shift_ - (k ? constant_[k - 1] : 0.);
   }
 
   // A bound of the slope of the integrands in a direction at all locations from z on, without the kernel of the effect
@@ -474,6 +484,14 @@ public:
   }
 
 private:
+  // The sum of the log densities of all rows at z, without terms
+  double plain(double z) {
+    for (std::size_t i = 0; i < n_; ++i) eta_[i] = c_[i] + M_[i]*z;
+    rows_.values(eta_.data(), value_.data());
+    double sum = 0.;
+    for (double v : value_) sum += v;
+    return sum;
+  }
   // u of every term at z
   void levels(double z) {
     for (std::size_t j = 0; j < term_.size(); ++j) level_[j] = start_[j] + step_[j]*z;
@@ -565,11 +583,14 @@ private:
   std::size_t count_, n_;
   std::vector<Rows::Term> term_;
   bool student_, fast_ = false, every_ = false, jump_ = false;
+  // Terms represent all rows up to this distance of z from zero. Further nodes need the constant shift_ that the terms leave out.
+  double reach_ = HUGE_VAL, first_node_ = 0., shift_ = 0.;
+  bool shifted_ = false;
   // exponentials are the terms before 'ones_', logarithms with weight one those before 'others_', and with other weights those before 'last_'
   std::size_t ones_ = 0, others_ = 0, last_ = 0;
   const double *c_ = nullptr, *M_ = nullptr;
   double linear_ = 0., across_ = 0.;
-  std::vector<double> eta_, value_, rest_, slope_, w_, p_, q_, start_, step_, level_, up_, down_, log_, first_, own_values_;
+  std::vector<double> eta_, value_, rest_, constant_, slope_, w_, p_, q_, start_, step_, level_, up_, down_, log_, first_, own_values_;
   std::vector<std::size_t> first_term_, terms_of_;
 };
 

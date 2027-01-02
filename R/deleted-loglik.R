@@ -23,15 +23,16 @@
 #'    \eqn{1/\log N}, and \eqn{\Phi(x)^N} within \eqn{1/\sqrt{2\log N}}.
 #' 3. A product of densities without a concave logarithm can have several modes. For Student errors \eqn{P} is at least
 #'    \eqn{1+\sum_jM_j^2/s_j^2}, because another mode can be narrower than the one of step 2. A bound \eqn{B} of the slope of
-#'    all log densities ahead tells how far an integrand can rise. At a distance \eqn{d} from \eqn{z}, away from zero, it is at most
-#'    \eqn{(B-|z|)d-d^2/2} above its value. Nodes that this keeps below \eqn{e^{-20}} of every maximum so far are left out, and
+#'    all log densities ahead tells how far an integrand can rise. At a distance \eqn{d} from \eqn{z} in the direction \eqn{s=\pm1}
+#'    it is at most \eqn{(B-sz)d-d^2/2} above its value. Nodes that this keeps below \eqn{e^{-20}} of every maximum so far are left out, and
 #'    the search ends if it does so for every \eqn{d}. The bound is the sum of \eqn{|M_j|b_j}, where
 #'    \eqn{b_j} is no smaller than the slope of \eqn{\log f_j} in its location at any location ahead (`rise()`). It is zero
 #'    if the row has its peak behind. With the distance \eqn{d} of the location to \eqn{\mathrm{logit}(y)}, the other bounds are
 #'    \eqn{(\nu+1)/(2\sigma\sqrt\nu)} for Student errors, \eqn{\phi d/4+1} for a beta response, as
-#'    \eqn{|\psi(a)-\log a|<1/a}, \eqn{1+\phi\log\{1+(k-1)/\phi\}} for \eqn{k} successes, or failures, of a beta-binomial response, and
+#'    \eqn{|\psi(a)-\log a|<1/a}, \eqn{(1-\mu)[1+\phi\log\{1+(k-1)/\phi\}]} for \eqn{k} successes of a beta-binomial response with the mean
+#'    \eqn{\mu} at \eqn{z}, and the same for failures with \eqn{\mu} in place of \eqn{1-\mu}, and
 #'    \eqn{\mathrm{shape}/(4y)} below the peak of an inverse Gaussian response. Positive counts have a concave log density, up to
-#'    a slope of one from the truncation at zero, so that the slope at the node is the bound. No count with the probability
+#'    a slope of one towards zero from the truncation at zero, so that the slope at the node, plus one in that case, is the bound. No count with the probability
 #'    \eqn{p} of an extra zero has at most \eqn{\log\{1+(1-p)/(ep)\}}, the bound of \eqn{\max_v v/\{1+e^vp/(1-p)\}}.
 #' 4. For the other families nodes are added on each side until every integrand decreases and is below \eqn{e^{-20}} of its maximum.
 #' 5. The weights of `nodes` are the normalized second integrand, so that they average functions of \eqn{z} over

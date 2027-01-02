@@ -144,6 +144,7 @@ extern "C" SEXP bt_deleted_rows(SEXP law, SEXP y, SEXP size, SEXP center, SEXP l
           z.push_back(node);
           value.insert(value.end(), last.begin(), last.end());
           std::copy(last.begin(), last.end(), now.begin());
+          for (double x : last) if (std::isnan(x)) throw std::domain_error("The likelihood is not representable at a node of an integral.");
           for (std::size_t k = 0; k < moments; ++k) now[width + k] = last[k + 1] + power*M[INTEGER(own)[k] - 1]*node;
         };
         integrand.side();
@@ -156,8 +157,9 @@ extern "C" SEXP bt_deleted_rows(SEXP law, SEXP y, SEXP size, SEXP center, SEXP l
         for (int side = -1; side < 2; side += 2) {
           integrand.side();
           before = first;
+          std::size_t used = 0;
           for (int k = 1;; ++k) {
-            if (k > 50000) throw std::domain_error("The likelihood is too narrow for its average over an effect.");
+            if (++used > 50000) throw std::domain_error("The likelihood is too narrow for its average over an effect.");
             const double node = center_node + side*k*step;
             evaluate(node, side);
             bool rising = false;
@@ -175,7 +177,7 @@ extern "C" SEXP bt_deleted_rows(SEXP law, SEXP y, SEXP size, SEXP center, SEXP l
             }
             // All integrands are negligible. Over the distance d they rise by at most slope*d - d^2/2.
             const double slope = integrand.rise(node, side) + extra - side*node, rest = slope*slope - 2.*room;
-            if (slope <= 0. || rest <= 0.) break;
+            if (slope <= 0. || !(rest > 0.)) break;
             const int skip = static_cast<int>(std::min(1e4, 2.*room/(slope + std::sqrt(rest))/step));
             if (!skip) continue;
             integrand.jump();
