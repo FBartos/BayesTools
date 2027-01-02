@@ -50,6 +50,7 @@ extern "C" SEXP bt_gate_dilution(SEXP, SEXP, SEXP, SEXP, SEXP);
 extern "C" SEXP bt_row_values(SEXP, SEXP, SEXP);
 extern "C" SEXP bt_deleted_rows(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
 extern "C" SEXP bt_effect_law(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
+extern "C" SEXP bt_effect_rows(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
 extern "C" SEXP bt_row_product(SEXP, SEXP);
 extern "C" SEXP bt_row_draws(SEXP, SEXP, SEXP, SEXP, SEXP);
 extern "C" const struct bt_api_v2* bt_get_api_v2(void);
@@ -284,6 +285,7 @@ const R_CallMethodDef methods[] = {
     {"bt_row_values", reinterpret_cast<DL_FUNC>(&bt_row_values), 3},
     {"bt_deleted_rows", reinterpret_cast<DL_FUNC>(&bt_deleted_rows), 9},
     {"bt_effect_law", reinterpret_cast<DL_FUNC>(&bt_effect_law), 7},
+    {"bt_effect_rows", reinterpret_cast<DL_FUNC>(&bt_effect_rows), 10},
     {"bt_row_product", reinterpret_cast<DL_FUNC>(&bt_row_product), 2},
     {"bt_row_draws", reinterpret_cast<DL_FUNC>(&bt_row_draws), 5},
     {nullptr, nullptr, 0}

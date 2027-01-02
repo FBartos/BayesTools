@@ -25,15 +25,15 @@
 #'    \eqn{z=c+Lu}, where \eqn{LL^\top=P^{-1}} at first, `.lattice_average()` averages importance ratios.
 #'    The nodes come from a mixture of normal laws \eqn{q_m=N(c_m,s_m^2L_mL_m^\top)} with shares \eqn{\pi_m} of the nodes, and the ratios use its density,
 #'    \deqn{e^{l_s(z_t)}\varphi(z_t)\Big/\sum_m\pi_mq_m(z_t).}
-#'    The working model of each column of `weights` has \eqn{n} nodes, 128 at first for one column. Its copy with \eqn{s^2=1+3/\sqrt r} has \eqn{n/4}, because
+#'    The working model of each column of `weights` has \eqn{n} nodes, 64 at first for one column. Its copy with \eqn{s^2=1+3/\sqrt r} has \eqn{n/4}, because
 #'    likelihoods with publication weights can have wider tails, and the averages would then be too small by more than their standard error shows.
 #'    The variance of the log ratio of these two laws does not grow with \eqn{r}. The distribution \eqn{N(0,I)} of the effects also has \eqn{n/4} nodes, so
 #'    that the ratios stay bounded for a bounded likelihood. The probabilities of \eqn{u_t} are the fractional parts of \eqn{t\sqrt{p_j}} with primes \eqn{p_j},
 #'    with an irregular shift for each draw, law and number of nodes (`.lattice_shift()`), so that the errors average out over draws. Every node
-#'    \eqn{c+sLu} comes with \eqn{c-sLu}, which cancels the skewness of the ratios.
+#'    \eqn{c+sLu} comes with \eqn{c-sLu}, which cancels the odd terms around the center of a law.
 #'    The densities \eqn{q_m} have integral one. `.lattice_controls()` regresses the ratios on \eqn{q_m(z_t)/\sum_l\pi_lq_l(z_t)-1}, which have
-#'    mean zero, so that the average of a normal likelihood with the law \eqn{q_m} is exact.
-#'    Eight interleaved parts of the nodes give the standard error. Draws with an error above .03 get 512 nodes, then twice as many, up to 4096.
+#'    mean zero, so that the average of a normal likelihood with the law \eqn{q_m} is exact. The values without the regression are used if their error is smaller.
+#'    Eight interleaved parts of the nodes give the standard error. Draws with an error above .03 get 256, 1024, 2048 and 4096 nodes.
 #'    Before that, a law with few effective nodes gets the weighted moments of the nodes for its likelihood.
 #'
 #' @section What must not change:
@@ -68,13 +68,14 @@ NULL
 #'
 #' @details
 #' `residual`, `loadings` and `weights` describe a normal approximation to the likelihood. They only place the nodes of the
-#' numerical integration, so the likelihood can have any form. The approximation should have the location and width of the
+#' numerical integration, so the likelihood can have any form. The rows must include every effect that the likelihood depends on, if needed
+#' with the weight zero. The approximation should have the location and width of the
 #' likelihood as a function of the effects. Multiply correlated rows by the inverse of a Cholesky factor of their covariance first.
 #' Likelihoods in several columns share the nodes, for example with and without some of the rows.
 #'
 #' One effect uses the trapezoidal rule. Its step resolves normal densities and probabilities of every row, and the nodes
-#' extend until the integrand is negligible. Any number of effects is possible. Several effects use a lattice of points, more of them while the error is above .03,
-#' and `error` is the standard error of each log average. [bt_effect_law()] improves the approximation for likelihoods that are not normal. Only effects that change the mean of a row are integrated.
+#' extend until the integrand is negligible. Rows with the weight zero count for the step. Any number of effects is possible. Several effects use a lattice of points, more of them while the error is above .03,
+#' and `error` is the standard error of each log average. [bt_effect_law()] improves the approximation for likelihoods that are not normal.
 #'
 #' @returns A list with `values`, a matrix of log averages with one row per draw and one column per
 #' likelihood, and `error`, a matrix of their standard errors, or zeros for one effect. A likelihood that is zero at all
@@ -117,7 +118,7 @@ bt_averaged_loglik <- function(log_lik, residual, loadings, weights = NULL) {
     if (ncol(value) != columns) .model_stop("The likelihood needs the same number of columns at all effects, one per column of 'weights'.")
     value
   }
-  basis <- if (dim(loadings)[3L] == 1L) list(matrix(1, n, 1L)) else .effect_basis(loadings)
+  basis <- if (dim(loadings)[3L] == 1L) list(matrix(1, n, 1L)) else .effect_basis(list(loadings))
   if (!length(basis)) {
     value <- evaluate(matrix(0, n, dim(loadings)[3L]), seq_len(n))
     return(list(values = value, error = matrix(0, n, ncol(value))))
@@ -199,23 +200,24 @@ bt_averaged_loglik <- function(log_lik, residual, loadings, weights = NULL) {
 }
 
 # Orthonormal directions of the effects that change the mean of a row, by draw. Draws with fewer directions have zeros in the last ones.
+# `loadings` is a list of arrays of draws by rows by effects.
 .effect_basis <- function(loadings) {
-  d <- dim(loadings)
+  d <- dim(loadings[[1L]])
   basis <- list()
   rank <- integer(d[1L])
-  for (i in seq_len(d[2L])) {
-    v <- matrix(loadings[, i, ], d[1L], d[3L])
+  for (x in loadings) for (i in seq_len(dim(x)[2L])) {
+    if (all(rank == d[3L])) break
+    v <- matrix(x[, i, ], d[1L], d[3L])
     size <- rowSums(v^2)
     for (pass in 1:2) for (b in basis) v <- v - rowSums(v * b) * b
     left <- rowSums(v^2)
-    use <- left > 1e-12 * size & rank < d[3L]
+    use <- left > 1e-20 * size & rank < d[3L]
     rank[use] <- rank[use] + 1L
     for (k in unique(rank[use])) {
       at <- which(use & rank == k)
       if (k > length(basis)) basis[[k]] <- matrix(0, d[1L], d[3L])
       basis[[k]][at, ] <- v[at, , drop = FALSE] / sqrt(left[at])
     }
-    if (all(rank == d[3L])) break
   }
   basis
 }
@@ -295,7 +297,7 @@ bt_averaged_loglik <- function(log_lik, residual, loadings, weights = NULL) {
   x - floor(x)
 }
 
-.lattice_average <- function(log_lik, laws, nodes = c(128L, 512L, 1024L, 2048L, 4096L), tolerance = .03) {
+.lattice_average <- function(log_lik, laws, nodes = c(64L, 256L, 1024L, 2048L, 4096L), tolerance = .03) {
   n <- nrow(laws[[1L]]$center)
   r <- ncol(laws[[1L]]$center)
   slope <- sqrt(.first_primes(r))
@@ -306,7 +308,7 @@ bt_averaged_loglik <- function(log_lik, residual, loadings, weights = NULL) {
     n <- length(draw)
     m <- length(laws)
     # Each law has nodes, and fewer nodes of a wider copy and of the distribution of the effects (law 0).
-    each <- max(64L, 16L * ceiling(nodes[stage] / m / 16))
+    each <- 64L * ceiling(nodes[stage] / m / 64)
     component <- data.frame(law = c(rep(seq_len(m), 2L), 0L), scale = c(rep(c(1, wide), each = m), 1), size = c(rep(each, m), rep(each / 4, m + 1L)))
     size <- sum(component$size)
     # Nodes come in pairs c + sLu and c - sLu.

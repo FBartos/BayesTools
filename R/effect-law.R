@@ -19,13 +19,17 @@
 #'    `ratio(mean, step)`. Five Gauss-Hermite nodes of \eqn{N(t_j,v_j)} give the mean \eqn{t_j'} and variance \eqn{v_j'} of this law. The new
 #'    term has the same moments,
 #'    \deqn{\lambda_j\leftarrow\lambda_j+1/v_j'-1/v_j,\qquad\nu_j\leftarrow\nu_j+t_j'/v_j'-t_j/v_j.}
-#'    All rows are updated at once, `passes` times.
+#'    All rows are updated at once until no mean \eqn{t_j} moves by more than a tenth of its SD, at most `passes` times.
 #' 3. If \eqn{P} is not positive definite the terms are halved, and dropped after three times.
 #' 4. \eqn{P-I=LL^\top} gives \eqn{r} rows with the loadings \eqn{L^\top} and the residuals \eqn{L^{-1}Pc}, for which
-#'    `bt_averaged_loglik()` has the same \eqn{P} and \eqn{c}. Pivots below \eqn{10^{-4}} are replaced.
+#'    `bt_averaged_loglik()` has the same \eqn{P} and \eqn{c}. Pivots below \eqn{10^{-4}} are replaced. \eqn{v_j'/v_j} is at least .01, and
+#'    terms with \eqn{v_j\le10^{-12}|m_j|^2} stay.
+#' 5. A likelihood can be flat along every \eqn{x_j} at the means and still depend on them jointly, as a publication probability of the best of
+#'    several results. \eqn{L} then lacks a direction. Therefore \eqn{r} more rows with the power zero span all \eqn{w_i} and \eqn{m_j}. Each has the
+#'    length of the largest projection of a \eqn{w_i}, so that the step of a single effect resolves these rows.
 #'
 #' @section What must not change:
-#' An average over the effects must not depend on this law apart from its numerical error.
+#' An average over the effects must not depend on this law apart from its numerical error. The law must not decide which effects are averaged.
 #'
 #' @section Decisions:
 #' `2027-01-01-loo-averages-over-effects`
@@ -50,10 +54,11 @@ NULL
 #' @param loadings An array of draws by rows by effects: the change of the location of a row with an effect.
 #' @param residual,rows,weights The normal part of the likelihood as independent rows with unit variance: matrix of
 #'   outcomes minus their means without the effects, an array with their loadings, and their powers. They can have another number of rows.
-#'   `NULL` if there is no normal part.
-#' @param passes The number of updates.
+#'   Rows with the power zero only set the resolution of the average. `NULL` if there is no normal part.
+#' @param passes The largest number of updates. They stop earlier if the approximation is stable.
 #'
-#' @returns A list with `residual` and `loadings` for [bt_averaged_loglik()].
+#' @returns A list with `residual`, `loadings` and `weights` for [bt_averaged_loglik()]. The rows with the weight zero keep every effect that
+#'   changes a location, also if the normal approximation does not depend on it, and the smallest scale of the normal part.
 #' @seealso [bt_averaged_loglik()]
 #' @examples
 #' # Counts of six rows that share three effects
@@ -64,8 +69,8 @@ NULL
 #' }, loadings)
 #' bt_averaged_loglik(function(z, draw) {
 #'   dpois(y, exp(z %*% t(loadings[1, , ])), log = TRUE) |> matrix(ncol = 6) |> rowSums()
-#' }, law$residual, law$loadings)$values
-bt_effect_law <- function(ratio, loadings, residual = NULL, rows = NULL, weights = NULL, passes = 4L) {
+#' }, law$residual, law$loadings, law$weights)$values
+bt_effect_law <- function(ratio, loadings, residual = NULL, rows = NULL, weights = NULL, passes = 20L) {
   if (!is.function(ratio)) .model_stop("Supply 'ratio' as a function of the means and steps.")
   size <- dim(loadings)
   if (!is.numeric(loadings) || length(size) != 3L || any(size == 0L) || any(!is.finite(loadings))) {
@@ -87,9 +92,11 @@ bt_effect_law <- function(ratio, loadings, residual = NULL, rows = NULL, weights
   nodes <- c(0, sqrt(5 - sqrt(10)) * c(-1, 1), sqrt(5 + sqrt(10)) * c(-1, 1))
   log_weight <- log(c(8 / 15, rep((7 + 2 * sqrt(10)) / 60, 2L), rep((7 - 2 * sqrt(10)) / 60, 2L)))
   lambda <- nu <- matrix(0, size[1L], size[2L])
+  size_of_sites <- rowSums(loadings^2, dims = 2L)
   law <- function(summary) .Call(C_bt_effect_law, rows, residual, weights, loadings, lambda, nu, summary)
   for (pass in seq_len(passes)) {
     state <- law(FALSE)
+    if (pass > 2L && all(abs(state[[1L]] - mean) <= .1 * sqrt(state[[2L]]))) break
     mean <- state[[1L]]
     variance <- state[[2L]]
     sd <- sqrt(variance)
@@ -112,10 +119,20 @@ bt_effect_law <- function(ratio, loadings, residual = NULL, rows = NULL, weights
     first <- first / total
     # relative to the variance
     spread <- pmax(second / total - first^2, .01)
-    use <- variance > 1e-12 & is.finite(first) & is.finite(spread)
+    use <- variance > 1e-12 * size_of_sites & is.finite(first) & is.finite(spread)
     lambda[use] <- lambda[use] + ((1 / spread - 1) / variance)[use]
     nu[use] <- nu[use] + ((mean + sd * first) / (spread * variance) - mean / variance)[use]
   }
   state <- law(TRUE)
-  list(residual = state[[1L]], loadings = state[[2L]])
+  # Rows without a power keep all directions of the likelihood and its resolution.
+  r <- size[3L]
+  basis <- .effect_basis(list(rows, loadings))
+  out <- array(0, c(size[1L], 2L * r, r))
+  out[, seq_len(r), ] <- state[[2L]]
+  for (k in seq_along(basis)) {
+    largest <- numeric(size[1L])
+    for (i in seq_len(ncol(residual))) largest <- pmax(largest, abs(rowSums(matrix(rows[, i, ], size[1L]) * basis[[k]])))
+    out[, r + k, ] <- basis[[k]] * ifelse(largest > 0, largest, 1)
+  }
+  list(residual = cbind(state[[1L]], matrix(0, size[1L], r)), loadings = out, weights = rep(c(1, 0), each = r))
 }

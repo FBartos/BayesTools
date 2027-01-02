@@ -165,7 +165,7 @@ test_that("averages over four effects have little bias with strong publication w
   }, 0))
   out <- bt_averaged_loglik(function(z, draw) {
     mean <- .1 + tcrossprod(z, loadings)
-    rowSums(vapply(1:40, function(i) row(mean[, i], i), numeric(length(draw))))
+    rowSums(matrix(vapply(1:40, function(i) row(mean[, i], i), numeric(length(draw))), length(draw)))
   }, matrix((y - .1) / sd, 60, 40, byrow = TRUE), array(rep(loadings / sd, each = 60), c(60, 40, 4)))
   expect_lt(abs(mean(out$values) - exact), .006)
   expect_lt(sqrt(mean((out$values - exact)^2)), .03)
@@ -205,14 +205,14 @@ test_that("averages over many effects follow the publication weights", {
     calls <<- calls + 1
     rows(.1 + mean + step)
   }, loadings, residual, scaled)
-  expect_equal(calls, 20)
-  expect_identical(dim(law$loadings), c(n, groups + 1L, groups + 1L))
+  expect_lte(calls, 50)
+  expect_identical(dim(law$loadings), c(n, 2L * (groups + 1L), groups + 1L))
   nodes <- 0
   out <- bt_averaged_loglik(function(z, draw) {
     nodes <<- nodes + length(draw)
     mean <- .1 + tcrossprod(z, W)
     rowSums(rows(mean) + normal(mean))
-  }, law$residual, law$loadings)
+  }, law$residual, law$loadings, law$weights)
   expect_lt(abs(mean(out$values) - exact), .015)
   expect_lt(sqrt(mean((out$values - exact)^2)), .04)
   expect_lt(nodes / n, 1000)
@@ -224,8 +224,9 @@ test_that("the normal law of effects needs no normal part and has the moments of
   size <- .8
   loadings <- array(rep(size * diag(3), each = 2), c(2, 3, 3))
   law <- bt_effect_law(function(mean, step) matrix(y, 2, 3, byrow = TRUE) * step - exp(mean + step), loadings)
-  P <- diag(3) + crossprod(law$loadings[1, , ])
-  center <- solve(P, crossprod(law$loadings[1, , ], law$residual[1, ]))
+  rows <- law$loadings[1, , ] * law$weights
+  P <- diag(3) + crossprod(rows)
+  center <- solve(P, crossprod(rows, law$residual[1, ]))
   z <- seq(-8, 8, .01)
   for (j in 1:3) {
     weight <- stats::dnorm(z) * stats::dpois(y[j], exp(size * z))
@@ -238,9 +239,81 @@ test_that("the normal law of effects needs no normal part and has the moments of
   expect_true(all(is.finite(unlist(wide))))
   # Effects without any row
   none <- bt_effect_law(function(mean, step) 0 * step, array(0, c(2, 1, 2)))
-  expect_identical(none, list(residual = matrix(0, 2, 2), loadings = array(0, c(2, 2, 2))))
+  expect_identical(none, list(residual = matrix(0, 2, 4), loadings = array(0, c(2, 4, 2)), weights = c(1, 1, 0, 0)))
   expect_error(bt_effect_law(1, loadings), "function", class = "bt_invalid_model")
   expect_error(bt_effect_law(function(mean, step) step, matrix(1)), "array", class = "bt_invalid_model")
   expect_error(bt_effect_law(function(mean, step) step, loadings, matrix(0, 2, 1)), "together", class = "bt_invalid_model")
   expect_error(bt_effect_law(function(mean, step) 1, loadings), "one value per draw and row", class = "bt_invalid_model")
+})
+
+test_that("effects that change a likelihood only together are averaged, in any units", {
+  # The likelihood is flat along each effect at the mean, so that its normal approximation does not depend on them.
+  n <- 200L
+  loadings <- array(rep(diag(2), each = n), c(n, 2, 2))
+  likelihood <- function(x) stats::dnorm(x[, 1] * x[, 2], sd = .5, log = TRUE)
+  law <- bt_effect_law(function(mean, step) {
+    cbind(likelihood(cbind(mean[, 1] + step[, 1], mean[, 2])), likelihood(cbind(mean[, 1], mean[, 2] + step[, 2])))
+  }, loadings)
+  out <- bt_averaged_loglik(function(z, draw) likelihood(z), law$residual, law$loadings, law$weights)
+  # x y given x is normal
+  exact <- log(stats::integrate(function(x) stats::dnorm(x) * stats::dnorm(0, 0, sqrt(.25 + x^2)), -Inf, Inf, rel.tol = 1e-10)$value)
+  expect_lt(abs(mean(out$values) - exact), .005)
+  expect_gt(min(out$error), 0)
+
+  y <- c(1, -1)
+  average <- function(unit) {
+    law <- bt_effect_law(function(mean, step) stats::plogis(rep(y, each = n) * (mean + step) / unit, log.p = TRUE), loadings * unit)
+    bt_averaged_loglik(function(z, draw) rowSums(stats::plogis(rep(y, each = n) * z, log.p = TRUE)), law$residual, law$loadings, law$weights)$values
+  }
+  expect_equal(average(1e-7), average(1), tolerance = 1e-8)
+  expect_equal(mean(average(1)), 2 * log(.5), tolerance = 1e-4)
+
+  # A single effect keeps the resolution of the normal part, whose rows have the power zero.
+  sharp <- bt_effect_law(function(mean, step) 0 * step, array(.3, c(1, 1, 1)), matrix(0), array(15, c(1, 1, 1)), 0)
+  value <- bt_averaged_loglik(function(z, draw) -log1p(-.95 * stats::pnorm(5 - 15 * z[, 1])), sharp$residual, sharp$loadings, sharp$weights)$values
+  expect_equal(drop(value), log(stats::integrate(function(z) stats::dnorm(z) / (1 - .95 * stats::pnorm(5 - 15 * z)), -10, 10, rel.tol = 1e-10)$value), tolerance = 1e-6)
+  # Loadings of very different sizes
+  W <- rbind(c(1e6, 0), c(1e6, .9))
+  both <- bt_averaged_loglik(function(z, draw) rowSums(stats::dnorm(c(0, 0) - z %*% t(W), log = TRUE)), matrix(0, 1, 2), array(W, c(1, 2, 2)))$values
+  expect_equal(drop(both), -log(2 * pi) - .5 * (log1p(2e12) + log1p(.81 * (1 + 1e12) / (1 + 2e12))), tolerance = 1e-7)
+})
+
+test_that("compiled likelihoods of several effects agree with the densities of the families", {
+  set.seed(3)
+  n <- 7L
+  draws <- 3L
+  center <- matrix(stats::rnorm(n * draws, 0, .5), n)
+  design <- cbind(rep(1, n), stats::rnorm(n), c(0, 0, 1, 1, 0, 0, 0))
+  part <- c(1, 1, 2, 2, 3, 3, 3)
+  draw <- c(1, 3, 3, 2, 1)
+  effects <- matrix(stats::rnorm(15), 5)
+  count <- c(0, 2, 5, 1, 0, 3, 7)
+  size <- c(3, 2, 9, 1, 4, 5, 7)
+  positive <- stats::rgamma(n, 2)
+  scale <- exp(stats::rnorm(draws, 0, .3))
+  by_row <- matrix(exp(stats::rnorm(n * draws, 0, .3)), n)
+  check <- function(y, family, density, parameters = list(), size = NULL) {
+    f <- bt_effect_loglik(y, family, center, design, part, parameters, size)
+    expected <- t(vapply(seq_along(draw), function(k) tapply(density(drop(center[, draw[k]] + design %*% effects[k, ]), draw[k]), part, sum), numeric(3)))
+    expect_equal(f(effects, draw), unname(expected), tolerance = 1e-10, ignore_attr = TRUE)
+    # large locations use the scalar code
+    far <- effects * 300
+    if (family %in% c("logit", "student")) expect_equal(f(far, draw), t(vapply(seq_along(draw), function(k)
+      tapply(density(drop(center[, draw[k]] + design %*% far[k, ]), draw[k]), part, sum), numeric(3))), tolerance = 1e-10, ignore_attr = TRUE)
+  }
+  check(count, "poisson", function(eta, s) stats::dpois(count, exp(eta), log = TRUE))
+  check(count, "logit", function(eta, s) lchoose(size, count) + count * stats::plogis(eta, log.p = TRUE) + (size - count) * stats::plogis(-eta, log.p = TRUE), size = size)
+  check(count, "probit", function(eta, s) stats::dbinom(count, size, stats::pnorm(eta), log = TRUE), size = size)
+  check(count, "negbinomial", function(eta, s) stats::dnbinom(count, scale[s], mu = exp(eta), log = TRUE), list(shape = scale))
+  check(count, "negbinomial", function(eta, s) stats::dnbinom(count, by_row[, s], mu = exp(eta), log = TRUE), list(shape = by_row))
+  check(positive, "student", function(eta, s) stats::dt((positive - eta) / by_row[, s], 1 + scale[s], log = TRUE) - log(by_row[, s]), list(sigma = by_row, nu = 1 + scale))
+  check(positive, "gamma", function(eta, s) stats::dgamma(positive, scale[s], scale[s] / exp(eta), log = TRUE), list(shape = scale))
+
+  f <- bt_effect_loglik(count, "poisson", center, design)
+  expect_identical(dim(f(effects, draw)), c(5L, 1L))
+  expect_error(f(effects, 1:2), "one row per element of 'draw'", class = "bt_invalid_model")
+  expect_error(f(effects, c(1, 2, 3, 4, 1)), "'draw'", class = "bt_invalid_model")
+  expect_error(bt_effect_loglik(count, "poisson", center, design[-1, ]), "'design'", class = "bt_invalid_model")
+  expect_error(bt_effect_loglik(count, "poisson", center, design, c(0, 1, 2, 2, 2, 2, 2)), "'part'", class = "bt_invalid_model")
+  expect_error(bt_effect_loglik(-count, "poisson", center, design), "count", class = "bt_invalid_model")
 })

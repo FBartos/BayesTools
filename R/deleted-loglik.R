@@ -99,6 +99,22 @@ NULL
 #' loading <- matrix(c(.5, 1), 4, 2, byrow = TRUE)
 #' bt_deleted_loglik(y, "poisson", center, loading)
 bt_deleted_loglik <- function(y, family, center, loading, deleted = seq_along(y), start = NULL, parameters = list(), size = NULL, nodes = FALSE) {
+  rows <- .location_rows(y, family, center, loading, parameters, size)
+  draws <- ncol(center)
+  if (!is.numeric(deleted) || !length(deleted) || !all(deleted %in% seq_along(y))) .model_stop("Supply the numbers of the 'deleted' observations.")
+  if (is.null(start)) start <- numeric(draws)
+  if (!is.numeric(start) || length(start) != draws || any(!is.finite(start))) .model_stop("Supply one finite 'start' per draw.")
+  if (!isTRUE(nodes) && !isFALSE(nodes)) .model_stop("Use TRUE or FALSE for 'nodes'.")
+  storage.mode(loading) <- "double"
+  out <- tryCatch(
+    .Call(C_bt_deleted_rows, rows$law, rows$y, rows$size, rows$center, loading, as.double(start), rows$parameters, as.integer(deleted), nodes),
+    error = function(e) .model_stop(conditionMessage(e))
+  )
+  if (nodes) stats::setNames(out, c("values", "z", "weights")) else out[[1L]]
+}
+
+# The data and parameters of observations with a location for compiled code
+.location_rows <- function(y, family, center, loading, parameters, size) {
   families <- c(.latent_families, setdiff(names(.row_families), "gaussian"))
   if (!is.character(family) || length(family) != 1L || !family %in% families) {
     .model_stop(paste0("Use one 'family' out of ", paste0("'", unique(families), "'", collapse = ", "), "."))
@@ -110,10 +126,6 @@ bt_deleted_loglik <- function(y, family, center, loading, deleted = seq_along(y)
     }
   }
   draws <- ncol(center)
-  if (!is.numeric(deleted) || !length(deleted) || !all(deleted %in% seq_len(n))) .model_stop("Supply the numbers of the 'deleted' observations.")
-  if (is.null(start)) start <- numeric(draws)
-  if (!is.numeric(start) || length(start) != draws || any(!is.finite(start))) .model_stop("Supply one finite 'start' per draw.")
-  if (!isTRUE(nodes) && !isFALSE(nodes)) .model_stop("Use TRUE or FALSE for 'nodes'.")
   if (family %in% .latent_families) {
     law <- length(.row_families) + match(family, .latent_families)
     own <- list(negbinomial = "shape", student = c("sigma", "nu"))[[family]]
@@ -147,10 +159,49 @@ bt_deleted_loglik <- function(y, family, center, loading, deleted = seq_along(y)
     thresholds <- lapply(parameters[-1L], function(x) if (is.matrix(x)) x else matrix(x, n, draws, byrow = TRUE))
     if (any(unlist(Map(`-`, thresholds[-1L], thresholds[-length(thresholds)])) <= 0)) .model_stop("Supply increasing thresholds.")
   }
-  storage.mode(center) <- storage.mode(loading) <- "double"
-  out <- tryCatch(
-    .Call(C_bt_deleted_rows, as.integer(law), response$y, response$size, center, loading, as.double(start), encoded, as.integer(deleted), nodes),
-    error = function(e) .model_stop(conditionMessage(e))
-  )
-  if (nodes) stats::setNames(out, c("values", "z", "weights")) else out[[1L]]
+  storage.mode(center) <- "double"
+  list(law = as.integer(law), y = response$y, size = response$size, center = center, parameters = encoded)
+}
+
+#' Log-likelihood as a function of several effects
+#'
+#' Evaluate the likelihood of observations whose locations move with effects, such as random effects. It is the integrand of
+#' [bt_averaged_loglik()] and [bt_effect_law()] for the families of [bt_deleted_loglik()].
+#'
+#' @inheritParams bt_deleted_loglik
+#' @param center A matrix of observations by draws: the location if the effects are zero, on the scale of the link.
+#' @param design A matrix of observations by effects: the change of the location with an effect.
+#' @param part The sum that each observation belongs to, as numbers from one. All observations have a common sum by default.
+#'
+#' @returns A function of `effects`, a matrix with one row of effects per element of `draw`, and `draw`, the numbers of the draws. It returns
+#'   a matrix with one row per element of `draw` and one column per sum of log-likelihoods.
+#' @seealso [bt_averaged_loglik()]
+#' @examples
+#' # Counts of two groups
+#' y <- c(2, 0, 4, 1)
+#' design <- diag(2)[c(1, 1, 2, 2), ]
+#' log_lik <- bt_effect_loglik(y, "poisson", matrix(.5, 4, 1), design, part = c(1, 1, 2, 2))
+#' log_lik(rbind(c(0, 0), c(.2, -.1)), c(1, 1))
+bt_effect_loglik <- function(y, family, center, design, part = NULL, parameters = list(), size = NULL) {
+  rows <- .location_rows(y, family, center, center, parameters, size)
+  n <- length(y)
+  if (!is.matrix(design) || !is.numeric(design) || nrow(design) != n || any(!is.finite(design))) {
+    .model_stop("Supply 'design' as a matrix with one row per observation and one column per effect.")
+  }
+  if (is.null(part)) part <- rep(1L, n)
+  if (!is.numeric(part) || length(part) != n || !all(part %in% seq_len(max(part)))) .model_stop("Supply one whole number of a sum per observation in 'part'.")
+  storage.mode(design) <- "double"
+  part <- as.integer(part)
+  sums <- function(effects, draw) {
+    tryCatch(.Call(C_bt_effect_rows, rows$law, rows$y, rows$size, rows$center, design, rows$parameters, part, max(part), effects, as.integer(draw)),
+             error = function(e) .model_stop(conditionMessage(e)))
+  }
+  constant <- sums(NULL, seq_len(ncol(center)))
+  function(effects, draw = seq_len(ncol(center))) {
+    if (!is.matrix(effects) || !is.numeric(effects) || ncol(effects) != ncol(design) || nrow(effects) != length(draw) || !all(draw %in% seq_len(ncol(center)))) {
+      .model_stop("Supply 'effects' as a matrix with one row per element of 'draw' and one column per effect.")
+    }
+    storage.mode(effects) <- "double"
+    sums(effects, draw) + constant[draw, , drop = FALSE]
+  }
 }

@@ -31,13 +31,14 @@ Leave-one-out scores of models with random effects use these averages.
 }
 \details{
 \code{residual}, \code{loadings} and \code{weights} describe a normal approximation to the likelihood. They only place the nodes of the
-numerical integration, so the likelihood can have any form. The approximation should have the location and width of the
+numerical integration, so the likelihood can have any form. The rows must include every effect that the likelihood depends on, if needed
+with the weight zero. The approximation should have the location and width of the
 likelihood as a function of the effects. Multiply correlated rows by the inverse of a Cholesky factor of their covariance first.
 Likelihoods in several columns share the nodes, for example with and without some of the rows.
 
 One effect uses the trapezoidal rule. Its step resolves normal densities and probabilities of every row, and the nodes
-extend until the integrand is negligible. Any number of effects is possible. Several effects use a lattice of points, more of them while the error is above .03,
-and \code{error} is the standard error of each log average. \code{\link[=bt_effect_law]{bt_effect_law()}} improves the approximation for likelihoods that are not normal. Only effects that change the mean of a row are integrated.
+extend until the integrand is negligible. Rows with the weight zero count for the step. Any number of effects is possible. Several effects use a lattice of points, more of them while the error is above .03,
+and \code{error} is the standard error of each log average. \code{\link[=bt_effect_law]{bt_effect_law()}} improves the approximation for likelihoods that are not normal.
 }
 \examples{
 # Three outcomes share a normal effect with an SD of .5 or 1.

@@ -10,7 +10,7 @@ bt_effect_law(
   residual = NULL,
   rows = NULL,
   weights = NULL,
-  passes = 4L
+  passes = 20L
 )
 }
 \arguments{
@@ -22,12 +22,13 @@ normal part in \code{residual} and \code{rows}. Terms that do not depend on \cod
 
 \item{residual, rows, weights}{The normal part of the likelihood as independent rows with unit variance: matrix of
 outcomes minus their means without the effects, an array with their loadings, and their powers. They can have another number of rows.
-\code{NULL} if there is no normal part.}
+Rows with the power zero only set the resolution of the average. \code{NULL} if there is no normal part.}
 
-\item{passes}{The number of updates.}
+\item{passes}{The largest number of updates. They stop earlier if the approximation is stable.}
 }
 \value{
-A list with \code{residual} and \code{loadings} for \code{\link[=bt_averaged_loglik]{bt_averaged_loglik()}}.
+A list with \code{residual}, \code{loadings} and \code{weights} for \code{\link[=bt_averaged_loglik]{bt_averaged_loglik()}}. The rows with the weight zero keep every effect that
+changes a location, also if the normal approximation does not depend on it, and the smallest scale of the normal part.
 }
 \description{
 Approximate the likelihood of rows with shared normal effects by a normal one, to place the nodes of
@@ -42,7 +43,7 @@ law <- bt_effect_law(function(mean, step) {
 }, loadings)
 bt_averaged_loglik(function(z, draw) {
   dpois(y, exp(z \%*\% t(loadings[1, , ])), log = TRUE) |> matrix(ncol = 6) |> rowSums()
-}, law$residual, law$loadings)$values
+}, law$residual, law$loadings, law$weights)$values
 }
 \seealso{
 \code{\link[=bt_averaged_loglik]{bt_averaged_loglik()}}
