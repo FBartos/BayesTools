@@ -124,8 +124,8 @@ NULL
 #' y <- c(.2, .8, .5)
 #' sd <- c(.5, 1)
 #' log_lik <- function(z, draw) {
-#'   mean <- matrix(sd[draw] * z[, 1], nrow(z), 3)
-#'   rowSums(dnorm(rep(y, each = nrow(z)), mean, .3, log = TRUE))
+#'   residual <- outer(-sd[draw] * z[, 1], y, `+`)
+#'   rowSums(dnorm(residual, 0, .3, log = TRUE))
 #' }
 #' bt_averaged_loglik(log_lik, matrix(y / .3, 2, 3, byrow = TRUE), matrix(sd / .3, 2, 3))$values
 bt_averaged_loglik <- function(log_lik, residual, loadings, weights = NULL, search = TRUE) {
