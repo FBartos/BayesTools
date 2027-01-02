@@ -132,6 +132,7 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | [`.design_matrix()`](functions/dot-design_matrix.md) | Product columns and averages over factor levels |
 | [`.design_moments()`](functions/dot-design_moments.md) | Training means and sample standard deviations |
 | [`bt_design()`](functions/bt_design.md) | Training basis for a regression predictor |
+| [`bt_design_rounding()`](functions/bt_design_rounding.md) | Rounding error of a design matrix |
 | [`bt_grid()`](functions/bt_grid.md) | Reference rows for a term |
 | [`bt_basis()`](functions/bt_basis.md) | Coefficients in original predictor units |
 | [`bt_reference_zero()`](functions/bt_reference_zero.md) | Reference effects fixed by missing terms |

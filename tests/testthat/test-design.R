@@ -275,3 +275,17 @@ test_that("the coefficients of reference levels that a formula fixes at zero are
   design <- bt_design(~ f + f:x, d, contrast = "treatment")
   expect_true(all(design$matrix[d$f == "a", design$terms == "f:x"] == 0))
 })
+
+test_that("the rounding of a design bounds the error of its entries", {
+  data  <- data.frame(x = c(.1, .3, .6, .8), w = 1:4, g = factor(c("a", "b", "c", "a")))
+  data$y <- 1 - data$x
+  exact <- bt_design(~ w * g, data, scale = FALSE, contrast = "treatment")
+  expect_identical(max(bt_design_rounding(exact, data)), 0)
+  plain <- bt_design(~ x + y, data, scale = FALSE)
+  bound <- bt_design_rounding(plain, data)
+  expect_identical(dim(bound), dim(plain$matrix))
+  expect_identical(max(bound[, 1]), 0)
+  # 1 - x - y is zero apart from the rounding of x and y.
+  rest <- abs(drop(plain$matrix %*% c(1, -1, -1)))
+  expect_true(all(rest <= rowSums(bound)) && max(bound) < 1e-14)
+})

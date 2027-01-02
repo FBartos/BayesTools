@@ -52,9 +52,12 @@ several results. $`L`$ then lacks a direction. Therefore $`r`$ more rows with th
 change a location, each has the length of the largest projection of a $`w_i`$ with the power zero, or one without such rows. For a single effect
 it has the length of the largest projection of any $`w_i`$, and at least eight without rows with the power zero, which is a step of less than .09 SDs of the effect.
 
-**Step 6.** The updates find one region. For each of `starts` they run again, where the first update puts the other locations at the start instead of their
-means. If $`f`$ changes only if all $`x_j`$ are in a region, the terms then keep the law there. Each law has its own rows and column of
-powers. A single effect gets its distribution $`N(0,1)`$ as one more law, so that `.line_average()` looks for peaks over its whole range.
+**Step 6.** The updates find one region. Further functions in `ratio` replace $`f`$ by others that are large only in another region, and each gives a law with its own rows and
+column of powers.
+
+**Step 7.** The law of $`z`$ has one peak if $`l`$ is log-concave. The five nodes of all updates show where it is not: the slopes of $`f`$ between neighboring nodes, with the
+curvature of $`l_0`$ along $`m_j`$, increase. If a slope increases at any draw and row, or if a draw has a single effect, the result has `search = TRUE` for
+[`bt_averaged_loglik()`](bt_averaged_loglik.md). An increase between the nodes that they do not show is missed.
 
 ## What must not change
 

@@ -131,7 +131,10 @@ test_that("rows without effects and invalid inputs", {
   expect_error(bt_averaged_loglik(function(z, draw) 0, matrix(0, 1, 1), matrix(1, 1, 2)), "loadings", class = "bt_invalid_model")
   expect_error(bt_averaged_loglik(function(z, draw) 1:2, matrix(0, 4, 1), matrix(1, 4, 1)), "one row of values", class = "bt_invalid_model")
   expect_error(bt_averaged_loglik(function(z, draw) numeric(), matrix(0, 4, 1), matrix(1, 4, 1)), "one row of values", class = "bt_invalid_model")
-  expect_error(bt_averaged_loglik(function(z, draw) cbind(0 * draw, 0, 0), matrix(0, 4, 1), matrix(1, 4, 1), cbind(1, 0)), "number of columns", class = "bt_invalid_model")
+  # Likelihoods without a column of weights use the law of the first one.
+  three <- bt_averaged_loglik(function(z, draw) cbind(0 * draw, 1, 2), matrix(0, 4, 2), aperm(array(diag(2), c(2, 2, 4)), c(3, 1, 2)), cbind(1, c(1, 0)))
+  expect_lt(max(abs(three$values - rep(0:2, each = 4))), .03)
+  expect_error(bt_averaged_loglik(function(z, draw) if (z[1] > 0) cbind(0 * draw, 0) else 0 * draw, matrix(0, 4, 1), matrix(1, 4, 1)), "number of columns", class = "bt_invalid_model")
 })
 
 test_that("a likelihood that is zero at all nodes has a zero average", {
@@ -212,7 +215,7 @@ test_that("averages over many effects follow the publication weights", {
     nodes <<- nodes + length(draw)
     mean <- .1 + tcrossprod(z, W)
     rowSums(rows(mean) + normal(mean))
-  }, law$residual, law$loadings, law$weights)
+  }, law$residual, law$loadings, law$weights, law$search)
   expect_lt(abs(mean(out$values) - exact), .015)
   expect_lt(sqrt(mean((out$values - exact)^2)), .04)
   expect_lt(nodes / n, 1000)
@@ -239,7 +242,7 @@ test_that("the normal law of effects needs no normal part and has the moments of
   expect_true(all(is.finite(unlist(wide))))
   # Effects without any row
   none <- bt_effect_law(function(mean, step) 0 * step, array(0, c(2, 1, 2)))
-  expect_identical(none, list(residual = matrix(0, 2, 4), loadings = array(0, c(2, 4, 2)), weights = c(1, 1, 0, 0)))
+  expect_identical(none, list(residual = matrix(0, 2, 4), loadings = array(0, c(2, 4, 2)), weights = c(1, 1, 0, 0), search = FALSE))
   expect_error(bt_effect_law(1, loadings), "function", class = "bt_invalid_model")
   expect_error(bt_effect_law(function(mean, step) step, matrix(1)), "array", class = "bt_invalid_model")
   expect_error(bt_effect_law(function(mean, step) step, loadings, matrix(0, 2, 1)), "together", class = "bt_invalid_model")
@@ -254,7 +257,7 @@ test_that("effects that change a likelihood only together are averaged, in any u
   law <- bt_effect_law(function(mean, step) {
     cbind(likelihood(cbind(mean[, 1] + step[, 1], mean[, 2])), likelihood(cbind(mean[, 1], mean[, 2] + step[, 2])))
   }, loadings)
-  out <- bt_averaged_loglik(function(z, draw) likelihood(z), law$residual, law$loadings, law$weights)
+  out <- bt_averaged_loglik(function(z, draw) likelihood(z), law$residual, law$loadings, law$weights, law$search)
   # x y given x is normal
   exact <- log(stats::integrate(function(x) stats::dnorm(x) * stats::dnorm(0, 0, sqrt(.25 + x^2)), -Inf, Inf, rel.tol = 1e-10)$value)
   expect_lt(abs(mean(out$values) - exact), .005)
@@ -263,7 +266,7 @@ test_that("effects that change a likelihood only together are averaged, in any u
   y <- c(1, -1)
   average <- function(unit) {
     law <- bt_effect_law(function(mean, step) stats::plogis(rep(y, each = n) * (mean + step) / unit, log.p = TRUE), loadings * unit)
-    bt_averaged_loglik(function(z, draw) rowSums(stats::plogis(rep(y, each = n) * z, log.p = TRUE)), law$residual, law$loadings, law$weights)$values
+    bt_averaged_loglik(function(z, draw) rowSums(stats::plogis(rep(y, each = n) * z, log.p = TRUE)), law$residual, law$loadings, law$weights, law$search)$values
   }
   expect_equal(average(1e-7), average(1), tolerance = 1e-8)
   expect_equal(mean(average(1)), 2 * log(.5), tolerance = 1e-4)
@@ -285,7 +288,7 @@ test_that("one effect gets smaller steps until its average is accurate", {
   design <- matrix(c(4.8, 6.4), 1)
   f <- bt_effect_loglik(1, "probit", matrix(-1), design)
   law <- bt_effect_law(function(mean, step) matrix(stats::pnorm(-1 + mean + step, log.p = TRUE), 1), array(design, c(1, 1, 2)))
-  value <- bt_averaged_loglik(f, law$residual, law$loadings, law$weights)
+  value <- bt_averaged_loglik(f, law$residual, law$loadings, law$weights, law$search)
   expect_equal(drop(value$values), stats::pnorm(-1 / sqrt(65), log.p = TRUE), tolerance = 1e-6)
   expect_lt(value$error, .01)
   # Two narrow peaks. The even and the odd nodes of the first step miss them by the same factor.
@@ -299,13 +302,13 @@ test_that("one effect gets smaller steps until its average is accurate", {
     # Two effects that change all locations alike are one effect.
     law  <- bt_effect_law(ratio, array(rep(c(.6, .8), each = 2), c(1, 2, 2)))
     both <- bt_effect_loglik(y, "student", matrix(0, 2, 1), matrix(c(.6, .8), 2, 2, byrow = TRUE), parameters = list(sigma = sigma, nu = 3))
-    expect_lt(abs(bt_averaged_loglik(both, law$residual, law$loadings, law$weights)$values - exact), .005)
+    expect_lt(abs(bt_averaged_loglik(both, law$residual, law$loadings, law$weights, law$search)$values - exact), .005)
     student <- bt_effect_loglik(y, "student", matrix(0, 2, 1), matrix(1, 2), parameters = list(sigma = sigma, nu = 3))
     for (known in c(FALSE, TRUE)) {
       # the scale of the observations as rows without a power
       normal <- if (known) list(matrix(0, 1, 2), array(1 / sigma, c(1, 2, 1)), c(0, 0))
       law <- bt_effect_law(ratio, array(1, c(1, 2, 1)), normal[[1]], normal[[2]], normal[[3]])
-      expect_lt(abs(bt_averaged_loglik(student, law$residual, law$loadings, law$weights)$values - exact), .005)
+      expect_lt(abs(bt_averaged_loglik(student, law$residual, law$loadings, law$weights, law$search)$values - exact), .005)
     }
   }
   # A likelihood that is zero for one sign, and one that is zero everywhere
@@ -330,7 +333,7 @@ test_that("second peaks of one effect are found in any units and for any mixture
     law <- bt_effect_law(function(mean, step) density(mean + step), array(scale, c(1, k, 1)), if (length(rows)) matrix(0, 1, length(rows)),
                          if (length(rows)) array(rows, c(1, length(rows), 1)), if (length(rows)) c(if (known) rep(0, k), if (!is.null(normal)) 1))
     value <- bt_averaged_loglik(function(z, draw) rowSums(density(scale * matrix(z, nrow(z), k))) + if (is.null(normal)) 0 else stats::dnorm(z[, 1], 0, normal, log = TRUE),
-                                law$residual, law$loadings, law$weights)
+                                law$residual, law$loadings, law$weights, law$search)
     expect_lt(abs(value$values - reference(y, sigma, normal) + k * log(scale)), 1e-4)
   }
   check(c(-2, 2.1), .1, known = TRUE)
@@ -346,7 +349,7 @@ test_that("second peaks of one effect are found in any units and for any mixture
   average <- function(loadings) {
     density <- function(x) stats::dt((rep(c(-4, 4), each = nrow(x)) - x) / .1, 3, log = TRUE)
     law <- bt_effect_law(function(mean, step) density(mean + step), loadings, matrix(0, n, 2), loadings / .1, c(0, 0))
-    bt_averaged_loglik(function(z, draw) rowSums(density(matrix(loadings[draw, , 1] * z[, 1] + loadings[draw, , 2] * z[, 2], ncol = 2))), law$residual, law$loadings, law$weights)$values
+    bt_averaged_loglik(function(z, draw) rowSums(density(matrix(loadings[draw, , 1] * z[, 1] + loadings[draw, , 2] * z[, 2], ncol = 2))), law$residual, law$loadings, law$weights, law$search)$values
   }
   one <- average(loadings)
   loadings[n, 2, 2] <- -.8
@@ -381,7 +384,7 @@ test_that("a rare joint region of several effects is not missed", {
     for (i in 1:4) value[, i] <- -log1p(-.84 * below(mean[, i] + step[, i]) * apply(below(mean[, -i]), 1, prod))
     value
   }, .2 * loadings, matrix(0, n, 4), 10 * loadings, rep(0, 4))
-  value <- bt_averaged_loglik(function(z, draw) -log1p(-.84 * apply(below(.2 * z), 1, prod)), law$residual, law$loadings, law$weights)
+  value <- bt_averaged_loglik(function(z, draw) -log1p(-.84 * apply(below(.2 * z), 1, prod)), law$residual, law$loadings, law$weights, law$search)
   expect_lt(abs(mean(value$values) - exact), .003)
   expect_lt(mean(abs(value$values - exact) > .05), .01)
 
@@ -397,7 +400,7 @@ test_that("a rare joint region of several effects is not missed", {
   law <- bt_effect_law(informed, .2 * loadings, matrix(0, n, 8), rows, rep(0:1, each = 4))
   value <- bt_averaged_loglik(function(z, draw) {
     rowSums(stats::dnorm(1.4 * z, log = TRUE)) - log1p(-.95 * apply(below(.2 * z), 1, prod))
-  }, law$residual, law$loadings, law$weights)
+  }, law$residual, law$loadings, law$weights, law$search)
   exact <- log(sum(.95^(0:800) * vapply(0:800, function(j) sum(stats::dnorm(z) * stats::dnorm(1.4 * z) * .005 * below(.2 * z)^j), 0)^4))
   expect_lt(abs(mean(value$values) - exact), .003)
   expect_lt(mean(abs(value$values - exact) > .05), .01)
@@ -410,11 +413,12 @@ test_that("a rare joint region of several effects is not missed", {
       for (i in 1:4) value[, i] <- -log1p(-size * below(mean[, i] + step[, i]) * apply(below(mean[, -i]), 1, prod))
       value
     }
-    law <- bt_effect_law(joint, .2 * loadings[some, , ], matrix(0, 200, 8), rows[some, , ], rep(0:1, each = 4), starts = matrix(-.2, 200, 4))
+    region <- function(mean, step) .1 * (1 / (1 - size) - 1) * log(below(mean + step))
+    law <- bt_effect_law(list(joint, region), .2 * loadings[some, , ], matrix(0, 200, 8), rows[some, , ], rep(0:1, each = 4))
     expect_identical(ncol(law$weights), 2L)
     value <- bt_averaged_loglik(function(z, draw) {
       rowSums(stats::dnorm(1.4 * z, log = TRUE)) - log1p(-size * apply(below(.2 * z), 1, prod))
-    }, law$residual, law$loadings, law$weights)
+    }, law$residual, law$loadings, law$weights, law$search)
     grid  <- seq(-8, 8, by = .02)
     term  <- stats::dnorm(grid) * stats::dnorm(1.4 * grid) * .02
     factor <- below(.2 * grid)
@@ -427,7 +431,41 @@ test_that("a rare joint region of several effects is not missed", {
     expect_lt(abs(mean(value$values) - exact), .002)
     expect_lt(max(abs(value$values - exact)), .05)
   }
-  expect_error(bt_effect_law(joint, .2 * loadings, starts = matrix(0, n, 3)), "'starts'", class = "bt_invalid_model")
+  expect_error(bt_effect_law(list(joint, 1), .2 * loadings), "'ratio'", class = "bt_invalid_model")
+})
+
+test_that("separate peaks of Student observations are found", {
+  density <- function(y, x, sd, df) rowSums(vapply(y, function(value) stats::dt((value - x) / sd, df, log = TRUE) - log(sd), 0 * x))
+  # One effect, in both directions: peaks that are narrow, far away and close to each other
+  cases <- list(list(rep(c(-1, 1.05), each = 15), .02, 3), list(rep(c(-2, 2.1), each = 6), .01, 3), list(rep(c(-6.8, 7), each = 6), .1, 3), list(rep(c(-.9, 1.1), each = 20), .2, 4))
+  for (case in cases) for (sign in c(-1, 1)) {
+    y <- case[[1]]
+    own <- function(x) density(y, x, case[[2]], case[[3]])
+    law <- bt_effect_law(function(mean, step) own(mean[, 1] + step[, 1]) |> matrix(ncol = 1), array(sign, c(2, 1, 1)),
+                         matrix(0, 2, 1), array(sign / case[[2]], c(2, 1, 1)), 0)
+    value <- bt_averaged_loglik(function(z, draw) own(sign * z[, 1]), law$residual, law$loadings, law$weights, law$search)$values
+    grid  <- seq(-9, 9, by = case[[2]] / 20)
+    term  <- own(grid) + stats::dnorm(grid, log = TRUE)
+    exact <- max(term) + log(sum(exp(term - max(term))) * case[[2]] / 20)
+    expect_lt(max(abs(value - exact)), 1e-4)
+  }
+
+  # Two effects with two peaks each. The likelihood is a product, so the average is a sum.
+  y <- list(rep(c(-1.5, 1.6), each = 5), rep(c(-1, 1.3), each = 4))
+  each <- function(x) cbind(density(y[[1]], x[, 1], .2, 3), density(y[[2]], x[, 2], .2, 3))
+  grid  <- seq(-9, 9, by = .005)
+  exact <- sum(log(colSums(exp(each(cbind(grid, grid))) * stats::dnorm(grid) * .005)))
+  draws <- 100L
+  law <- bt_effect_law(function(mean, step) each(mean + step), aperm(array(diag(2), c(2, 2, draws)), c(3, 1, 2)),
+                       matrix(0, draws, 2), aperm(array(diag(2) / .2, c(2, 2, draws)), c(3, 1, 2)), c(0, 0))
+  expect_true(law$search)
+  value <- bt_averaged_loglik(function(z, draw) rowSums(each(z)), law$residual, law$loadings, law$weights, law$search)$values
+  expect_lt(max(abs(value - exact)), .1)
+  expect_lt(abs(mean(value) - exact), .01)
+
+  # A log-concave likelihood of several effects needs no search.
+  count <- function(mean, step) matrix(stats::dpois(3, exp(mean + step), log = TRUE), nrow(mean))
+  expect_false(bt_effect_law(count, array(diag(2), c(1, 2, 2)))$search)
 })
 
 test_that("the normal law recovers from a mean far from the likelihood", {
@@ -456,7 +494,7 @@ test_that("the normal law recovers from a mean far from the likelihood", {
     joint  <- bt_effect_loglik(y, case$family, matrix(center, 10, 1), design, size = case$size)
     for (passes in 19:20) {
       law <- bt_effect_law(function(mean, step) single(mean + step), array(design, c(1, 10, 2)), passes = passes)
-      expect_lt(abs(bt_averaged_loglik(joint, law$residual, law$loadings, law$weights)$values - exact), .02)
+      expect_lt(abs(bt_averaged_loglik(joint, law$residual, law$loadings, law$weights, law$search)$values - exact), .02)
     }
   }
   expect_error(bt_effect_law(ratio, array(1, c(1, 120, 1)), passes = 1.5), "'passes'", class = "bt_invalid_model")
@@ -534,4 +572,14 @@ test_that("normal rows with shared effects have the density and law of their cov
   expect_error(bt_normal_effects(residual, loadings)(sd, 1:3), "evaluations by rows", class = "bt_invalid_model")
   expect_error(bt_normal_effects(residual, loadings)(sd, draw + 1), "'draw'", class = "bt_invalid_model")
   expect_error(bt_normal_effects(residual, loadings, 6), "'rows'", class = "bt_invalid_model")
+})
+
+test_that("normal rows with a large common effect keep their precision", {
+  # Sums of squares at the effect zero are 10^10 times larger than the result.
+  e <- 1e5 + c(.1, -.2, .3)
+  value <- bt_normal_effects(matrix(e, 1), array(1e5, c(1, 3, 1)))(matrix(1, 1, 3))$log_lik
+  m <- mean(e)
+  exact <- sum(stats::dnorm(e, m, log = TRUE)) + .5 * log(2 * pi / 3) + stats::dnorm(m, 0, sqrt(1e10 + 1 / 3), log = TRUE)
+  expect_lt(abs(value - exact), 1e-4)
+  expect_error(bt_normal_effects(matrix(e, 1), array(1e5, c(1, 3, 1)))(matrix(Inf, 1, 3)), "finite", class = "bt_invalid_model")
 })

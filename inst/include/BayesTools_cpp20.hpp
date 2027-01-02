@@ -418,13 +418,17 @@ inline int echelon_rows(std::vector<double>& a, std::vector<double>& error, cons
       if (x[column] == 0.) continue;
       const double f = x[column] / p[column];
       const double fe = (std::fabs(std::fma(f, p[column], -x[column])) + xe[column] + std::fabs(f) * pe[column]) /
-        (std::fabs(p[column]) * (1. - 1e-3));
+        (std::fabs(p[column]) - pe[column]);
       for (int q = 0; q < k; ++q) if (!used[q]) {
         const double product = f * p[q], sum = x[q] - product, moved = sum - x[q];
         // the errors of the product and the sum, which are zero for equal rows
         const double lost = std::fabs(std::fma(f, p[q], -product)) + std::fabs((x[q] - (sum - moved)) - (product + moved));
         xe[q] = (xe[q] + lost + fe * std::fabs(p[q]) + std::fabs(f) * pe[q] + fe * pe[q]) * (1. + 4. * eps);
-        x[q] = std::fabs(sum) <= xe[q] ? 0. : sum;
+        if (std::fabs(sum) <= xe[q]) {
+          // The entry is zero, or nearly so within twice its bound.
+          xe[q] += std::fabs(sum);
+          x[q] = 0.;
+        } else x[q] = sum;
       }
       x[column] = 0.;
     }

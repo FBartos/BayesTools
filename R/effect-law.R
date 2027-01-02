@@ -32,9 +32,11 @@
 #'    several results. \eqn{L} then lacks a direction. Therefore \eqn{r} more rows with the power zero span all \eqn{w_i} and \eqn{m_j}. If several effects
 #'    change a location, each has the length of the largest projection of a \eqn{w_i} with the power zero, or one without such rows. For a single effect
 #'    it has the length of the largest projection of any \eqn{w_i}, and at least eight without rows with the power zero, which is a step of less than .09 SDs of the effect.
-#' 6. The updates find one region. For each of `starts` they run again, where the first update puts the other locations at the start instead of their
-#'    means. If \eqn{f} changes only if all \eqn{x_j} are in a region, the terms then keep the law there. Each law has its own rows and column of
-#'    powers. A single effect gets its distribution \eqn{N(0,1)} as one more law, so that `.line_average()` looks for peaks over its whole range.
+#' 6. The updates find one region. Further functions in `ratio` replace \eqn{f} by others that are large only in another region, and each gives a law with its own rows and
+#'    column of powers.
+#' 7. The law of \eqn{z} has one peak if \eqn{l} is log-concave. The five nodes of all updates show where it is not: the slopes of \eqn{f} between neighboring nodes, with the
+#'    curvature of \eqn{l_0} along \eqn{m_j}, increase. If a slope increases at any draw and row, or if a draw has a single effect, the result has `search = TRUE` for
+#'    `bt_averaged_loglik()`. An increase between the nodes that they do not show is missed.
 #'
 #' @section What must not change:
 #' An average over the effects must not depend on this law apart from its numerical error. The law must not decide which effects are averaged.
@@ -45,7 +47,7 @@
 #' @section Checks:
 #' `tests/testthat/test-averaged-loglik.R`
 #'
-#' @param ratio,loadings,residual,rows,weights,passes,starts Arguments of `bt_effect_law()`.
+#' @param ratio,loadings,residual,rows,weights,passes Arguments of `bt_effect_law()`.
 #' @return Residuals and loadings of the rows.
 #' @name bt_effect_law
 #' @noRd
@@ -61,6 +63,8 @@ NULL
 #'   normal part in `residual` and `rows`. Terms that do not depend on `step` can be omitted. If each location has its own observations, a function
 #'   `log_lik` from [bt_effect_loglik()] gives it as `function(mean, step) log_lik(mean + step)`. Its `design` is then the identity matrix in the rows of
 #'   each location (see the examples), not the design of the shared effects.
+#'   A list of functions gives one normal law for each. The first has the likelihood. Use others for regions that the likelihood favors only if several rows are in them, for example where
+#'   no result of a study is published: functions that are large in this region and decrease smoothly outside of it.
 #' @param loadings An array of draws by rows by effects: the change of the location of a row with an effect.
 #' @param residual,rows,weights The normal part of the likelihood as independent rows with unit variance: matrix of
 #'   outcomes minus their means without the effects, an array with their loadings, and their powers. They can have another number of rows.
@@ -68,11 +72,9 @@ NULL
 #'   for observations whose law is narrower than the effects, such as Student-t ones with a small scale: their loadings divided by this scale. Without such rows, a
 #'   single effect has first nodes less than .09 SDs of the effect apart, which miss much narrower peaks.
 #' @param passes The largest number of updates. They stop earlier if the approximation is stable.
-#' @param starts Locations in a region that the likelihood favors only if several rows are in it, for example where no result of a study is
-#'   published: a matrix of draws by rows like `mean`, or a list of them. Missing values keep the mean of a row. Each gives one more normal law.
 #'
-#' @returns A list with `residual`, `loadings` and `weights` for [bt_averaged_loglik()]. `weights` is a vector for one normal law, and has one column per law
-#'   for several. The rows with the weight zero keep every effect that changes a location, also if the normal approximation does not depend on it, and the smallest scale of the normal part.
+#' @returns A list with `residual`, `loadings`, `weights` and `search` for [bt_averaged_loglik()]. `weights` is a vector for one normal law, and has one column per law
+#'   for several. `search` is `TRUE` for a single effect and if the likelihood is not log-concave. The rows with the weight zero keep every effect that changes a location, also if the normal approximation does not depend on it, and the smallest scale of the normal part.
 #' @seealso [bt_averaged_loglik()]
 #' @examples
 #' # Counts of six rows that share three effects. Each row has its own location.
@@ -82,9 +84,10 @@ NULL
 #' law <- bt_effect_law(function(mean, step) each(mean + step), loadings)
 #' bt_averaged_loglik(function(z, draw) {
 #'   dpois(y, exp(z %*% t(loadings[1, , ])), log = TRUE) |> matrix(ncol = 6) |> rowSums()
-#' }, law$residual, law$loadings, law$weights)$values
-bt_effect_law <- function(ratio, loadings, residual = NULL, rows = NULL, weights = NULL, passes = 20L, starts = NULL) {
-  if (!is.function(ratio)) .model_stop("Supply 'ratio' as a function of the means and steps.")
+#' }, law$residual, law$loadings, law$weights, law$search)$values
+bt_effect_law <- function(ratio, loadings, residual = NULL, rows = NULL, weights = NULL, passes = 20L) {
+  if (is.function(ratio)) ratio <- list(ratio)
+  if (!is.list(ratio) || !length(ratio) || !all(vapply(ratio, is.function, TRUE))) .model_stop("Supply 'ratio' as a function of the means and steps, or a list of them.")
   size <- dim(loadings)
   if (!is.numeric(loadings) || length(size) != 3L || any(size == 0L) || any(!is.finite(loadings))) {
     .model_stop("Supply 'loadings' as an array of draws by rows by effects.")
@@ -105,11 +108,7 @@ bt_effect_law <- function(ratio, loadings, residual = NULL, rows = NULL, weights
   # Gauss-Hermite nodes of the standard normal and the logarithms of their weights
   nodes <- c(0, sqrt(5 - sqrt(10)) * c(-1, 1), sqrt(5 + sqrt(10)) * c(-1, 1))
   log_weight <- log(c(8 / 15, rep((7 + 2 * sqrt(10)) / 60, 2L), rep((7 - 2 * sqrt(10)) / 60, 2L)))
-  if (is.matrix(starts)) starts <- list(starts)
-  if (!is.null(starts) && (!is.list(starts) || !all(vapply(starts, function(x) is.numeric(x) && identical(dim(x), size[1:2]) && !any(is.infinite(x)), TRUE)))) {
-    .model_stop("Supply 'starts' as matrices of draws by rows with the locations of a region, and missing values for rows without one.")
-  }
-  laws <- lapply(c(list(NULL), starts), .effect_sites, ratio = ratio, loadings = loadings, residual = residual, rows = rows, weights = weights, passes = passes,
+  laws <- lapply(ratio, .effect_sites, loadings = loadings, residual = residual, rows = rows, weights = weights, passes = passes,
                  nodes = nodes, log_weight = log_weight)
   r <- size[3L]
   basis  <- .effect_basis(list(rows, loadings))
@@ -134,18 +133,25 @@ bt_effect_law <- function(ratio, loadings, residual = NULL, rows = NULL, weights
   }
   law_of <- rep(seq_len(length(laws) + 1L), each = r)
   powers <- outer(law_of, seq_along(laws), `==`) + 0
-  # The distribution of a single effect is a law of its own, so that its average looks for peaks everywhere.
-  if (any(single)) powers <- cbind(powers, 0)
-  list(residual = cbind(do.call(cbind, lapply(laws, `[[`, 1L)), matrix(0, size[1L], r)), loadings = out, weights = if (ncol(powers) > 1L) powers else powers[, 1L])
+  list(residual = cbind(do.call(cbind, lapply(laws, `[[`, 1L)), matrix(0, size[1L], r)), loadings = out, weights = if (ncol(powers) > 1L) powers else powers[, 1L],
+       search = any(single) || laws[[1L]][[4L]])
 }
 
-# Updates of one normal law. `start` has the locations of the other rows at the first update.
+# Updates of one normal law. The last element of the result shows a likelihood that is not log-concave.
 # See `bt_effect_law()` for the model and derivation.
-.effect_sites <- function(start, ratio, loadings, residual, rows, weights, passes, nodes, log_weight) {
+.effect_sites <- function(ratio, loadings, residual, rows, weights, passes, nodes, log_weight) {
   size <- dim(loadings)
   lambda <- nu <- matrix(0, size[1L], size[2L])
   size_of_sites <- rowSums(loadings^2, dims = 2L)
   law <- function(summary) .Call(C_bt_effect_law, rows, residual, weights, loadings, lambda, nu, summary)
+  # The curvature of the normal part along the effects that change the location of a row
+  curvature <- 0
+  for (i in which(weights > 0)) {
+    own <- 0
+    for (k in seq_len(size[3L])) own <- own + matrix(loadings[, , k], size[1L]) * rows[, i, k]
+    curvature <- curvature + weights[i] * (own / size_of_sites)^2
+  }
+  convex <- FALSE
   state <- law(FALSE)
   for (pass in seq_len(passes)) {
     mean <- state[[1L]]
@@ -154,9 +160,8 @@ bt_effect_law <- function(ratio, loadings, residual = NULL, rows = NULL, weights
     lambda <- lambda * state[[3L]]
     nu <- nu * state[[3L]]
     before <- list(lambda, nu)
-    at <- if (pass > 1L || is.null(start)) mean else ifelse(is.na(start), mean, start)
     values <- lapply(nodes, function(node) {
-      value <- ratio(at, mean - at + node * sd)
+      value <- ratio(mean, node * sd)
       if (!is.numeric(value) || !identical(dim(value), dim(sd))) .model_stop("'ratio' needs a matrix of draws by rows, like 'mean' and 'step'.")
       value
     })
@@ -164,6 +169,12 @@ bt_effect_law <- function(ratio, loadings, residual = NULL, rows = NULL, weights
       step <- nodes[k] * sd
       values[[k]] - nu * step + lambda * (mean * step + .5 * step^2) + log_weight[k]
     })
+    if (!convex) {
+      whole <- lapply(seq_along(nodes), function(k) values[[k]] - .5 * curvature * (nodes[k] * sd)^2)
+      slopes <- Map(function(i, j) (whole[[j]] - whole[[i]]) / (nodes[j] - nodes[i]), c(4L, 2L, 1L, 3L), c(2L, 1L, 3L, 5L))
+      rise <- pmax(slopes[[2L]] - slopes[[1L]], slopes[[3L]] - slopes[[2L]], slopes[[4L]] - slopes[[3L]])
+      convex <- any(rise > 1e-6 * (1 + abs(whole[[1L]])), na.rm = TRUE)
+    }
     largest <- do.call(pmax, terms)
     total <- first <- second <- 0
     for (k in seq_along(nodes)) {
@@ -200,7 +211,7 @@ bt_effect_law <- function(ratio, loadings, residual = NULL, rows = NULL, weights
     }
     if (pass > 1L && all(abs(state[[1L]] - mean) <= .1 * sqrt(state[[2L]]))) break
   }
-  law(TRUE)
+  c(law(TRUE), convex)
 }
 
 # Normal rows with shared effects.
@@ -217,7 +228,8 @@ bt_effect_law <- function(ratio, loadings, residual = NULL, rows = NULL, weights
 #' @section Derivation:
 #' 1. \eqn{M=I+\sum_js_j^{-2}m_jm_j^\top=LL^\top} is the precision of \eqn{z} given \eqn{e} and \eqn{b=\sum_js_j^{-2}m_je_j} its linear term.
 #' 2. The integral over \eqn{z} is
-#'    \deqn{\log p(e)=\sum_j\log N(e_j;0,s_j^2)+\tfrac12|L^{-1}b|^2-\log|L|.}
+#'    \deqn{\log p(e)=\sum_j\log N(e_j;m_j^\top c,s_j^2)-\tfrac12|c|^2-\log|L|,\qquad c=M^{-1}b.}
+#'    The sums of squares are taken at the mean \eqn{c} of \eqn{z}. Those at \eqn{z=0} can be much larger than the result and cancel.
 #' 3. \eqn{x_j} has the mean \eqn{(L^{-1}m_j)^\top L^{-1}b} and the variance \eqn{|L^{-1}m_j|^2}.
 #'
 #' @section What must not change:
@@ -265,10 +277,11 @@ bt_normal_effects <- function(residual, loadings, rows = seq_len(ncol(residual))
   rows <- as.integer(rows)
   function(sd, draw = seq_len(size[1L])) {
     if (!is.numeric(draw) || any(!draw %in% seq_len(size[1L]))) .model_stop("Supply 'draw' as rows of 'residual'.")
-    if (!is.matrix(sd) || !is.numeric(sd) || !identical(dim(sd), c(length(draw), size[2L])) || anyNA(sd) || any(sd <= 0)) {
-      .model_stop("Supply 'sd' as a matrix of positive SDs, evaluations by rows.")
+    if (!is.matrix(sd) || !is.numeric(sd) || !identical(dim(sd), c(length(draw), size[2L])) || any(!is.finite(sd)) || any(sd <= 0)) {
+      .model_stop("Supply 'sd' as a matrix of positive finite SDs, evaluations by rows.")
     }
     out <- .Call(C_bt_normal_effects, residual, loadings, sd + 0, as.integer(draw), rows)
+    if (anyNA(out[[1L]])) .model_stop("The SDs are too small relative to the effects for the likelihood of the rows.", "bt_quadrature_unavailable")
     list(log_lik = out[[1L]], mean = out[[2L]], variance = out[[3L]])
   }
 }

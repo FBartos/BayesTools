@@ -8,7 +8,7 @@ Draw along a fixed `direction` in a scalar or block conditional.
 | Function | `bt::Kernel::line()` in [src/samplers.cpp](../../src/samplers.cpp) |
 | Refers to | [`bt::eval_full_conditional()`](bt__eval_full_conditional.md) |
 | Referred to by | [`bt::Kernel::gaussian()`](bt__Kernel__gaussian.md), [`bt::Kernel::rescale()`](bt__Kernel__rescale.md), [`bt::Kernel::sweep()`](bt__Kernel__sweep.md), [`bt::Kernel::tangent_dir_to_step()`](bt__Kernel__tangent_dir_to_step.md) |
-| Name also occurs in | `.bt_boundary_guides()`, `.bt_build_gg_layers()`, `.bt_layer_x_extent()`, `.bt_prepare_overlay_layers()`, `.bt_render_base()`, `bt_prepare_plot.bt_law()`, `bt_resolve_layout()`, `bt_total_budget_plan()`, `combine_plots()`, `print.bt_table()`, `src/budget_sweep.h`, `src/effect-moves.cpp`, `src/gaussian-average.cpp`, `src/gaussian_joint.h`, `src/mode-jumps.cpp`, `src/polya_gamma.h`, `src/row_updates.h`, `src/samplers.cpp` |
+| Name also occurs in | `.bt_boundary_guides()`, `.bt_build_gg_layers()`, `.bt_layer_x_extent()`, `.bt_prepare_overlay_layers()`, `.bt_render_base()`, `.further_peaks()`, `bt_prepare_plot.bt_law()`, `bt_resolve_layout()`, `bt_total_budget_plan()`, `combine_plots()`, `print.bt_table()`, `src/budget_sweep.h`, `src/effect-moves.cpp`, `src/gaussian-average.cpp`, `src/gaussian_joint.h`, `src/mode-jumps.cpp`, `src/polya_gamma.h`, `src/row_updates.h`, `src/samplers.cpp` |
 
 ## Model and estimand of the line slice
 

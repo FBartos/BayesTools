@@ -761,6 +761,7 @@ NULL
 #' `raw_column_names` and the promoted indicator axes in `promoted`.
 #'
 #' `bt_design_at()` returns a numeric matrix in the same column order.
+#' `bt_design_rounding()` returns a matrix of bounds of the rounding error of these entries.
 #' `bt_design_levels()` returns a data frame with the levels of the categorical
 #' predictors at each row of `newdata`, including those that are calls. A value
 #' without a level in the training data is missing, but an unknown label of a
@@ -817,6 +818,7 @@ NULL
 #' groups <- bt_design(~ cut(x, c(0, 4, 8)), d)
 #' bt_design_levels(groups, data.frame(x = c(2, 6, 10)))
 #' all.equal(raw$matrix %*% bt_basis(design), design$matrix)
+#' max(bt_design_rounding(design, d))
 #' @aliases design
 #' @rdname design
 #' @order 1
@@ -960,6 +962,73 @@ bt_design_levels <- function(design, newdata) {
   .design_single(design)
   .design_data(newdata)
   .design_levels(design, newdata, names(design$levels))
+}
+
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Rounding error of a design matrix
+#'
+#' Bounds the rounding error of each entry, to tell which rows are linearly dependent.
+#'
+#' @section Model and estimand of the rounding error:
+#' Entry \eqn{(i,j)} of the matrix is a product \eqn{\prod_va_v} over the predictors \eqn{v} of its term. The result is a bound \eqn{E_{ij}} of its
+#' distance from the product for exact values of the predictors. The means and SDs of `bt_design()` are constants of the design and have no error.
+#'
+#' @section Derivation:
+#' 1. Let \eqn{\epsilon=2^{-52}}. A numeric predictor enters as \eqn{a=(x-\bar x)/s}. The subtraction and the division are wrong by at most \eqn{\epsilon|a|}. A value such
+#'    as .1 is not a number of the computer and is itself rounded, which adds \eqn{\epsilon|x|/s}. Whole numbers are exact. The bound is
+#'    \deqn{e=2\epsilon|a|+4\epsilon|x|/s,}
+#'    without the first part if \eqn{\bar x=0} and \eqn{s=1}, and without the second part for whole numbers. The larger constants allow for values that were computed.
+#' 2. The columns of a call with several operations, such as `poly(x, 2)`, get \eqn{16\epsilon\max_i|x_i|/s} in place of \eqn{4\epsilon|x|/s}.
+#' 3. Whole numbers in a contrast matrix are exact. Other contrasts have \eqn{e=2\epsilon|a|}.
+#' 4. A product has the bound \eqn{E\leftarrow E|a|+|A|e+Ee+\epsilon|Aa|}, where \eqn{A} is the product so far. The last part is left out if \eqn{A} and \eqn{a} are whole.
+#'
+#' @section What must not change:
+#' An entry without an error must have the bound zero, so that no difference between rows is lost because it is small.
+#'
+#' @section Checks:
+#' `tests/testthat/test-design.R`
+#'
+#' @param design,newdata Arguments of `bt_design_rounding()`.
+#' @return A matrix of bounds.
+#' @name bt_design_rounding
+#' @noRd
+NULL
+
+#' @rdname design
+#' @order 2
+bt_design_rounding <- function(design, newdata) {
+
+  .design_check(design)
+  .design_single(design)
+  .design_data(newdata)
+  eps <- .Machine$double.eps
+  whole <- function(x) x == round(x)
+  inputs <- .design_inputs(design$variables, design$transforms, newdata)
+  total <- matrix(1, nrow(newdata), length(design$ids))
+  error <- 0 * total
+  for (v in design$variables) {
+    rank   <- design$columns[, v]
+    active <- which(rank != 0L)
+    if (is.null(design$levels[[v]])) {
+      columns <- design$numeric[[v]][rank[active]]
+      x <- matrix(as.double(inputs[[v]]), nrow(newdata))[, rank[active], drop = FALSE]
+      center <- rep(design$center[columns], each = nrow(x))
+      scale  <- rep(design$scale[columns], each = nrow(x))
+      values <- (x - center) / scale
+      size   <- if (is.null(design$transforms[[v]])) 4 * abs(x) else 16 * rep(apply(abs(x), 2L, max), each = nrow(x))
+      own    <- eps * (2 * abs(values) * (center != 0 | scale != 1) + size / scale * !whole(x))
+    } else {
+      rows   <- match(as.character(inputs[[v]]), design$levels[[v]])
+      values <- design$contrasts[[v]][rows, rank[active], drop = FALSE]
+      own    <- 2 * eps * abs(values) * !whole(values)
+    }
+    last <- total[, active, drop = FALSE]
+    now  <- last * values
+    error[, active] <- error[, active, drop = FALSE] * (abs(values) + own) + abs(last) * own + eps * abs(now) * !(whole(last) & whole(values))
+    total[, active] <- now
+  }
+  error
 }
 
 # See `bt_design_levels()` for the levels at new rows.

@@ -22,8 +22,10 @@ $`\epsilon_j\sim N(0,s_j^2)`$. The results are $`\log p(e)`$ without $`z`$, and 
 **Step 2.** The integral over $`z`$ is
 
 ```math
-\log p(e)=\sum_j\log N(e_j;0,s_j^2)+\tfrac12|L^{-1}b|^2-\log|L|.
+\log p(e)=\sum_j\log N(e_j;m_j^\top c,s_j^2)-\tfrac12|c|^2-\log|L|,\qquad c=M^{-1}b.
 ```
+
+The sums of squares are taken at the mean $`c`$ of $`z`$. Those at $`z=0`$ can be much larger than the result and cancel.
 
 **Step 3.** $`x_j`$ has the mean $`(L^{-1}m_j)^\top L^{-1}b`$ and the variance $`|L^{-1}m_j|^2`$.
 

@@ -17,6 +17,7 @@
 - Integrate normal effects out of normal observations with SDs that depend on other effects using `bt_normal_effects()`.
 - Score observations given the others that share a normal effect using `bt_deleted_loglik()`.
 - Return the factor levels of a design at new data using `bt_design_levels()`.
+- Bound the rounding errors of a design using `bt_design_rounding()`.
 - `random_new_levels()` and the argument `new_levels` of `prior_random()` and `random_block()` are removed.
 - Evaluate exact prior densities and probabilities for random-share ordered-level contrasts.
 - Fit Gaussian mixed models with integrated group effects using `bt_gaussian()`.

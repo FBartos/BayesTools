@@ -37,11 +37,12 @@ h=\min\{.84P^{-1/2},.7/\max_i|w_i|\}.
 ```
 
 `.line_sums()` adds nodes on each side until every integrand decreases and is below $`e^{-20}`$ of its maximum. Further peaks beyond a deeper
-valley would be missed. More columns of `weights` than likelihoods announce them, and `.line_average()` then also looks at 150 points within 6.5 SDs of each
-further working law. If one is not negligible the nodes extend to it.
+valley would be missed. With `search` `.line_peaks()` first evaluates the integrand over $`\pm6.5`$ and
+6.5 SDs around each working law at the distance $`1/\max_i|w_i|`$, or the smallest SD of a law, and refines every largest value between two others. The nodes extend to all peaks within
+$`e^{-20}`$ of the largest, and $`h`$ is at most .84 times the distance at which the narrowest of them is lower by one half.
 The even and the odd nodes are two rules with the step $`2h`$. `.line_average()` halves $`h`$ while the logarithms of the two sums
 differ by more than .01, at most 12 times, and half of this difference is the returned error. The two rules can agree by chance if the step is
-wider than the peaks of the likelihood. Therefore the rows have to contain the scale of the narrowest observation, and with further laws the rules have to
+wider than the peaks of the likelihood. Therefore the rows have to contain the scale of the narrowest observation, and after a search the rules have to
 agree for two steps in a row.
 
 **Step 3.** Several effects: $`w_i^\top z`$ depends on the projection of $`z`$ on the span of the rows. `.effect_basis()` has its
@@ -70,7 +71,15 @@ near their distribution, and the first nodes are 512. They are 1024 if it leaves
 Such a row stands for a deleted estimate that is published with others, and its publication probability can change within a small part of this width.
 Before that, a law with few effective nodes gets the weighted moments of the nodes for its likelihood.
 Many nodes do not replace a law in a rare region that holds a relevant part of the average. Columns of `weights` beyond the likelihoods add such laws
-$`q_m`$, which [`bt_effect_law()`](bt_effect_law.md) finds from its `starts`. Laws of a draw that are nearly equal (`.same_law()`) count once.
+$`q_m`$, one for each further function in the `ratio` of [`bt_effect_law()`](bt_effect_law.md). Their mass is about $`e^{l_s(c_m)}\varphi(c_m)|L_m|`$. A law with less than
+$`e^{-10}`$ of the largest mass in every column adds no nodes at this draw, which changes the nodes but not the average. Laws of a draw that are nearly equal (`.same_law()`)
+count once. With further laws all components have $`n`$ nodes and the limit of the error is .015, because the edges between the regions are steep.
+
+**Step 4.** With `search` `.further_peaks()` looks along lines through the center of the first law, at the distance of the scale of the rows
+without a power: along the directions of the effects and the principal axes of the covariance of this law. `.climb()` follows each peak to its top with Newton steps, whose slopes and curvatures are differences of the likelihood. The normal law at the top,
+with a precision of at least one in every direction, is a further law $`q_m`$ of this draw unless it is one of the others or its mass is below $`e^{-8}`$ of the one of the first law.
+Lines through each new peak are searched in the same way until there are no others. More than 64 peaks at a draw are an error of class `bt_quadrature_unavailable`.
+A peak that none of these lines meets is not found.
 
 ## What must not change
 

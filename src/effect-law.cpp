@@ -224,7 +224,7 @@ extern "C" SEXP bt_normal_effects(SEXP residual, SEXP loadings, SEXP sd, SEXP dr
   double *value = REAL(VECTOR_ELT(out, 0)), *mean = REAL(VECTOR_ELT(out, 1)), *variance = REAL(VECTOR_ELT(out, 2));
   const double *y = REAL(residual), *l = REAL(loadings), *s = REAL(sd);
   {
-    std::vector<double> a, b(r), x(r);
+    std::vector<double> a, b(r), x(r), mode(r);
     for (int e = 0; e < n; ++e) {
       const int i = INTEGER(draw)[e] - 1;
       const double *own = l + static_cast<R_xlen_t>(r) * k * i, *left = y + static_cast<R_xlen_t>(k) * i;
@@ -233,17 +233,31 @@ extern "C" SEXP bt_normal_effects(SEXP residual, SEXP loadings, SEXP sd, SEXP dr
       double total = -.5 * k * std::log(2. * M_PI);
       for (int j = 0; j < k; ++j) {
         const double* m = own + static_cast<size_t>(j) * r;
-        const double scale = s[e + static_cast<R_xlen_t>(n) * j], z = left[j] / scale;
-        total -= std::log(scale) + .5 * z * z;
+        const double scale = s[e + static_cast<R_xlen_t>(n) * j];
+        total -= std::log(scale);
         add_square(a, m, 1. / (scale * scale), r);
-        const double f = z / scale;
+        const double f = left[j] / scale / scale;
         for (int h = 0; h < r; ++h) b[h] += f * m[h];
       }
       for (int h = 0; h < r; ++h) a[static_cast<size_t>(h) * r + h] += 1.;
       const bool ok = factorize(a, r);
       if (ok) {
         forward(a, b.data(), r);
-        for (int h = 0; h < r; ++h) total += .5 * b[h] * b[h] - std::log(a[static_cast<size_t>(h) * r + h]);
+        // The sum of squares at the mean of the effects. The one without the effects can be much larger and would cancel.
+        for (int h = r - 1; h >= 0; --h) {
+          double rest = b[h];
+          for (int g = h + 1; g < r; ++g) rest -= a[static_cast<size_t>(h) * r + g] * mode[g];
+          mode[h] = rest / a[static_cast<size_t>(h) * r + h];
+          total -= .5 * mode[h] * mode[h] + std::log(a[static_cast<size_t>(h) * r + h]);
+        }
+        double squares = 0.;
+        for (int j = 0; j < k; ++j) {
+          double z = left[j];
+          for (int h = 0; h < r; ++h) z -= own[static_cast<size_t>(j) * r + h] * mode[h];
+          z /= s[e + static_cast<R_xlen_t>(n) * j];
+          squares += z * z;
+        }
+        total -= .5 * squares;
       }
       value[e] = ok ? total : NA_REAL;
       for (int j = 0; j < q; ++j) {
