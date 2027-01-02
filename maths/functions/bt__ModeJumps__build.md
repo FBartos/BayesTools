@@ -21,8 +21,10 @@ to $`\exp(0.9(\ell_c-\max_k\ell_k))`$.
 1. Count all cells. For unclustered binary gates controlling only real slabs,
    start with the gate open. Count every clustered state separately.
    Exceeding `max_cells` or `max_fits` leaves the jump idle.
-2. Start a real coordinate at its fixed prior location when the prior declares
-   one, otherwise at zero, and an interval at its midpoint. Fit each full cell with
+2. Start an interval at its midpoint, a half-line half a prior scale from its
+   bound and a real coordinate at zero. Use the location of a normal, t,
+   logistic or Laplace prior instead if it is fixed and at least half a prior
+   scale inside the bounds. Fit each full cell with
    [`ModeJumps::fit()`](bt__ModeJumps__fit.md). Obtain reduced fits by
    [`ModeJumps::condition()`](bt__ModeJumps__condition.md) and try refitting the most heavily weighted ones.
    Restore the saved graph.
