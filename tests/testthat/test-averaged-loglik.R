@@ -583,3 +583,81 @@ test_that("normal rows with a large common effect keep their precision", {
   expect_lt(abs(value - exact), 1e-4)
   expect_error(bt_normal_effects(matrix(e, 1), array(1e5, c(1, 3, 1)))(matrix(Inf, 1, 3)), "finite", class = "bt_invalid_model")
 })
+
+test_that("a peak far outside of the distribution of the effect is found", {
+  grid <- seq(-15, 15, by = .002)
+  for (case in list(c(-2, 7.5, .2), c(-1, 7.3, .17), c(-2, 8, .1))) {
+    y <- c(case[1] + .8 * case[3] * seq(-1, 1, length.out = 6), case[2] + .8 * case[3] * seq(-1, 1, length.out = 8))
+    likelihood <- function(z) rowSums(stats::dt(outer(-z, y, `+`) / case[3], 3, log = TRUE))
+    value <- likelihood(grid) - .5 * grid^2
+    exact <- max(value) + log(sum(exp(value - max(value))) * .002) - .5 * log(2 * pi)
+    law <- bt_effect_law(function(mean, step) stats::dt((rep(y, each = nrow(mean)) - mean - step) / case[3], 3, log = TRUE) - stats::dt((rep(y, each = nrow(mean)) - mean) / case[3], 3, log = TRUE),
+                         array(1, c(1, 14, 1)), matrix(0, 1, 1), array(1 / case[3], c(1, 1, 1)), 0)
+    out <- bt_averaged_loglik(function(z, draw) likelihood(z[, 1]), law$residual, law$loadings, law$weights, law$search)
+    expect_lt(abs(out$values - exact), 1e-4)
+  }
+})
+
+test_that("a law that is wide or without nodes does not hide a narrow peak", {
+  y <- rep(c(-.9, 1.1), each = 20) + .08 * seq(-1, 1, length.out = 20)
+  n <- 100
+  student <- function(z) rowSums(stats::dt(outer(-z, y, `+`) / .2, 3, log = TRUE) - log(.2))
+  likelihood <- function(z, draw) student(z[, 1]) + stats::dnorm(0, z[, 2], .02, log = TRUE)
+  grid  <- seq(-8, 8, by = .002)
+  value <- student(grid) - .5 * grid^2
+  exact <- max(value) + log(sum(exp(value - max(value))) * .002) - .5 * log(2 * pi) + stats::dnorm(0, 0, sqrt(1 + .02^2), log = TRUE)
+  ratio <- function(mean, step) stats::dt((rep(y, each = nrow(mean)) - mean - step) / .2, 3, log = TRUE) - stats::dt((rep(y, each = nrow(mean)) - mean) / .2, 3, log = TRUE)
+  loadings <- array(0, c(n, 40, 2))
+  loadings[, , 1] <- 1
+  rows <- array(0, c(n, 2, 2))
+  rows[, 1, 2] <- 1 / .02
+  rows[, 2, 1] <- 1 / .2
+  law <- bt_effect_law(ratio, loadings, matrix(0, n, 2), rows, c(1, 0))
+  expect_true(law$search)
+  for (weights in list(law$weights, cbind(law$weights, 0))) {
+    error <- bt_averaged_loglik(likelihood, law$residual, law$loadings, weights, law$search)$values - exact
+    expect_lt(max(abs(error)), .05)
+    expect_lt(abs(mean(error)), .005)
+  }
+})
+
+test_that("normal effects with proportional loadings in many precise rows keep their accuracy", {
+  set.seed(4)
+  k <- 20000
+  e <- 100 + .01 * stats::rnorm(k)
+  both <- bt_normal_effects(matrix(e, 1), array(rep(c(100, 60), each = k), c(1, k, 2)), 1L)
+  one  <- bt_normal_effects(matrix(e, 1), array(sqrt(100^2 + 60^2), c(1, k, 1)), 1L)
+  for (sd in c(.01, .01001, .01005, .0101)) {
+    a <- both(matrix(sd, 1, k))
+    b <- one(matrix(sd, 1, k))
+    expect_lt(abs(a$log_lik - b$log_lik), 1e-4)
+    expect_equal(c(a$mean, a$variance), c(b$mean, b$variance), tolerance = 1e-6)
+  }
+})
+
+test_that("the curvature of normal rows counts once against several rows that are not log-concave", {
+  y <- rep(c(-1, .85), c(6, 8))
+  n <- 50
+  student <- function(x) stats::dt(x / .1, 3, log = TRUE) - log(.1)
+  loadings <- array(0, c(n, 14, 2))
+  loadings[, , 1] <- 1
+  rows <- array(0, c(n, 4, 2))
+  rows[, 1, 1] <- 1 / .3
+  rows[, 2, 2] <- 1
+  rows[, 3, 1] <- 1 / .1
+  rows[, 4, 2] <- 1
+  residual <- matrix(c(-1 / .3, 0, 0, 0), n, 4, byrow = TRUE)
+  own <- rep(y, each = n)
+  law <- bt_effect_law(function(mean, step) student(own - mean - step) - student(own - mean), loadings, residual, rows, c(1, 1, 0, 0))
+  expect_true(law$search)
+  out <- bt_averaged_loglik(function(z, draw) rowSums(student(outer(-z[, 1], y, `+`))) + stats::dnorm(-1, z[, 1], .3, log = TRUE) + stats::dnorm(0, z[, 2], log = TRUE),
+                            law$residual, law$loadings, law$weights, law$search)$values
+  grid  <- seq(-8, 8, by = .001)
+  value <- rowSums(student(outer(-grid, y, `+`))) + stats::dnorm(-1, grid, .3, log = TRUE) + stats::dnorm(grid, log = TRUE)
+  exact <- max(value) + log(sum(exp(value - max(value))) * .001) + stats::dnorm(0, 0, sqrt(2), log = TRUE)
+  expect_lt(max(abs(out - exact)), .02)
+  # A log-concave likelihood needs no search.
+  counts <- rep(c(0, 3, 8, 1, 2, 4, 0), 2)
+  poisson <- function(x) rep(counts, each = n) * x - exp(x)
+  expect_false(bt_effect_law(function(mean, step) poisson(mean + step) - poisson(mean), loadings, residual, rows, c(1, 1, 0, 0))$search)
+})

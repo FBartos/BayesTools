@@ -25,6 +25,35 @@ bool factorize(std::vector<double>& a, const int r) {
   return true;
 }
 
+// The factor of `factorize()` for the matrix I + AA' and the solution of its forward substitution, from the standardized `rows` and their values, which are
+// rotated into the identity one by one. Returns the sum of squares that is left. See `bt_normal_effects()` in R.
+double rotate(std::vector<double>& a, std::vector<double>& b, std::vector<double>& x, const double* rows, const double* left, const double* sd, const int step, const int k, const int r) {
+  a.assign(static_cast<size_t>(r) * r, 0.);
+  std::fill(b.begin(), b.end(), 0.);
+  for (int h = 0; h < r; ++h) a[static_cast<size_t>(h) * r + h] = 1.;
+  double squares = 0.;
+  for (int j = 0; j < k; ++j) {
+    const double s = sd[static_cast<size_t>(step) * j];
+    for (int h = 0; h < r; ++h) x[h] = rows[static_cast<size_t>(j) * r + h] / s;
+    double y = left[j] / s;
+    for (int h = 0; h < r; ++h) {
+      if (x[h] == 0.) continue;
+      double* ch = a.data() + static_cast<size_t>(h) * r;
+      const double d = std::hypot(ch[h], x[h]), c = ch[h] / d, f = x[h] / d;
+      for (int i = h; i < r; ++i) {
+        const double old = ch[i];
+        ch[i] = c * old + f * x[i];
+        x[i] = c * x[i] - f * old;
+      }
+      const double old = b[h];
+      b[h] = c * old + f * y;
+      y = c * y - f * old;
+    }
+    squares += y * y;
+  }
+  return squares;
+}
+
 void forward(const std::vector<double>& a, double* x, const int r) {
   for (int j = 0; j < r; ++j) {
     const double* cj = a.data() + static_cast<size_t>(j) * r;
@@ -217,6 +246,8 @@ extern "C" SEXP bt_normal_effects(SEXP residual, SEXP loadings, SEXP sd, SEXP dr
       Rf_length(draw) != n || XLENGTH(loadings) != static_cast<R_xlen_t>(N) * k * r) {
     Rf_error("Invalid normal effects input.");
   }
+  for (int e = 0; e < n; ++e) if (INTEGER(draw)[e] < 1 || INTEGER(draw)[e] > N) Rf_error("Invalid normal effects input.");
+  for (int j = 0; j < q; ++j) if (INTEGER(rows)[j] < 1 || INTEGER(rows)[j] > k) Rf_error("Invalid normal effects input.");
   SEXP out = PROTECT(Rf_allocVector(VECSXP, 3));
   SET_VECTOR_ELT(out, 0, Rf_allocVector(REALSXP, n));
   SET_VECTOR_ELT(out, 1, Rf_allocMatrix(REALSXP, n, q));
@@ -224,7 +255,7 @@ extern "C" SEXP bt_normal_effects(SEXP residual, SEXP loadings, SEXP sd, SEXP dr
   double *value = REAL(VECTOR_ELT(out, 0)), *mean = REAL(VECTOR_ELT(out, 1)), *variance = REAL(VECTOR_ELT(out, 2));
   const double *y = REAL(residual), *l = REAL(loadings), *s = REAL(sd);
   {
-    std::vector<double> a, b(r), x(r), mode(r);
+    std::vector<double> a, b(r), x(r), mode(r), size(r);
     for (int e = 0; e < n; ++e) {
       const int i = INTEGER(draw)[e] - 1;
       const double *own = l + static_cast<R_xlen_t>(r) * k * i, *left = y + static_cast<R_xlen_t>(k) * i;
@@ -239,9 +270,14 @@ extern "C" SEXP bt_normal_effects(SEXP residual, SEXP loadings, SEXP sd, SEXP dr
         const double f = left[j] / scale / scale;
         for (int h = 0; h < r; ++h) b[h] += f * m[h];
       }
-      for (int h = 0; h < r; ++h) a[static_cast<size_t>(h) * r + h] += 1.;
-      const bool ok = factorize(a, r);
-      if (ok) {
+      for (int h = 0; h < r; ++h) size[h] = a[static_cast<size_t>(h) * r + h] += 1.;
+      bool ok = factorize(a, r), exact = ok;
+      for (int h = 0; h < r && exact; ++h) exact = a[static_cast<size_t>(h) * r + h] * a[static_cast<size_t>(h) * r + h] > 1e-6 * size[h];
+      if (!exact) {
+        total -= .5 * rotate(a, b, x, own, left, s + e, n, k, r);
+        for (int h = 0; h < r; ++h) total -= std::log(a[static_cast<size_t>(h) * r + h]);
+        ok = std::isfinite(total);
+      } else {
         forward(a, b.data(), r);
         // The sum of squares at the mean of the effects. The one without the effects can be much larger and would cancel.
         for (int h = r - 1; h >= 0; --h) {

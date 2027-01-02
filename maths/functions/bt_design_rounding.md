@@ -17,16 +17,23 @@ distance from the product for exact values of the predictors. The means and SDs 
 
 ## Derivation
 
-**Step 1.** Let $`\epsilon=2^{-52}`$. A numeric predictor enters as $`a=(x-\bar x)/s`$. The subtraction and the division are wrong by at most $`\epsilon|a|`$. A value such
-as .1 is not a number of the computer and is itself rounded, which adds $`\epsilon|x|/s`$. Whole numbers are exact. The bound is
+**Step 1.** Let $`\epsilon=2^{-52}`$, twice the relative error of one operation. A numeric predictor enters as $`a=(x-\bar x)/s`$. The subtraction and the division are wrong by at most $`\epsilon|a|`$. A value such
+as .1 is not a number of the computer and is itself rounded. Its error is taken as $`d=4\epsilon|x|`$, which allows for values that were computed by a few operations. Whole numbers are exact. The bound is
 
 ```math
-e=2\epsilon|a|+4\epsilon|x|/s,
+e=\epsilon|a|+d/s,
 ```
 
-without the first part if $`\bar x=0`$ and $`s=1`$, and without the second part for whole numbers. The larger constants allow for values that were computed.
+without the first part if $`\bar x=0`$ and $`s=1`$.
 
-**Step 2.** The columns of a call with several operations, such as `poly(x, 2)`, get $`16\epsilon\max_i|x_i|/s`$ in place of $`4\epsilon|x|/s`$.
+**Step 2.** For a predictor written as a call, `.transform_error()` follows the errors $`d`$ of the data through its operations. With $`v`$ the result of values $`a,b`$ with errors $`d_a,d_b`$,
+
+```math
+a\pm b:\ d_a+d_b,\qquad ab:\ |a|d_b+|b|d_a+d_ad_b,\qquad a/b:\ (d_a+|v|d_b)/(|b|-d_b),
+```
+
+each plus $`\epsilon|v|`$. Other functions have the change of $`v`$ if their arguments move by their errors, plus $`2\epsilon|v|`$, or $`16\epsilon\max_i|v_i|`$ for the columns of a polynomial or spline
+basis. Thus `I(year - 2000)` has the error of the year, and `I(time^3)` a small one where the time is small. Whole results of exact values are exact.
 
 **Step 3.** Whole numbers in a contrast matrix are exact. Other contrasts have $`e=2\epsilon|a|`$.
 
@@ -34,7 +41,8 @@ without the first part if $`\bar x=0`$ and $`s=1`$, and without the second part 
 
 ## What must not change
 
-An entry without an error must have the bound zero, so that no difference between rows is lost because it is small.
+An entry without an error must have the bound zero, so that no difference between rows is lost because it is small. A predictor that was computed before, such as a column with
+`year - 2000` of fractional years, has a larger error than its values show.
 
 ## Checks
 

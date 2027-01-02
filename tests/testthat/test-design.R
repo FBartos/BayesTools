@@ -289,3 +289,23 @@ test_that("the rounding of a design bounds the error of its entries", {
   rest <- abs(drop(plain$matrix %*% c(1, -1, -1)))
   expect_true(all(rest <= rowSums(bound)) && max(bound) < 1e-14)
 })
+
+test_that("the rounding of a predictor follows its operations", {
+  data <- data.frame(year = 2000 + c(.1, .2, .3, 5), time = c(0, 1, 2, 87600) / 87600, n = 1:4, g = factor(c("a", "b", "a", "b")))
+  bound <- function(formula, ...) bt_design_rounding(bt_design(formula, data, ...), data)
+  # The difference of two years has the rounding of a year, and a power of a small time a small one.
+  year <- bound(~ 0 + I(year - 2000), scale = FALSE, center = FALSE)
+  expect_true(all(abs((data$year - 2000) - c(.1, .2, .3, 5))[1:3] <= year[1:3]) && max(year) < 1e-11)
+  cube <- bound(~ 0 + I(time^3), scale = FALSE, center = FALSE)
+  expect_true(all(cube[2:3] > 0) && all(cube[1:3] < 1e-28))
+  # Whole results of whole numbers are exact.
+  expect_identical(max(bound(~ 0 + I(n^2 - 3 * n), scale = FALSE, center = FALSE)), 0)
+  for (formula in list(~ log(time + 1), ~ poly(year, 2), ~ I(ifelse(n > 2, year / 3, -time)), ~ exp(-time) + sqrt(time), ~ pmin(time, .5) + scale(year), ~ cut(n, c(0, 2, 5)))) {
+    now <- bound(formula)
+    expect_true(all(is.finite(now) & now >= 0) && max(now) < 1e-10)
+  }
+  expect_true(all(bound(~ g, contrast = "treatment", center = "columns")[, 2] > 0))
+  design <- bt_design(~ n + g, data, contrast = "treatment")
+  expect_error(bt_design_rounding(design, data["n"]), class = "BayesTools_design_input")
+  expect_error(bt_design_rounding(design, transform(data, g = "c")), class = "BayesTools_design_level")
+})

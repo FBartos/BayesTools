@@ -394,6 +394,11 @@ inline int echelon_rows(std::vector<double>& a, std::vector<double>& error, cons
   constexpr double eps = std::numeric_limits<double>::epsilon();
   const auto width = static_cast<std::size_t>(k);
   std::vector<char> used(width, 0);
+  // The pivots are then larger than their bounds.
+  for (std::size_t cell = 0; cell < static_cast<std::size_t>(d) * width; ++cell) if (std::fabs(a[cell]) <= error[cell]) {
+    error[cell] += std::fabs(a[cell]);
+    a[cell] = 0.;
+  }
   int rank = 0;
   for (; rank < std::min(d, k); ++rank) {
     int row = -1, column = -1;
@@ -415,7 +420,7 @@ inline int echelon_rows(std::vector<double>& a, std::vector<double>& error, cons
     }
     for (int i = rank + 1; i < d; ++i) {
       double *x = &a[i * width], *xe = &error[i * width];
-      if (x[column] == 0.) continue;
+      if (x[column] == 0. && xe[column] == 0.) continue;
       const double f = x[column] / p[column];
       const double fe = (std::fabs(std::fma(f, p[column], -x[column])) + xe[column] + std::fabs(f) * pe[column]) /
         (std::fabs(p[column]) - pe[column]);

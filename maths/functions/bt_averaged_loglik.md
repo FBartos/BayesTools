@@ -38,7 +38,8 @@ h=\min\{.84P^{-1/2},.7/\max_i|w_i|\}.
 
 `.line_sums()` adds nodes on each side until every integrand decreases and is below $`e^{-20}`$ of its maximum. Further peaks beyond a deeper
 valley would be missed. With `search` `.line_peaks()` first evaluates the integrand over $`\pm6.5`$ and
-6.5 SDs around each working law at the distance $`1/\max_i|w_i|`$, or the smallest SD of a law, and refines every largest value between two others. The nodes extend to all peaks within
+6.5 SDs around each working law at the distance $`1/\max_i|w_i|`$, or the smallest SD of a law, and farther while the likelihood increases outward by more than $`|z|/10`$ per unit of $`z`$. It
+refines every largest value between two others. The nodes extend to all peaks within
 $`e^{-20}`$ of the largest, and $`h`$ is at most .84 times the distance at which the narrowest of them is lower by one half.
 The even and the odd nodes are two rules with the step $`2h`$. `.line_average()` halves $`h`$ while the logarithms of the two sums
 differ by more than .01, at most 12 times, and half of this difference is the returned error. The two rules can agree by chance if the step is
@@ -77,13 +78,14 @@ count once. With further laws all components have $`n`$ nodes and the limit of t
 
 **Step 4.** With `search` `.further_peaks()` looks along lines through the center of the first law, at the distance of the scale of the rows
 without a power: along the directions of the effects and the principal axes of the covariance of this law. `.climb()` follows each peak to its top with Newton steps, whose slopes and curvatures are differences of the likelihood. The normal law at the top,
-with a precision of at least one in every direction, is a further law $`q_m`$ of this draw unless it is one of the others or its mass is below $`e^{-8}`$ of the one of the first law.
+with a precision of at least one in every direction, is a further law $`q_m`$ of this draw unless another law with nodes covers it (its center is within one SD, and it is less than three times as wide in
+every direction) or its mass is below $`e^{-8}`$ of the one of the first law.
 Lines through each new peak are searched in the same way until there are no others. More than 64 peaks at a draw are an error of class `bt_quadrature_unavailable`.
 A peak that none of these lines meets is not found.
 
 ## What must not change
 
-All columns of `log_lik` use the same nodes. Each column has its own law in the mixture, because the likelihood without some rows can be
+All columns of `log_lik` use the same nodes. Each column with its own column of `weights` has its own law in the mixture, because the likelihood without some rows can be
 much wider. The nodes never use or change the random number generator of the session.
 
 ## Decisions

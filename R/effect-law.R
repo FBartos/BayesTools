@@ -34,9 +34,11 @@
 #'    it has the length of the largest projection of any \eqn{w_i}, and at least eight without rows with the power zero, which is a step of less than .09 SDs of the effect.
 #' 6. The updates find one region. Further functions in `ratio` replace \eqn{f} by others that are large only in another region, and each gives a law with its own rows and
 #'    column of powers.
-#' 7. The law of \eqn{z} has one peak if \eqn{l} is log-concave. The five nodes of all updates show where it is not: the slopes of \eqn{f} between neighboring nodes, with the
-#'    curvature of \eqn{l_0} along \eqn{m_j}, increase. If a slope increases at any draw and row, or if a draw has a single effect, the result has `search = TRUE` for
-#'    `bt_averaged_loglik()`. An increase between the nodes that they do not show is missed.
+#' 7. The law of \eqn{z} has one peak if \eqn{l(z)-|z|^2/2} is concave. Let \eqn{d_j\ge0} be the largest second derivative of \eqn{f} in \eqn{x_j} that the slopes between neighboring nodes of any update show. With
+#'    the curvature of the normal part this is so if
+#'    \deqn{I+\sum_iv_iw_iw_i^\top-\sum_jd_jm_jm_j^\top}
+#'    is positive definite. If it is not at any draw, or if a draw has a single effect, the result has `search = TRUE` for
+#'    `bt_averaged_loglik()`. A larger second derivative between the nodes, and mixed ones of two rows, are missed.
 #'
 #' @section What must not change:
 #' An average over the effects must not depend on this law apart from its numerical error. The law must not decide which effects are averaged.
@@ -74,7 +76,7 @@ NULL
 #' @param passes The largest number of updates. They stop earlier if the approximation is stable.
 #'
 #' @returns A list with `residual`, `loadings`, `weights` and `search` for [bt_averaged_loglik()]. `weights` is a vector for one normal law, and has one column per law
-#'   for several. `search` is `TRUE` for a single effect and if the likelihood is not log-concave. The rows with the weight zero keep every effect that changes a location, also if the normal approximation does not depend on it, and the smallest scale of the normal part.
+#'   for several. `search` is `TRUE` for a single effect and if the values of the first `ratio` at five points per row show that the likelihood is not log-concave. The rows with the weight zero keep every effect that changes a location, also if the normal approximation does not depend on it, and the smallest scale of the normal part.
 #' @seealso [bt_averaged_loglik()]
 #' @examples
 #' # Counts of six rows that share three effects. Each row has its own location.
@@ -83,7 +85,8 @@ NULL
 #' each <- bt_effect_loglik(y, "poisson", matrix(0, 6, 1), design = diag(6), part = 1:6)
 #' law <- bt_effect_law(function(mean, step) each(mean + step), loadings)
 #' bt_averaged_loglik(function(z, draw) {
-#'   dpois(y, exp(z %*% t(loadings[1, , ])), log = TRUE) |> matrix(ncol = 6) |> rowSums()
+#'   rate <- exp(z %*% t(loadings[1, , ]))
+#'   rowSums(matrix(dpois(rep(y, each = nrow(z)), rate, log = TRUE), nrow(z)))
 #' }, law$residual, law$loadings, law$weights, law$search)$values
 bt_effect_law <- function(ratio, loadings, residual = NULL, rows = NULL, weights = NULL, passes = 20L) {
   if (is.function(ratio)) ratio <- list(ratio)
@@ -144,14 +147,8 @@ bt_effect_law <- function(ratio, loadings, residual = NULL, rows = NULL, weights
   lambda <- nu <- matrix(0, size[1L], size[2L])
   size_of_sites <- rowSums(loadings^2, dims = 2L)
   law <- function(summary) .Call(C_bt_effect_law, rows, residual, weights, loadings, lambda, nu, summary)
-  # The curvature of the normal part along the effects that change the location of a row
-  curvature <- 0
-  for (i in which(weights > 0)) {
-    own <- 0
-    for (k in seq_len(size[3L])) own <- own + matrix(loadings[, , k], size[1L]) * rows[, i, k]
-    curvature <- curvature + weights[i] * (own / size_of_sites)^2
-  }
-  convex <- FALSE
+  # The largest second derivative of each row that the nodes show
+  convex <- 0 * lambda
   state <- law(FALSE)
   for (pass in seq_len(passes)) {
     mean <- state[[1L]]
@@ -169,11 +166,13 @@ bt_effect_law <- function(ratio, loadings, residual = NULL, rows = NULL, weights
       step <- nodes[k] * sd
       values[[k]] - nu * step + lambda * (mean * step + .5 * step^2) + log_weight[k]
     })
-    if (!convex) {
-      whole <- lapply(seq_along(nodes), function(k) values[[k]] - .5 * curvature * (nodes[k] * sd)^2)
-      slopes <- Map(function(i, j) (whole[[j]] - whole[[i]]) / (nodes[j] - nodes[i]), c(4L, 2L, 1L, 3L), c(2L, 1L, 3L, 5L))
-      rise <- pmax(slopes[[2L]] - slopes[[1L]], slopes[[3L]] - slopes[[2L]], slopes[[4L]] - slopes[[3L]])
-      convex <- any(rise > 1e-6 * (1 + abs(whole[[1L]])), na.rm = TRUE)
+    for (k in list(c(4L, 2L, 1L), c(2L, 1L, 3L), c(1L, 3L, 5L))) {
+      left  <- (values[[k[2L]]] - values[[k[1L]]]) / (nodes[k[2L]] - nodes[k[1L]])
+      right <- (values[[k[3L]]] - values[[k[2L]]]) / (nodes[k[3L]] - nodes[k[2L]])
+      # a part of the rise can be rounding
+      rise  <- (right - left - 1e-6 * (1 + abs(values[[1L]]))) / (.5 * (nodes[k[3L]] - nodes[k[1L]]) * variance)
+      use   <- which(variance > 1e-24 * size_of_sites & is.finite(rise) & rise > convex)
+      convex[use] <- rise[use]
     }
     largest <- do.call(pmax, terms)
     total <- first <- second <- 0
@@ -211,7 +210,20 @@ bt_effect_law <- function(ratio, loadings, residual = NULL, rows = NULL, weights
     }
     if (pass > 1L && all(abs(state[[1L]] - mean) <= .1 * sqrt(state[[2L]]))) break
   }
-  c(law(TRUE), convex)
+  c(law(TRUE), !.concave_rows(rows, weights, loadings, convex))
+}
+
+# Whether I + sum_i v_i w_i w_i' - sum_j d_j m_j m_j' is positive definite at all draws
+.concave_rows <- function(rows, weights, loadings, convex) {
+  if (all(convex == 0)) return(TRUE)
+  n <- dim(loadings)[1L]
+  r <- dim(loadings)[3L]
+  precision <- array(0, c(n, r, r))
+  column <- function(x, k) matrix(x[, , k], n)
+  for (i in seq_len(r)) for (j in seq_len(i)) {
+    precision[, i, j] <- precision[, j, i] <- (i == j) + drop((column(rows, i) * column(rows, j)) %*% weights) - rowSums(column(loadings, i) * column(loadings, j) * convex)
+  }
+  all(vapply(seq_len(n), function(s) min(eigen(matrix(precision[s, , ], r), symmetric = TRUE, only.values = TRUE)$values) > 0, TRUE))
 }
 
 # Normal rows with shared effects.
@@ -230,6 +242,8 @@ bt_effect_law <- function(ratio, loadings, residual = NULL, rows = NULL, weights
 #' 2. The integral over \eqn{z} is
 #'    \deqn{\log p(e)=\sum_j\log N(e_j;m_j^\top c,s_j^2)-\tfrac12|c|^2-\log|L|,\qquad c=M^{-1}b.}
 #'    The sums of squares are taken at the mean \eqn{c} of \eqn{z}. Those at \eqn{z=0} can be much larger than the result and cancel.
+#'    If a pivot of \eqn{L} loses more than six digits, as for two effects with proportional loadings in many precise rows, `rotate()` computes \eqn{L^\top} and \eqn{L^{-1}b}
+#'    by rotations of the rows \eqn{(m_j,e_j)/s_j} into those of \eqn{(I,0)}, without forming \eqn{M}. The rotated residuals have the sum of squares \eqn{\sum_j(e_j-m_j^\top c)^2/s_j^2+|c|^2}.
 #' 3. \eqn{x_j} has the mean \eqn{(L^{-1}m_j)^\top L^{-1}b} and the variance \eqn{|L^{-1}m_j|^2}.
 #'
 #' @section What must not change:
@@ -258,7 +272,7 @@ NULL
 #'
 #' @returns A function of `sd`, a matrix of evaluations by rows, and `draw`, the draw of each evaluation. It returns a list with the
 #'   log-likelihood of all rows by evaluation (`log_lik`), and the `mean` and `variance` of the total effect on each of `rows` given all rows,
-#'   both matrices of evaluations by `rows`.
+#'   both matrices of evaluations by `rows`. The SDs have to be positive and finite.
 #' @seealso [bt_averaged_loglik()]
 #' @export
 #' @examples

@@ -975,16 +975,20 @@ bt_design_levels <- function(design, newdata) {
 #' distance from the product for exact values of the predictors. The means and SDs of `bt_design()` are constants of the design and have no error.
 #'
 #' @section Derivation:
-#' 1. Let \eqn{\epsilon=2^{-52}}. A numeric predictor enters as \eqn{a=(x-\bar x)/s}. The subtraction and the division are wrong by at most \eqn{\epsilon|a|}. A value such
-#'    as .1 is not a number of the computer and is itself rounded, which adds \eqn{\epsilon|x|/s}. Whole numbers are exact. The bound is
-#'    \deqn{e=2\epsilon|a|+4\epsilon|x|/s,}
-#'    without the first part if \eqn{\bar x=0} and \eqn{s=1}, and without the second part for whole numbers. The larger constants allow for values that were computed.
-#' 2. The columns of a call with several operations, such as `poly(x, 2)`, get \eqn{16\epsilon\max_i|x_i|/s} in place of \eqn{4\epsilon|x|/s}.
+#' 1. Let \eqn{\epsilon=2^{-52}}, twice the relative error of one operation. A numeric predictor enters as \eqn{a=(x-\bar x)/s}. The subtraction and the division are wrong by at most \eqn{\epsilon|a|}. A value such
+#'    as .1 is not a number of the computer and is itself rounded. Its error is taken as \eqn{d=4\epsilon|x|}, which allows for values that were computed by a few operations. Whole numbers are exact. The bound is
+#'    \deqn{e=\epsilon|a|+d/s,}
+#'    without the first part if \eqn{\bar x=0} and \eqn{s=1}.
+#' 2. For a predictor written as a call, `.transform_error()` follows the errors \eqn{d} of the data through its operations. With \eqn{v} the result of values \eqn{a,b} with errors \eqn{d_a,d_b},
+#'    \deqn{a\pm b:\ d_a+d_b,\qquad ab:\ |a|d_b+|b|d_a+d_ad_b,\qquad a/b:\ (d_a+|v|d_b)/(|b|-d_b),}
+#'    each plus \eqn{\epsilon|v|}. Other functions have the change of \eqn{v} if their arguments move by their errors, plus \eqn{2\epsilon|v|}, or \eqn{16\epsilon\max_i|v_i|} for the columns of a polynomial or spline
+#'    basis. Thus `I(year - 2000)` has the error of the year, and `I(time^3)` a small one where the time is small. Whole results of exact values are exact.
 #' 3. Whole numbers in a contrast matrix are exact. Other contrasts have \eqn{e=2\epsilon|a|}.
 #' 4. A product has the bound \eqn{E\leftarrow E|a|+|A|e+Ee+\epsilon|Aa|}, where \eqn{A} is the product so far. The last part is left out if \eqn{A} and \eqn{a} are whole.
 #'
 #' @section What must not change:
-#' An entry without an error must have the bound zero, so that no difference between rows is lost because it is small.
+#' An entry without an error must have the bound zero, so that no difference between rows is lost because it is small. A predictor that was computed before, such as a column with
+#' `year - 2000` of fractional years, has a larger error than its values show.
 #'
 #' @section Checks:
 #' `tests/testthat/test-design.R`
@@ -1002,11 +1006,13 @@ bt_design_rounding <- function(design, newdata) {
   .design_check(design)
   .design_single(design)
   .design_data(newdata)
+  # the checks of new data
+  entries <- .design_matrix(design, newdata)
   eps <- .Machine$double.eps
   whole <- function(x) x == round(x)
   inputs <- .design_inputs(design$variables, design$transforms, newdata)
-  total <- matrix(1, nrow(newdata), length(design$ids))
-  error <- 0 * total
+  error <- 0 * entries
+  total <- error + 1
   for (v in design$variables) {
     rank   <- design$columns[, v]
     active <- which(rank != 0L)
@@ -1016,8 +1022,10 @@ bt_design_rounding <- function(design, newdata) {
       center <- rep(design$center[columns], each = nrow(x))
       scale  <- rep(design$scale[columns], each = nrow(x))
       values <- (x - center) / scale
-      size   <- if (is.null(design$transforms[[v]])) 4 * abs(x) else 16 * rep(apply(abs(x), 2L, max), each = nrow(x))
-      own    <- eps * (2 * abs(values) * (center != 0 | scale != 1) + size / scale * !whole(x))
+      transform <- design$transforms[[v]]
+      size   <- if (is.null(transform)) 4 * eps * abs(x) * !whole(x) else
+        matrix(as.double(.transform_error(transform$bound, .transform_restore(transform, newdata))$error), nrow(newdata))[, rank[active], drop = FALSE]
+      own    <- eps * abs(values) * (center != 0 | scale != 1) + size / scale
     } else {
       rows   <- match(as.character(inputs[[v]]), design$levels[[v]])
       values <- design$contrasts[[v]][rows, rank[active], drop = FALSE]
@@ -1028,7 +1036,9 @@ bt_design_rounding <- function(design, newdata) {
     error[, active] <- error[, active, drop = FALSE] * (abs(values) + own) + abs(last) * own + eps * abs(now) * !(whole(last) & whole(values))
     total[, active] <- now
   }
-  error
+  if (is.null(design$shift)) return(error)
+  # The matrix has the entries after the subtraction of the shift.
+  error + eps * abs(entries) * rep(design$shift != 0, each = nrow(entries))
 }
 
 # See `bt_design_levels()` for the levels at new rows.

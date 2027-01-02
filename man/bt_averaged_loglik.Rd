@@ -8,7 +8,7 @@ bt_averaged_loglik(log_lik, residual, loadings, weights = NULL, search = TRUE)
 }
 \arguments{
 \item{log_lik}{A function of \code{z} and \code{draw} that returns log-likelihoods: a vector, or a matrix with
-one column per likelihood. Row \code{k} has the likelihood of draw \code{draw[k]} if its effects are \code{z[k, ]}.}
+one column per likelihood. Row \code{k} has the likelihood of draw \code{draw[k]} if its effects are \code{z[k, ]}. It is called with any number of rows, also with one.}
 
 \item{residual}{Draws by rows: outcomes minus their means without the effects, divided by their SDs.}
 
@@ -20,7 +20,7 @@ with zeros for the rows that a likelihood lacks. Supply it if the likelihoods ha
 because the first nodes follow these powers. Columns after the ones of the likelihoods describe further regions in which a likelihood can be large.
 Likelihoods without a column use the first one.}
 
-\item{search}{Whether to look for separate peaks of the likelihood. \code{FALSE} saves time if it has one peak, for example because it is log-concave.}
+\item{search}{Whether to look for separate peaks of the likelihood, for all draws or each of them. \code{FALSE} saves time if it has one peak, for example because it is log-concave.}
 }
 \value{
 A list with \code{values}, a matrix of log averages with one row per draw and one column per
@@ -47,7 +47,7 @@ Supply rows with the scale of the narrowest observations, with the weight zero i
 
 A likelihood that is not log-concave, such as the one of Student-t observations, can have several separate peaks. Nodes around one of them
 miss the others, and \code{error} does not show it. With \code{search} a grid over one effect, or lines through the first peak and each new one for several effects, find the others. The grid
-resolves the rows, so supply the scale of the narrowest observations here as well.
+resolves the rows, so supply the scale of the narrowest observations here as well. Peaks that no line meets are not found.
 
 Any number of effects is possible. Several effects use a lattice of points, more of them
 while the error is above .03, or .015 with further regions, and \code{error} is the standard error of each log average. It cannot show a region that all nodes miss.
@@ -58,7 +58,8 @@ while the error is above .03, or .015 with further regions, and \code{error} is 
 y <- c(.2, .8, .5)
 sd <- c(.5, 1)
 log_lik <- function(z, draw) {
-  rowSums(sapply(y, function(value) dnorm(value, sd[draw] * z[, 1], .3, log = TRUE)))
+  mean <- matrix(sd[draw] * z[, 1], nrow(z), 3)
+  rowSums(dnorm(rep(y, each = nrow(z)), mean, .3, log = TRUE))
 }
 bt_averaged_loglik(log_lik, matrix(y / .3, 2, 3, byrow = TRUE), matrix(sd / .3, 2, 3))$values
 }

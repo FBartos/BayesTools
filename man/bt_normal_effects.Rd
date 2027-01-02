@@ -16,7 +16,7 @@ bt_normal_effects(residual, loadings, rows = seq_len(ncol(residual)))
 \value{
 A function of \code{sd}, a matrix of evaluations by rows, and \code{draw}, the draw of each evaluation. It returns a list with the
 log-likelihood of all rows by evaluation (\code{log_lik}), and the \code{mean} and \code{variance} of the total effect on each of \code{rows} given all rows,
-both matrices of evaluations by \code{rows}.
+both matrices of evaluations by \code{rows}. The SDs have to be positive and finite.
 }
 \description{
 Give the likelihood of normal rows, averaged over the effects on their means, as a function of their SDs. Use it in

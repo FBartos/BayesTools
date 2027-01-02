@@ -20,7 +20,8 @@
 #'    \deqn{h=\min\{.84P^{-1/2},.7/\max_i|w_i|\}.}
 #'    `.line_sums()` adds nodes on each side until every integrand decreases and is below \eqn{e^{-20}} of its maximum. Further peaks beyond a deeper
 #'    valley would be missed. With `search` `.line_peaks()` first evaluates the integrand over \eqn{\pm6.5} and
-#'    6.5 SDs around each working law at the distance \eqn{1/\max_i|w_i|}, or the smallest SD of a law, and refines every largest value between two others. The nodes extend to all peaks within
+#'    6.5 SDs around each working law at the distance \eqn{1/\max_i|w_i|}, or the smallest SD of a law, and farther while the likelihood increases outward by more than \eqn{|z|/10} per unit of \eqn{z}. It
+#'    refines every largest value between two others. The nodes extend to all peaks within
 #'    \eqn{e^{-20}} of the largest, and \eqn{h} is at most .84 times the distance at which the narrowest of them is lower by one half.
 #'    The even and the odd nodes are two rules with the step \eqn{2h}. `.line_average()` halves \eqn{h} while the logarithms of the two sums
 #'    differ by more than .01, at most 12 times, and half of this difference is the returned error. The two rules can agree by chance if the step is
@@ -53,12 +54,13 @@
 #'    count once. With further laws all components have \eqn{n} nodes and the limit of the error is .015, because the edges between the regions are steep.
 #' 4. With `search` `.further_peaks()` looks along lines through the center of the first law, at the distance of the scale of the rows
 #'    without a power: along the directions of the effects and the principal axes of the covariance of this law. `.climb()` follows each peak to its top with Newton steps, whose slopes and curvatures are differences of the likelihood. The normal law at the top,
-#'    with a precision of at least one in every direction, is a further law \eqn{q_m} of this draw unless it is one of the others or its mass is below \eqn{e^{-8}} of the one of the first law.
+#'    with a precision of at least one in every direction, is a further law \eqn{q_m} of this draw unless another law with nodes covers it (its center is within one SD, and it is less than three times as wide in
+#'    every direction) or its mass is below \eqn{e^{-8}} of the one of the first law.
 #'    Lines through each new peak are searched in the same way until there are no others. More than 64 peaks at a draw are an error of class `bt_quadrature_unavailable`.
 #'    A peak that none of these lines meets is not found.
 #'
 #' @section What must not change:
-#' All columns of `log_lik` use the same nodes. Each column has its own law in the mixture, because the likelihood without some rows can be
+#' All columns of `log_lik` use the same nodes. Each column with its own column of `weights` has its own law in the mixture, because the likelihood without some rows can be
 #' much wider. The nodes never use or change the random number generator of the session.
 #'
 #' @section Decisions:
@@ -79,7 +81,7 @@ NULL
 #' Leave-one-out scores of models with random effects use these averages.
 #'
 #' @param log_lik A function of `z` and `draw` that returns log-likelihoods: a vector, or a matrix with
-#'   one column per likelihood. Row `k` has the likelihood of draw `draw[k]` if its effects are `z[k, ]`.
+#'   one column per likelihood. Row `k` has the likelihood of draw `draw[k]` if its effects are `z[k, ]`. It is called with any number of rows, also with one.
 #' @param residual Draws by rows: outcomes minus their means without the effects, divided by their SDs.
 #' @param loadings An array of draws by rows by effects, or a matrix for one effect: the change of the mean
 #'   of a row with an effect, divided by the SD of the row.
@@ -87,7 +89,7 @@ NULL
 #'   with zeros for the rows that a likelihood lacks. Supply it if the likelihoods have different rows and there are several effects,
 #'   because the first nodes follow these powers. Columns after the ones of the likelihoods describe further regions in which a likelihood can be large.
 #'   Likelihoods without a column use the first one.
-#' @param search Whether to look for separate peaks of the likelihood. `FALSE` saves time if it has one peak, for example because it is log-concave.
+#' @param search Whether to look for separate peaks of the likelihood, for all draws or each of them. `FALSE` saves time if it has one peak, for example because it is log-concave.
 #'
 #' @details
 #' `residual`, `loadings` and `weights` describe a normal approximation to the likelihood. They only place the nodes of the
@@ -103,7 +105,7 @@ NULL
 #'
 #' A likelihood that is not log-concave, such as the one of Student-t observations, can have several separate peaks. Nodes around one of them
 #' miss the others, and `error` does not show it. With `search` a grid over one effect, or lines through the first peak and each new one for several effects, find the others. The grid
-#' resolves the rows, so supply the scale of the narrowest observations here as well.
+#' resolves the rows, so supply the scale of the narrowest observations here as well. Peaks that no line meets are not found.
 #'
 #' Any number of effects is possible. Several effects use a lattice of points, more of them
 #' while the error is above .03, or .015 with further regions, and `error` is the standard error of each log average. It cannot show a region that all nodes miss.
@@ -122,7 +124,8 @@ NULL
 #' y <- c(.2, .8, .5)
 #' sd <- c(.5, 1)
 #' log_lik <- function(z, draw) {
-#'   rowSums(sapply(y, function(value) dnorm(value, sd[draw] * z[, 1], .3, log = TRUE)))
+#'   mean <- matrix(sd[draw] * z[, 1], nrow(z), 3)
+#'   rowSums(dnorm(rep(y, each = nrow(z)), mean, .3, log = TRUE))
 #' }
 #' bt_averaged_loglik(log_lik, matrix(y / .3, 2, 3, byrow = TRUE), matrix(sd / .3, 2, 3))$values
 bt_averaged_loglik <- function(log_lik, residual, loadings, weights = NULL, search = TRUE) {
@@ -141,13 +144,13 @@ bt_averaged_loglik <- function(log_lik, residual, loadings, weights = NULL, sear
   if (!is.numeric(weights) || nrow(weights) != ncol(residual) || !ncol(weights) || any(!is.finite(weights) | weights < 0)) {
     .model_stop("Supply one nonnegative weight per row, or a matrix of weights with one column per likelihood.")
   }
-  if (!isTRUE(search) && !isFALSE(search)) .model_stop("'search' must be TRUE or FALSE.")
+  if (!is.logical(search) || anyNA(search) || !length(search) %in% c(1L, n)) .model_stop("'search' must be TRUE or FALSE, for all draws or each of them.")
+  search <- rep_len(search, n)
   evaluate <- function(z, draw) {
     if (!length(draw)) return(matrix(0, 0L, columns))
-    # A single evaluation is repeated, because functions with sapply() drop the dimensions of one row.
-    if (length(draw) == 1L) return(evaluate(z[c(1L, 1L), , drop = FALSE], c(draw, draw))[1L, , drop = FALSE])
     value <- log_lik(z, draw)
-    if (!is.matrix(value) && length(value) == length(draw)) value <- matrix(value, length(draw))
+    # Functions with sapply() drop the dimensions of a single evaluation.
+    if (!is.matrix(value) && (length(draw) == 1L || length(value) == length(draw))) value <- matrix(value, length(draw))
     if (!is.matrix(value) || !is.numeric(value) || nrow(value) != length(draw) || !ncol(value) || anyNA(value) || any(value == Inf)) {
       .model_stop("The likelihood needs one row of values per draw, without missing or infinite ones.")
     }
@@ -165,7 +168,7 @@ bt_averaged_loglik <- function(log_lik, residual, loadings, weights = NULL, sear
   if (any(several) && !all(several)) {
     parts <- lapply(split(seq_len(n), several), function(at) {
       c(list(at = at), bt_averaged_loglik(function(z, draw) evaluate(z, at[draw]), residual[at, , drop = FALSE], loadings[at, , , drop = FALSE],
-                                          weights, search))
+                                          weights, search[at]))
     })
     order <- order(unlist(lapply(parts, `[[`, "at")))
     return(lapply(c(values = "values", error = "error"), function(x) do.call(rbind, lapply(unname(parts), `[[`, x))[order, , drop = FALSE]))
@@ -221,9 +224,10 @@ bt_averaged_loglik <- function(log_lik, residual, loadings, weights = NULL, sear
     for (s in seq_along(mass)[-seq_len(min(columns, ncol(weights)))]) own[rowSums(mass[[s]] > most - 10) == 0, s] <- 0L
   }
   # Further peaks of a draw are laws of their own.
-  peaks <- if (search) {
-    scale <- Reduce(`+`, lapply(which(rowSums(weights) == 0), function(i) vapply(W, function(w) w[, i], numeric(n))^2), 0)
-    .further_peaks(likelihood, working, 1 / pmax(sqrt(.row_max(matrix(scale, n, r))), 2))
+  peaks <- if (any(search)) {
+    scale <- Reduce(`+`, lapply(which(rowSums(weights) == 0), function(i) matrix(vapply(W, function(w) w[, i], numeric(n)), n)^2), 0)
+    used  <- vapply(seq_along(working), function(s) rowSums(own == s) > 0, logical(n))
+    .further_peaks(likelihood, working, 1 / pmax(sqrt(.row_max(matrix(scale, n, r))), 2), which(search), matrix(used, n))
   }
   own <- cbind(own, matrix(if (length(peaks)) vapply(peaks, `[[`, logical(n), "use") else FALSE, n, length(peaks)))
   working <- c(working, lapply(peaks, `[[`, "law"))
@@ -286,27 +290,35 @@ bt_averaged_loglik <- function(log_lik, residual, loadings, weights = NULL, sear
 # The largest value of each row
 .row_max <- function(x) do.call(pmax, as.data.frame(x))
 
-# Peaks of `term` along a line by draw, in all columns. It is evaluated from `from` to `to` at the distance `gap`, which is at most the scale of its
-# narrowest part, and every largest value between two others is refined. `width` is the distance at which the peak is lower by at most one half.
-.line_peaks <- function(term, from, to, gap) {
-  count <- ceiling((to - from) / gap)
+# Peaks of `term` along a line by draw, in all columns. It is evaluated from -range to `range` at the distance `gap`, which is at most the scale of its
+# narrowest part, and farther on each side while the likelihood increases there. Every largest value between two others is refined. `width` is the distance
+# at which the peak is lower by at most one half. `term` contains the distribution of the effects, -x^2 / 2.
+.line_peaks <- function(term, range, gap) {
   found <- list()
-  draw  <- seq_along(from)
-  last  <- term(from, draw)
-  before <- last - Inf
-  for (k in seq_len(max(count) + 1L)) {
-    more <- count[draw] >= k
-    now  <- last - Inf
-    if (any(more)) now[more, ] <- term(from[draw[more]] + k * gap[draw[more]], draw[more])
-    top <- which(last > before & last >= now & last > -Inf, arr.ind = TRUE)
-    if (nrow(top)) found[[length(found) + 1L]] <- data.frame(draw = draw[top[, 1L]], column = top[, 2L], at = from[draw[top[, 1L]]] + (k - 1) * gap[draw[top[, 1L]]], value = last[top])
-    before <- now
-    before[more, ] <- last[more, ]
-    keep   <- which(more)
-    before <- before[keep, , drop = FALSE]
-    last   <- now[keep, , drop = FALSE]
-    draw   <- draw[keep]
-    if (!length(draw)) break
+  # to the right over the whole range, then to the left of it
+  for (side in c(1, -1)) {
+    from  <- if (side == 1) -range else gap - range
+    count <- if (side == 1) ceiling(2 * range / gap) else rep(1, length(range))
+    draw  <- seq_along(range)
+    last  <- term(from, draw)
+    before <- last - Inf
+    k <- 0
+    while (length(draw)) {
+      k <- k + 1
+      if (k > 50000) .model_stop("The likelihood is too narrow for its average over an effect.", "bt_quadrature_unavailable")
+      at  <- from[draw] + side * k * gap[draw]
+      now <- term(at, draw)
+      # The likelihood without the distribution of the effects increases by a part that can outweigh it farther outside.
+      rise <- now - last + side * gap[draw] * (at - side * gap[draw] / 2)
+      more <- k < count[draw] | rowSums(is.finite(rise) & rise > .1 * abs(at) * gap[draw]) > 0
+      top  <- which(last > before & last >= now & last > -Inf, arr.ind = TRUE)
+      end  <- which(!more & now > last, arr.ind = TRUE)
+      if (nrow(top)) found[[length(found) + 1L]] <- data.frame(draw = draw[top[, 1L]], column = top[, 2L], at = (at - side * gap[draw])[top[, 1L]], value = last[top])
+      if (nrow(end)) found[[length(found) + 1L]] <- data.frame(draw = draw[end[, 1L]], column = end[, 2L], at = at[end[, 1L]], value = now[end])
+      before <- last[more, , drop = FALSE]
+      last   <- now[more, , drop = FALSE]
+      draw   <- draw[more]
+    }
   }
   out <- do.call(rbind, found)
   if (is.null(out)) return(data.frame(draw = integer(), column = integer(), at = numeric(), value = numeric(), width = numeric()))
@@ -338,10 +350,12 @@ bt_averaged_loglik <- function(log_lik, residual, loadings, weights = NULL, sear
   step   <- pmin(.84 * do.call(pmin, as.data.frame(sds)), resolution)
   draw   <- seq_along(center)
   reach  <- matrix(0, length(center), 2L)
-  if (search) {
+  if (any(search)) {
     # The nodes reach every peak that is not negligible, with a step that resolves it.
+    look  <- which(search)
     range <- pmax(6.5, .row_max(abs(centers) + 6.5 * sds) + 1)
-    peaks <- .line_peaks(term, -range, range, pmin(resolution / .7, do.call(pmin, as.data.frame(sds))))
+    peaks <- .line_peaks(function(z, at) term(z, look[at]), range[look], pmin(resolution / .7, do.call(pmin, as.data.frame(sds)))[look])
+    peaks$draw <- look[peaks$draw]
     best  <- stats::ave(peaks$value, peaks$draw, peaks$column, FUN = max)
     peaks <- peaks[peaks$value > best - 20, ]
     narrow <- tapply(peaks$width, factor(peaks$draw, draw), min)
@@ -359,7 +373,7 @@ bt_averaged_loglik <- function(log_lik, residual, loadings, weights = NULL, sear
   steps <- rowSums(sums$size)
   # The two rules can agree by chance. With several peaks they have to agree twice.
   agree <- numeric(length(center))
-  need  <- if (search) 2 else 1
+  need  <- 1 + search
   values <- error <- matrix(0, length(center), ncol(even))
   for (halving in 0:12) {
     # Two averages with twice the step. Their mean has a much smaller error than their difference for a smooth integrand.
@@ -369,7 +383,7 @@ bt_averaged_loglik <- function(log_lik, residual, loadings, weights = NULL, sear
     values[draw, ] <- both + log(step) - .5 * log(2 * pi)
     error[draw, ]  <- difference / 2
     agree[draw] <- ifelse(rowSums(difference > tolerance) > 0, 0, agree[draw] + 1)
-    poor <- which(agree[draw] < need)
+    poor <- which(agree[draw] < need[draw])
     if (!length(poor) || halving == 12L) break
     draw  <- draw[poor]
     lower <- lower[poor]
@@ -450,10 +464,11 @@ bt_averaged_loglik <- function(log_lik, residual, loadings, weights = NULL, sear
   distance < .01
 }
 
-# Peaks of a likelihood away from the working laws, as normal laws. `gap` is the scale of its narrowest part in units of the effects.
+# Peaks of a likelihood away from the working laws, as normal laws, at the draws `from`. `gap` is the scale of its narrowest part in units of the effects.
+# `used` shows the working laws that have nodes at a draw.
 # Lines through the center of the first working law and through every new peak are searched, and each peak on them is followed to the top.
 # See `bt_averaged_loglik()` for the model and derivation.
-.further_peaks <- function(log_lik, working, gap) {
+.further_peaks <- function(log_lik, working, gap, from, used) {
   first <- working[[1L]]
   n <- nrow(first$center)
   r <- ncol(first$center)
@@ -461,13 +476,13 @@ bt_averaged_loglik <- function(log_lik, residual, loadings, weights = NULL, sear
   # The axes of the effects and the principal axes of the first law
   axes <- array(0, c(n, r, 2L * r))
   for (k in seq_len(r)) axes[, k, k] <- 1
-  for (i in seq_len(n)) axes[i, , r + seq_len(r)] <- eigen(tcrossprod(matrix(first$root[i, , ], r)), symmetric = TRUE)$vectors
-  known <- term(first$center, seq_len(n))
+  for (i in from) axes[i, , r + seq_len(r)] <- eigen(tcrossprod(matrix(first$root[i, , ], r)), symmetric = TRUE)$vectors
+  known <- term(first$center[from, , drop = FALSE], from)
+  known <- known[match(seq_len(n), from), , drop = FALSE]
   level <- known + first$log_det
   size  <- integer(n)
   laws  <- list()
-  center <- first$center
-  from   <- seq_len(n)
+  center <- first$center[from, , drop = FALSE]
   repeat {
     found <- list()
     for (k in seq_len(2L * r)) {
@@ -476,7 +491,7 @@ bt_averaged_loglik <- function(log_lik, residual, loadings, weights = NULL, sear
       spread <- sqrt(rowSums(.row_product(aperm(first$root[from, , , drop = FALSE], c(1L, 3L, 2L)), axis)^2))
       range <- pmax(6.5, abs(place) + 6.5 * spread + 1)
       on    <- function(at, line) center[line, , drop = FALSE] + (at - place[line]) * axis[line, , drop = FALSE]
-      peaks <- .line_peaks(function(at, line) term(on(at, line), from[line]), -range, range, gap[from])
+      peaks <- .line_peaks(function(at, line) term(on(at, line), from[line]), range, gap[from])
       peaks <- peaks[abs(peaks$at - place[peaks$draw]) > peaks$width & peaks$value > known[cbind(from[peaks$draw], peaks$column)] - 50, ]
       if (nrow(peaks)) found[[length(found) + 1L]] <- list(draw = from[peaks$draw], column = peaks$column, u = on(peaks$at, peaks$draw))
     }
@@ -489,8 +504,10 @@ bt_averaged_loglik <- function(log_lik, residual, loadings, weights = NULL, sear
     keep <- which(is.finite(mass) & mass > level[cbind(draw, column)] - 8)
     new  <- integer()
     for (i in keep[order(-mass[keep])]) {
-      close <- function(law) sum((matrix(law$inverse[draw[i], , ], r) %*% (top$law$center[i, ] - law$center[draw[i], ]))^2) < 1
-      if (any(vapply(c(working, lapply(laws[seq_len(size[draw[i]])], `[[`, "law")), close, TRUE))) next
+      # A law that is much wider than the peak does not cover it.
+      close <- function(law) sum((matrix(law$inverse[draw[i], , ], r) %*% (top$law$center[i, ] - law$center[draw[i], ]))^2) < 1 &&
+        norm(matrix(top$law$inverse[i, , ], r) %*% matrix(law$root[draw[i], , ], r), "2") < 3
+      if (any(vapply(c(working[used[draw[i], ]], lapply(laws[seq_len(size[draw[i]])], `[[`, "law")), close, TRUE))) next
       s <- size[draw[i]] <- size[draw[i]] + 1L
       if (s > 64L) .model_stop("The likelihood has more than 64 separate peaks over the effects.", "bt_quadrature_unavailable")
       if (s > length(laws)) laws[[s]] <- list(law = first, use = logical(n))

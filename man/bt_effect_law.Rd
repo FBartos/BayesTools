@@ -34,7 +34,7 @@ single effect has first nodes less than .09 SDs of the effect apart, which miss 
 }
 \value{
 A list with \code{residual}, \code{loadings}, \code{weights} and \code{search} for \code{\link[=bt_averaged_loglik]{bt_averaged_loglik()}}. \code{weights} is a vector for one normal law, and has one column per law
-for several. \code{search} is \code{TRUE} for a single effect and if the likelihood is not log-concave. The rows with the weight zero keep every effect that changes a location, also if the normal approximation does not depend on it, and the smallest scale of the normal part.
+for several. \code{search} is \code{TRUE} for a single effect and if the values of the first \code{ratio} at five points per row show that the likelihood is not log-concave. The rows with the weight zero keep every effect that changes a location, also if the normal approximation does not depend on it, and the smallest scale of the normal part.
 }
 \description{
 Approximate the likelihood of rows with shared normal effects by a normal one, to place the nodes of
@@ -47,7 +47,8 @@ loadings <- array(.5 * diag(3)[rep(1:3, 2), ], c(1, 6, 3))
 each <- bt_effect_loglik(y, "poisson", matrix(0, 6, 1), design = diag(6), part = 1:6)
 law <- bt_effect_law(function(mean, step) each(mean + step), loadings)
 bt_averaged_loglik(function(z, draw) {
-  dpois(y, exp(z \%*\% t(loadings[1, , ])), log = TRUE) |> matrix(ncol = 6) |> rowSums()
+  rate <- exp(z \%*\% t(loadings[1, , ]))
+  rowSums(matrix(dpois(rep(y, each = nrow(z)), rate, log = TRUE), nrow(z)))
 }, law$residual, law$loadings, law$weights, law$search)$values
 }
 \seealso{
