@@ -392,6 +392,7 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | Name | Computes |
 | --- | --- |
 | [`.ordered_eval_component()`](functions/dot-ordered_eval_component.md) | Prior law within one ordered gate and mixture case |
+| [`.sum_ends()`](functions/dot-sum_ends.md) | Infinite densities and jumps of a sum over allocations |
 
 ## R/ordered-probability.R
 

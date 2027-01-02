@@ -1445,12 +1445,42 @@
               "BayesTools_linear_target_unavailable")
 }
 
-# The values at which the density of a sum over allocations is infinite, has a narrow peak or jumps.
-# Each part of the sum has ends near which the probability of values within e is of the order e^a. An allocation has one
-# where all shares but those with the concentrations a go to levels of one fixed amount, or where its only total is zero.
-# In the sum these orders add up at the sum of the ends, and the density is of the order e^(a - 1), or log(e) if
-# a = 1 and the parts have both directions. Apart from the ends of all parts the sum is smooth.
-# The result has the values 'at', if the density there is 'infinite', and otherwise the 'side' of the values where it jumps.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Infinite densities and jumps of a sum over allocations
+#'
+#' Finds the values at which the density of a sum of independent parts is infinite, has a narrow peak or jumps.
+#'
+#' @section Model and estimand of the ends of a sum:
+#' The sum is \eqn{Y=o+\sum_g Y_g}. A part is a scalar law or an allocation
+#' \eqn{Y_g=\sum_k s_k(f_k+\sum_t c_{tk}T_t)} with \eqn{s\sim\mathrm{Dirichlet}(\alpha)}. The target is the set of
+#' values at which the density of \eqn{Y} has no finite, continuous value.
+#'
+#' @section Derivation:
+#' 1. Near an end \eqn{y_g} of a part, \eqn{P(|Y_g-y_g|<\epsilon)} is of the order \eqn{\epsilon^{a_g}}. For an allocation
+#'    \eqn{y_g=f} if all shares but those of a set \eqn{M} go to levels with the fixed amount \eqn{f} and no total.
+#'    The sum of the shares in \eqn{M} is a beta variable with \eqn{a_g=\sum_{k\in M}\alpha_k}. Where all
+#'    fixed amounts equal \eqn{f}, a single total near zero gives this end, too, with the order of its prior at zero.
+#' 2. For independent parts the orders add up at \eqn{o+\sum_g y_g}, \eqn{a=\sum_g a_g}. The density there is of the order
+#'    \eqn{\epsilon^{a-1}} and infinite for \eqn{a<1}.
+#' 3. For \eqn{a=1} it is finite if all parts move to the same side, where the density jumps and its value is the limit from
+#'    that side. With parts that move to both sides, it grows as \eqn{-\log\epsilon} and is infinite.
+#' 4. For \eqn{a>1}, and at values that are not the end of every part, the density is finite.
+#'
+#' @section What must not change:
+#' An infinite density is reported as `Inf`, never as the large finite value of a numerical integral.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-maths-contrasts.R`
+#'
+#' @param groups Independent allocations with their concentrations, fixed amounts and totals.
+#' @param scalars,weights Laws of the other parts and their weights.
+#' @param offset Constant part of the sum.
+#' @return Data frame with the values `at`, whether the density is `infinite`, and the `side` of the values where it jumps.
+#' @noRd
 .sum_ends <- function(groups, scalars, weights, offset) {
   end <- function(at, order, up, down) if (is.finite(order)) list(list(at = at, order = order, up = up, down = down))
   parts <- c(lapply(groups, function(group) {
