@@ -66,4 +66,14 @@ test_that("an effect with the shares of two ordered terms has the law of its dra
   share <- vapply(at, function(t) mean(abs(draws - t) < .02), 0)
   expect_lt(abs(law$density[1L] / (share[1L] / .04) - 1), .05)
   expect_identical(bt_linear_density(model, weight, at), law)
+  # E[dnorm(0) / sqrt(U^2 + k^2 V^2)] for uniform U and V
+  k <- 1.5
+  middle <- bt_linear_density(model, weight, 0)
+  expect_lt(abs(middle$density / (stats::dnorm(0) * (asinh(k) / k + asinh(1 / k))) - 1), .02)
+  expect_lte(middle$error, .01 * middle$density)
+  # The same integral diverges for arcsine shares.
+  arcsine <- prior_ordered(prior("normal", list(0, 1)), allocation = list(alpha = c(.5, .5)))
+  model <- bt_regression(design, "for(i in 1:N){ y[i] ~ dnorm(eta[i], 1) }", list(y = rep(0, 9)), list(intercept = flat, x = flat, o = arcsine, "o:x" = arcsine))
+  expect_identical(bt_linear_density(model, weight, 0)$density, Inf)
+  expect_true(is.finite(bt_linear_density(model, weight, .1)$density))
 })

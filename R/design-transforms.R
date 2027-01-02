@@ -389,13 +389,11 @@ bt_match_terms <- function(terms, known) {
 
 # The names poly(x, 2)1 of columns in lm() and versions before 1.0.0. Returns a message for each.
 .renamed_columns <- function(text) {
-  pattern <- "(?<![[:alnum:]_.])((?:[[:alpha:]][[:alnum:].]*::)?(?:poly|ns|bs)(\\((?:[^()]|(?2))*\\)))([0-9]+)(?![[:alnum:]_.])"
+  pattern <- "(?<![[:alnum:].])((?:[[:alpha:]][[:alnum:].]*::)?(?:poly|ns|bs)(\\((?:[^()]|(?2))*\\)))([0-9]+)(?![[:alnum:]_.])"
   text <- text[grepl(pattern, text, perl = TRUE)]
   vapply(text, function(own) {
     at <- regexpr(pattern, own, perl = TRUE)
     part <- function(k) substring(own, attr(at, "capture.start")[k], attr(at, "capture.start")[k] + attr(at, "capture.length")[k] - 1L)
-    last <- as.integer(part(3L))
-    columns <- paste0(part(1L), "[", seq_len(min(last, 20L)), "]")
-    paste0("There is no ", part(1L), last, ". The columns of ", part(1L), " are named ", paste(columns, collapse = ", "), ".")
+    paste0("There is no ", part(1L), part(3L), ". The columns of ", part(1L), " have their number in brackets, as in ", part(1L), "[1].")
   }, "", USE.NAMES = FALSE)
 }

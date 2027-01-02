@@ -83,6 +83,40 @@ test_that("the laws of derived nodes use the gates and aliases of a model", {
   expect_error(bt_node_law(model, program, "y", value), class = "BayesTools_linear_target_unavailable")
 })
 
+test_that("a node law has the probabilities of joint gates and reads aliases", {
+  normal <- prior("normal", list(0, 1))
+  zero   <- prior("point", list(0))
+  data   <- data.frame(x = 1:2, z = c(1, 0))
+  model  <- bt_regression(bt_design(~ 0 + x + z, data, scale = FALSE), "y ~ dnorm(eta[1], 1)", list(y = 0), list(mu_x = normal, mu_z = normal),
+                          list(mu_x = zero, mu_z = zero), gate_prior = bt_gate_prior(c(x = .5, z = .5), rate = prior("beta", list(1, 3))))
+  program <- list(expressions = list(both = quote(coefficient1 + coefficient2)))
+  # With a rate q of Beta(1, 3), E(q) = 1/4 and E(q^2) = 1/10.
+  one  <- bt_node_law(model, program, "coefficient1", function(v) v$coefficient1, draws = 4096)(0)
+  expect_equal(one[c("below", "above", "atom")], list(below = .125, above = .125, atom = .75), tolerance = 1e-6)
+  expect_equal(one$density, stats::dnorm(0) / 4, tolerance = 1e-4)
+  both <- bt_node_law(model, program, "both", function(v) v$both, draws = 4096)(0)
+  expect_equal(both[c("below", "above", "atom")], list(below = .2, above = .2, atom = .6), tolerance = 1e-3)
+  expect_equal(both$density, .3 * stats::dnorm(0) + .1 * stats::dnorm(0) / sqrt(2), tolerance = 2e-3)
+  # The states of many gates are drawn, and the error has the variance of their proportions.
+  ids   <- paste0("v", 1:11)
+  wide  <- as.data.frame(matrix(seq_len(22) %% 5, 2, dimnames = list(NULL, ids)))
+  names <- paste0("mu_", ids)
+  many  <- bt_regression(bt_design(stats::reformulate(c("0", ids)), wide, scale = FALSE), "y ~ dnorm(eta[1], 1)", list(y = 0),
+                         stats::setNames(rep(list(prior("normal", list(0, 1), prior_weights = 2)), 11), names),
+                         stats::setNames(rep(list(prior("point", list(0), prior_weights = 98)), 11), names))
+  coordinates <- paste0("coefficient", 1:11)
+  out <- bt_with_seed(1, bt_node_law(many, list(expressions = list(sum = str2lang(paste(coordinates, collapse = " + ")))), "sum", function(v) v$sum, draws = 1024))(0)
+  expect_gt(out$tail_error, sqrt(.8 * .2 / 1e5) * .9)
+  expect_lt(abs(out$atom - .98^11), 4 * out$tail_error)
+  # An alias and its coordinate have one value.
+  shared <- bt_regression(bt_design(~ x, data, scale = FALSE), "y ~ dnorm(eta[1], 1)", list(y = 0),
+                          list(mu_intercept = prior("uniform", list(1, 3)), mu_x = normal), aliases = c(k = "mu_intercept"))
+  ratio <- bt_node_law(shared, list(expressions = list(ratio = quote(coefficient1 * coefficient2 / k))), "ratio", function(v) v$ratio, draws = 2048)
+  expect_equal(ratio(c(-1, .5))$below, stats::pnorm(c(-1, .5)), tolerance = 1e-3)
+  same <- bt_node_law(shared, list(expressions = list(same = quote(coefficient1 - k))), "same", function(v) v$same, draws = 2048)
+  expect_identical(same(0)$atom, 1)
+})
+
 test_that("a node law takes coordinates of the design and a scale that cancels", {
   program <- bt_program()
   program$primitive("slope", prior("normal", list(.5, 1)))
@@ -104,6 +138,59 @@ test_that("a node law takes coordinates of the design and a scale that cancels",
     expect_equal(law(at)$below, truth, tolerance = 1e-3)
   }
   expect_error(bt_node_law(model, program, c(top, bottom), value, constant = 1), "Name the finite values", class = "bt_invalid_model")
+})
+
+test_that("turning points within a cell of the grid are found", {
+
+  normal <- prior("normal", list(0, 1))
+  for (a in c(.05, .1, .2, .3, .5)) {
+    law   <- bt_with_seed(1, bt_derived_law(function(x) x[, "a"]^3 - a^2 * x[, "a"], list(a = normal), draws = 2048))
+    at    <- c(0, a^3 / 4)
+    roots <- vapply(at, function(t) sort(Re(polyroot(c(-t, -a^2, 0, 1)))), numeric(3))
+    exact <- colSums(stats::dnorm(roots) / abs(3 * roots^2 - a^2))
+    out   <- law(at)
+    expect_lt(max(abs(out$density / exact - 1)), .001)
+    expect_lt(max(abs(out$below - colSums(c(1, -1, 1) * stats::pnorm(roots)))), 1e-4)
+  }
+})
+
+test_that("a quantity that hardly varies under its prior is no point", {
+
+  half <- prior("normal", list(0, .1), list(0, Inf))
+  rho  <- function(x) -2500 * x[, "b"] / sqrt(x[, "a"]^2 + 2500^2 * x[, "b"]^2)
+  laws <- list(a = list(laws = list(prior("point", list(0)), half), probability = c(.5, .5)), b = prior("point", list(.5)))
+  law  <- bt_with_seed(1, bt_derived_law(rho, laws, draws = 2048))
+  out  <- law(-1)
+  expect_equal(out$atom, .5)
+  expect_equal(out$above, .5, tolerance = 1e-3)
+  expect_equal(attr(law, "constant")(cbind(a = c(0, .001, .1, 0), b = .5)), c(-1, NA, NA, -1))
+  # two levels of three under mean-difference contrasts
+  level <- function(x) -.5 * (x[, "a"]^2 + 0 * x[, "b"]) / (x[, "a"]^2 + 0 * x[, "b"])
+  expect_equal(attr(bt_derived_law(level, list(a = half, b = half), draws = 2048), "constant")(cbind(a = 1, b = 2)), -.5)
+  tiny <- function(x) 1 + 1e-17 * x[, "a"]^6
+  expect_error(bt_derived_law(tiny, list(a = prior("normal", list(0, 1e-3))), draws = 2048), "rounding error", class = "BayesTools_linear_target_unavailable")
+})
+
+test_that("a quantity that only jumps has several points", {
+
+  unit <- prior("uniform", list(0, 1))
+  law  <- bt_with_seed(1, bt_derived_law(function(x) ifelse(x[, "u"] < .3, -1, 1), list(u = unit), draws = 4096))
+  out  <- law(c(-2, -1, 0, 1))
+  expect_equal(out$density, numeric(4))
+  expect_lt(max(abs(out$below - c(0, 0, .3, .3))), .005)
+  expect_lt(max(abs(out$atom - c(0, .3, 0, .7))), .005)
+  expect_equal(out$below + out$atom + out$above, rep(1, 4))
+  expect_lt(max(out$tail_error), .005)
+  nodes <- attr(law, "nodes")
+  expect_true(all(nodes$atom))
+  expect_lt(abs(sum(nodes$mass * nodes$value) - .4), .01)
+  # The sign of a constant next to a state with a density
+  state <- bt_with_seed(1, bt_derived_law(function(x) ifelse(x[, "u"] < .5, -1, 1) * (.5 + x[, "b"]),
+    list(u = unit, b = list(laws = list(prior("point", list(0)), prior("normal", list(0, 1))), probability = c(.5, .5))), draws = 8192))
+  out <- state(c(-.5, 0))
+  expect_lt(max(abs(out$atom - c(.25, 0))), .01)
+  expect_lt(abs(out$below[2] - .5), .01)
+  expect_lt(abs(out$density[2] - .5 * stats::dnorm(-.5)), .01)
 })
 
 test_that("a coordinate that only changes the sign has no lines", {

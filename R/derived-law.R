@@ -28,18 +28,25 @@
 #' 3. Average over the rows of 16 Kronecker sequences with independent random shifts.
 #'    Each row has one line per axis of \eqn{K}, the four that move \eqn{h} most. An axis
 #'    along which \eqn{h} only jumps, such as the one of a random sign, is averaged and has no lines.
-#'    Evaluate \eqn{h} on a grid of the logit of \eqn{u_i} and move a node next to a turning
-#'    point of the line to this point, so that a cell holds at most one crossing. Solve it by regula falsi to
-#'    rounding and take central differences in the logits there.
+#'    Evaluate \eqn{h} on a grid of the logit of \eqn{u_i}, whose origin differs between the rows, with its slopes. A cell
+#'    with slopes of both signs at its ends has a turning point, and one has two if the cubic with the same slopes and ends
+#'    has. Add them as nodes, so that a cell holds at most one crossing. Solve it by regula falsi to
+#'    rounding and take central differences in the logits there. Turning points closer than that are missed in some rows only
+#'    and enter the error.
 #' 4. The length of \eqn{\{u_i: h(u)<t\}} on each line gives the tails.
-#' 5. A state in which no coordinate moves \eqn{h} is a point. States in
+#' 5. A state in which \eqn{h} is constant is a point. This is decided at values all over the support of the
+#'    coordinates, since \eqn{h} can hardly vary where the prior is: the correlation \eqn{-k b/\sqrt{a^2+k^2b^2}} of an intercept
+#'    and a slope at a distant origin \eqn{k} is close to, but not, -1. One in which \eqn{h} only jumps, such as
+#'    \eqn{\pm c}, has several points, whose probabilities are the shares of the rows. States in
 #'    which \eqn{g} is undefined are left out, and the others share the
-#'    probability. A state in which \eqn{g} is undefined or constant in a part of the
-#'    cube only is refused.
+#'    probability. A state in which \eqn{g} is undefined in a part of the cube only is refused,
+#'    and so is one that has a density and a point.
 #' 6. The means of the 16 sequences are independent and unbiased. Their
 #'    standard error is the error of a state. States have independent shifts, so that
 #'    their errors add up as variances. The error of a probability from \eqn{n} rows is at least
 #'    \eqn{1/(10n)}, as rare rows can be missing from all sequences.
+#'    The probabilities of the states of up to ten gates are exact. Those of more gates are proportions of \eqn{N} draws,
+#'    which add the variance of \eqn{f_s} between the states divided by \eqn{N}.
 #'
 #' @section What must not change:
 #' Neither smooth the values nor add a bandwidth. The laws are those of the
@@ -63,8 +70,8 @@ NULL
 #'
 #' @param value A function of a matrix with a named column per coordinate and a row per
 #'   draw that returns the quantity in each row, `NaN` where it is undefined. In each
-#'   state it must be defined for all values or none, and constant or without
-#'   values of positive probability. For
+#'   state it must be defined for all values or none, and have only values of positive
+#'   probability, such as a constant, or none. For
 #'   `bt_node_law()`, a function of the list of the derived quantities `nodes`.
 #' @param laws Named list of proper priors of the independent coordinates. A mixture
 #'   can include points, as the zero of a coordinate that is not in every model.
@@ -77,8 +84,8 @@ NULL
 #' @param nodes Names of derived quantities or coordinates that determine the value.
 #' @param event Optional function of a logical matrix with the included gates
 #'   in its columns that selects the rows to condition on.
-#' @param constant Named values of coordinates on which the quantity does not depend, such as
-#'   a residual standard deviation with an improper prior that cancels.
+#' @param constant Named values that coordinates have in all models that include them, instead of their priors. An
+#'   example is a residual standard deviation with an improper prior that cancels from the quantity.
 #'
 #' @details
 #' The density is the average over the other coordinates of the exact density along
@@ -96,7 +103,9 @@ NULL
 #'   continuous part, the probabilities `below` and `above`, the probability `atom` of
 #'   the threshold itself, the `error` of the density and the `tail_error` of `below` and `above`. Its attribute
 #'   `nodes` has representative values of the quantity with their `mass`, where `atom`
-#'   marks the points of the prior.
+#'   marks the points of the prior. Its attribute `constant` is a function of a matrix of draws of the
+#'   coordinates, and for `bt_node_law()` also of the included gates. It returns the quantity in the draws whose
+#'   components of the priors make it constant and `NA` in the others.
 #' @seealso [bt_random_coefficients()], [bt_program_law()]
 #' @examples
 #' sd <- prior("normal", list(0, 1), list(0, Inf))
@@ -127,6 +136,7 @@ bt_derived_law <- function(value, laws, states = NULL, draws = 16384L) {
   }
   mass <- states$probability / sum(states$probability)
   least <- max(64, min(1024, 32768 / sum(mass > 0)))
+  constant <- .constant_rows(value, laws)
   parts <- lapply(which(mass > 0), function(s) {
     own <- Map(function(law, k) law$laws[[k]], laws, component[s, ])
     c(.derived_state(value, own, max(least, draws * mass[s])), list(mass = mass[s]))
@@ -139,12 +149,18 @@ bt_derived_law <- function(value, laws, states = NULL, draws = 16384L) {
     if (!is.numeric(at) || !length(at) || anyNA(at)) .model_stop("Supply numeric thresholds.")
     out <- vapply(at, function(t) {
       own <- vapply(parts, .derived_at, numeric(6L), t = t)
-      c(drop(own[1:4, , drop = FALSE] %*% mass), sqrt(drop(own[5:6, , drop = FALSE]^2 %*% mass^2)))
+      mean <- drop(own[1:4, , drop = FALSE] %*% mass)
+      # Drawn states have proportions instead of their probabilities.
+      drawn <- if (is.null(states$draws)) numeric(4L) else drop((own[1:4, , drop = FALSE] - mean)^2 %*% mass) / states$draws
+      c(mean, sqrt(drop(own[5:6, , drop = FALSE]^2 %*% mass^2) + c(drawn[1L], max(drawn[-1L]))))
     }, numeric(6L))
-    stats::setNames(lapply(1:6, function(i) out[i, ]), c("density", "below", "above", "atom", "error", "tail_error"))
+    stats::setNames(lapply(1:6, function(i) unname(out[i, ])), c("density", "below", "above", "atom", "error", "tail_error"))
   }, nodes = data.frame(value = unlist(lapply(parts, `[[`, "values")),
-                        mass = rep(mass / lengths(lapply(parts, `[[`, "values")), lengths(lapply(parts, `[[`, "values"))),
-                        atom = rep(vapply(parts, function(part) is.null(part$lines), NA), lengths(lapply(parts, `[[`, "values")))))
+                        mass = unlist(Map(function(part, p) {
+                          p * if (is.null(part$lines)) colMeans(part$shares) else rep(1 / length(part$values), length(part$values))
+                        }, parts, mass)),
+                        atom = rep(vapply(parts, function(part) is.null(part$lines), NA), lengths(lapply(parts, `[[`, "values")))),
+  constant = constant)
 }
 
 # The components of a prior with their probabilities
@@ -157,6 +173,43 @@ bt_derived_law <- function(value, laws, states = NULL, draws = 16384L) {
     if (!identical(own$distribution, "point")) .require_proper(own, "used for a derived quantity")
   }
   list(laws = laws, probability = if (several) law$probability else 1)
+}
+
+# The value of the quantity in rows of its coordinates whose component of the prior makes it
+# constant, and NA in the others. A coordinate at a point of its prior has this component.
+# See `bt_derived_law()` for the model and derivation.
+.constant_rows <- function(value, laws) function(x) {
+  points <- vapply(names(laws), function(id) {
+    own <- unlist(lapply(Filter(function(law) law$distribution == "point", laws[[id]]$laws), `[[`, "lower"))
+    if (!id %in% colnames(x)) return(rep(if (length(own) == 1L && length(laws[[id]]$laws) == 1L) own else NA_real_, nrow(x)))
+    at <- x[, id]
+    for (point in own) at[which(abs(at - point) <= 1e-12 * max(1e-300, abs(point)))] <- point
+    ifelse(at %in% own, at, NA_real_)
+  }, numeric(nrow(x)))
+  points <- matrix(points, nrow(x), length(laws), dimnames = list(NULL, names(laws)))
+  key <- apply(points, 1L, paste, collapse = " ")
+  first <- which(!duplicated(key))
+  vapply(first, function(row) .constant_value(value, laws, points[row, ]), 0)[match(key, key[first])]
+}
+
+# The quantity with some coordinates fixed if it does not depend on the others, NA otherwise.
+# It is evaluated all over their support, because it can hardly vary where their prior is.
+# See `bt_derived_law()` for the model and derivation.
+.constant_value <- function(value, laws, fixed) {
+  n <- 64L
+  x <- matrix(rep(fixed, each = n), n, dimnames = list(NULL, names(laws)))
+  primes <- Filter(function(k) all(k %% seq_len(floor(sqrt(k)))[-1L] != 0), 2:max(30, 12 * length(laws)))
+  for (j in which(is.na(fixed))) {
+    free <- Filter(function(law) law$distribution != "point", laws[[j]]$laws)
+    lower <- min(vapply(free, `[[`, 0, "lower"))
+    upper <- max(vapply(free, `[[`, 0, "upper"))
+    u <- (seq_len(n) * sqrt(primes[j])) %% 1
+    size <- 10^(8 * u - 4)
+    x[, j] <- if (is.finite(lower) && is.finite(upper)) lower + (upper - lower) * stats::plogis(8 * u - 4) else
+      if (is.finite(lower)) lower + size else if (is.finite(upper)) upper - size else size * rep_len(c(-1, 1, 1, -1, 1), n)
+  }
+  out <- value(x)
+  if (anyNA(out) || any(!is.finite(out)) || diff(range(out)) > 1e-10 * max(abs(out))) NA_real_ else signif(out[1L], 14L)
 }
 
 # The lines of one state: the values of the quantity on a grid of each of the
@@ -182,96 +235,151 @@ bt_derived_law <- function(value, laws, states = NULL, draws = 16384L) {
   values <- value(x)
   if (all(is.na(values))) return(NULL)
   if (anyNA(values)) .model_stop("The quantity is undefined for a part of the values of its coordinates.", "BayesTools_linear_target_unavailable")
+  constant <- .constant_value(value, lapply(laws, .law_components), vapply(laws, function(law) if (law$distribution == "point") law$lower else NA_real_, 0))
+  if (!is.na(constant)) return(list(values = constant, shares = matrix(1, 16L)))
+  quantile <- lapply(laws[free], .logit_quantile)
   # The quantity in some rows at other logits of the coordinate j
   along <- function(rows, j, at) {
     own <- x[rows, , drop = FALSE]
-    own[, free[j]] <- bt_quantile(laws[[free[j]]], stats::plogis(at))
+    own[, free[j]] <- quantile[[j]](at)
     value(own)
   }
   some <- unique(round(seq(1, n, length.out = 64L)))
   move <- vapply(seq_len(d), function(j) {
     own <- vapply(c(-3, -.85, 0, .85, 3), function(at) along(some, j, rep(at, length(some))), numeric(length(some)))
     range <- apply(own, 1L, max) - apply(own, 1L, min)
-    mean(range > 1e-10 * max(abs(own), 1e-300, na.rm = TRUE), na.rm = TRUE) * mean(pmin(range, 1e300), na.rm = TRUE)
+    mean(range > 1e-14 * max(abs(own), 1e-300, na.rm = TRUE), na.rm = TRUE) * mean(pmin(range, 1e300), na.rm = TRUE)
   }, 0)
   # A sign only moves the quantity by a jump, which has no density along its line.
   jump <- vapply(seq_len(d), function(j) move[j] > 0 && all(vapply(c(-3, -.85, .85, 3), function(at) {
     near <- abs(along(some, j, rep(at + 1e-3, length(some))) - along(some, j, rep(at, length(some))))
-    mean(near > 1e-10 * max(abs(values), 1e-300), na.rm = TRUE) < .02
+    mean(near > max(1e-9 * move[j], 2e-15 * max(abs(values)), 1e-300), na.rm = TRUE) < .02
   }, NA)), NA)
   move[jump] <- 0
   paths <- utils::head(order(-move), 4L)
   paths <- paths[move[paths] > 1e-3 * max(move, 0)]
-  if (!length(paths)) return(list(values = values[1L]))
+  if (!length(paths)) {
+    # Values that only jump are points with the shares of the rows as their probabilities.
+    key <- signif(values, 10)
+    points <- unique(key)
+    if (length(points) == 1L) .model_stop("The quantity varies less than its rounding error.", "BayesTools_linear_target_unavailable")
+    return(list(values = values[match(points, key)], shares = table(batch, factor(match(key, points), seq_along(points))) / size))
+  }
   if (max(tabulate(match(values, values))) > max(2, n / 100)) {
     .model_stop("The quantity has one value for a part of the values of its coordinates.", "BayesTools_linear_target_unavailable")
   }
+  # Every line has its own grid, so that what a cell hides differs between the rows.
   grid <- seq(-14, 14, length.out = 49L)
+  offset <- ((rep(seq_len(size), 16L) * sqrt(primes[d + 1L]) + stats::runif(16L)[batch]) %% 1 - .5) * (grid[2L] - grid[1L])
   lines <- lapply(paths, function(j) {
-    nodes <- matrix(rep(grid, each = n), n)
-    own <- vapply(grid, function(at) along(seq_len(n), j, rep(at, n)), numeric(n))
+    nodes <- outer(offset, grid, `+`)
+    own <- vapply(seq_along(grid), function(k) along(seq_len(n), j, nodes[, k]), numeric(n))
     .turning_nodes(nodes, own, function(rows, at) along(rows, j, at))
   })
   list(values = values, batch = batch, logit = logit, paths = paths, along = along, lines = lines,
-       slopes = function(rows, logit) vapply(paths, function(j) {
-         at <- function(shift) {
-           own <- x[rows, , drop = FALSE]
-           for (k in paths) own[, free[k]] <- bt_quantile(laws[[free[k]]], stats::plogis(logit[, k] + shift * (k == j)))
-           value(own)
-         }
-         (at(1e-4) - at(-1e-4)) / (stats::plogis(logit[, j] + 1e-4) - stats::plogis(logit[, j] - 1e-4))
-       }, numeric(length(rows))))
+       # The slopes in the probability of each coordinate of 'paths', with the coordinate i at other logits
+       slopes = function(rows, i, root) {
+         base <- x[rows, , drop = FALSE]
+         base[, free[i]] <- quantile[[i]](root)
+         vapply(paths, function(j) {
+           center <- if (j == i) root else logit[rows, j]
+           at <- function(shift) {
+             own <- base
+             own[, free[j]] <- quantile[[j]](center + shift)
+             value(own)
+           }
+           (at(1e-4) - at(-1e-4)) / (stats::plogis(center + 1e-4) - stats::plogis(center - 1e-4))
+         }, numeric(length(rows)))
+       })
 }
 
-# Move the nodes next to a turning point of their line to this point, by golden sections
+# The quantiles of a law at logits, by splines where these are as good
+# See `bt_derived_law()` for the model and derivation.
+.logit_quantile <- function(law) {
+  exact <- function(at) bt_quantile(law, stats::plogis(at))
+  nodes <- seq(-15, 15, by = .01)
+  q <- exact(nodes)
+  if (any(!is.finite(q))) return(exact)
+  curve <- stats::splinefun(nodes, q)
+  between <- nodes[-1L] - .005
+  check <- exact(between)
+  if (any(!is.finite(check)) || any(abs(curve(between) - check) > 1e-8 * (abs(check) + stats::median(abs(check))))) return(exact)
+  function(at) {
+    out <- curve(at)
+    far <- which(abs(at) > 15)
+    if (length(far)) out[far] <- exact(at[far])
+    out
+  }
+}
+
+# Add the turning points of the lines to their nodes, by golden sections
 # See `bt_derived_law()` for the model and derivation.
 .turning_nodes <- function(nodes, values, along) {
   n <- nrow(nodes)
   grid <- ncol(nodes)
-  step <- values[, -1L, drop = FALSE] - values[, -grid, drop = FALSE]
-  noise <- 1e-12 * abs(values[, -c(1L, grid), drop = FALSE])
-  before <- step[, -(grid - 1L), drop = FALSE]
-  after <- step[, -1L, drop = FALSE]
-  turn <- which(before * after < 0 & abs(before) > noise & abs(after) > noise)
-  if (length(turn)) {
-    at <- turn + n
-    row <- (turn - 1L) %% n + 1L
-    sign <- sign(before[turn])
-    a <- nodes[at - n]
-    b <- nodes[at + n]
-    ratio <- (sqrt(5) - 1) / 2
-    left <- b - ratio * (b - a)
-    right <- a + ratio * (b - a)
-    fl <- sign * along(row, left)
-    fr <- sign * along(row, right)
-    for (k in 1:24) {
-      low <- is.na(fl) | !is.na(fr) & fl < fr
-      a <- ifelse(low, left, a)
-      b <- ifelse(low, b, right)
-      new <- ifelse(low, a + ratio * (b - a), b - ratio * (b - a))
-      f <- sign * along(row, new)
-      old <- ifelse(low, right, left)
-      fo <- ifelse(low, fr, fl)
-      left <- ifelse(low, old, new)
-      fl <- ifelse(low, fo, f)
-      right <- ifelse(low, new, old)
-      fr <- ifelse(low, f, fo)
-    }
-    best <- ifelse(fl > fr, left, right)
-    f <- pmax(fl, fr)
-    better <- which(f > sign * values[at])
-    nodes[at[better]] <- best[better]
-    values[at[better]] <- (sign * f)[better]
-    # Two turning points in one cell can change places.
-    wrong <- which(rowSums(nodes[, -1L] <= nodes[, -grid]) > 0)
-    if (length(wrong)) {
-      order <- t(apply(nodes[wrong, , drop = FALSE], 1L, order))
-      index <- cbind(rep(wrong, grid), c(order))
-      nodes[wrong, ] <- nodes[index]
-      values[wrong, ] <- values[index]
-    }
+  change <- function(after, before) {
+    change <- after - before
+    change[is.na(change) | abs(change) <= 1e-12 * abs(before)] <- 0
+    change
   }
-  list(logit = nodes, values = values)
+  width <- nodes[1L, 2L] - nodes[1L, 1L]
+  slope <- change(vapply(seq_len(grid), function(k) along(seq_len(n), nodes[, k] + 1e-4), numeric(n)), values) * width / 1e-4
+  step <- change(values[, -1L, drop = FALSE], values[, -grid, drop = FALSE])
+  left <- slope[, -grid, drop = FALSE]
+  right <- slope[, -1L, drop = FALSE]
+  left[left == 0] <- step[left == 0]
+  right[right == 0] <- step[right == 0]
+  one <- sign(left) * sign(right) < 0
+  # The turning points of the cubic with these slopes and ends, as fractions of the cell
+  linear <- 3 * step - 2 * left - right
+  square <- 3 * (left + right - 2 * step)
+  root <- sqrt(pmax(0, linear^2 - square * left))
+  before <- pmin((-linear - root) / square, (-linear + root) / square)
+  after <- pmax((-linear - root) / square, (-linear + root) / square)
+  two <- sign(left) * sign(right) > 0 & root > 0 & is.finite(before) & is.finite(after) & before > 0 & after < 1
+  left <- sign(left)
+  # The largest value of the quantity times 'sign' between two logits
+  largest <- function(row, a, b, sign) {
+    ratio <- (sqrt(5) - 1) / 2
+    low <- b - ratio * (b - a)
+    high <- a + ratio * (b - a)
+    fl <- sign * along(row, low)
+    fh <- sign * along(row, high)
+    for (k in 1:28) {
+      up <- is.na(fl) | !is.na(fh) & fl < fh
+      a <- ifelse(up, low, a)
+      b <- ifelse(up, b, high)
+      new <- ifelse(up, a + ratio * (b - a), b - ratio * (b - a))
+      f <- sign * along(row, new)
+      old <- ifelse(up, high, low)
+      fo <- ifelse(up, fh, fl)
+      low <- ifelse(up, old, new)
+      fl <- ifelse(up, fo, f)
+      high <- ifelse(up, new, old)
+      fh <- ifelse(up, f, fo)
+    }
+    best <- is.na(fl) | !is.na(fh) & fl < fh
+    list(logit = ifelse(best, high, low), value = sign * ifelse(best, fh, fl))
+  }
+  out <- lapply(seq_len(grid), function(k) {
+    own <- list(logit = nodes[, k], value = values[, k])
+    rows <- if (k < grid) which(one[, k] | two[, k])
+    if (!length(rows)) return(list(own))
+    # The other rows have the node twice.
+    first <- second <- own
+    end <- ifelse(two[rows, k], after[rows, k], 1)
+    found <- largest(rows, nodes[rows, k], nodes[rows, k] + end * (nodes[rows, k + 1L] - nodes[rows, k]), left[rows, k])
+    first$logit[rows] <- second$logit[rows] <- found$logit
+    first$value[rows] <- second$value[rows] <- found$value
+    again <- which(two[, k])
+    if (!length(again)) return(list(own, first))
+    found <- largest(again, first$logit[again], nodes[again, k + 1L], -left[again, k])
+    second$logit[again] <- found$logit
+    second$value[again] <- found$value
+    list(own, first, second)
+  })
+  out <- unlist(out, recursive = FALSE)
+  list(logit = matrix(unlist(lapply(out, `[[`, "logit")), n), values = matrix(unlist(lapply(out, `[[`, "value")), n))
 }
 
 # The density, tails and atom of one state at a threshold with the errors of the density and tails
@@ -279,7 +387,9 @@ bt_derived_law <- function(value, laws, states = NULL, draws = 16384L) {
 .derived_at <- function(part, t) {
   if (is.null(part$lines)) {
     on <- abs(part$values - t) <= 1e-9 * max(1, abs(t))
-    return(c(0, !on && part$values < t, !on && part$values > t, on, 0, 0))
+    share <- cbind(below = rowSums(part$shares[, !on & part$values < t, drop = FALSE]),
+                   above = rowSums(part$shares[, !on & part$values > t, drop = FALSE]))
+    return(c(0, colMeans(share), 1 - sum(colMeans(share)), 0, max(apply(share, 2L, stats::sd)) / 4))
   }
   n <- length(part$values)
   k <- length(part$lines)
@@ -301,9 +411,7 @@ bt_derived_law <- function(value, laws, states = NULL, draws = 16384L) {
                          line$values[crossing] - t, line$values[crossing + n] - t)
       u <- stats::plogis(root)
       share[crossing] <- ifelse(first[crossing], u - p[crossing], p[crossing + n] - u)
-      logit <- part$logit[row, , drop = FALSE]
-      logit[, part$paths[i]] <- root
-      slope <- matrix(part$slopes(row, logit), length(row))
+      slope <- matrix(part$slopes(row, part$paths[i], root), length(row))
       add <- abs(slope[, i]) / rowSums(slope^2)
       add[!is.finite(add)] <- 0
       add <- rowsum(add, row)
@@ -338,7 +446,7 @@ bt_derived_law <- function(value, laws, states = NULL, draws = 16384L) {
     b[right] <- at[!same]
     fa[right] <- fa[right] / 2
     fb[right] <- value[!same]
-    open <- open[!is.na(value) & value != 0 & abs(b[open] - a[open]) > 1e-12]
+    open <- open[!is.na(value) & value != 0 & abs(b[open] - a[open]) > 1e-9]
   }
   out
 }
@@ -357,16 +465,18 @@ bt_node_law <- function(model, program, nodes, value, event = NULL, draws = 1638
   ids <- setdiff(used, names(program$expressions))
   if (!is.numeric(constant) || length(constant) && !.valid_ids(names(constant)) || any(!is.finite(constant))) .model_stop("Name the finite values of 'constant'.")
   constant <- constant[intersect(names(constant), ids)]
-  ids <- setdiff(ids, names(constant))
   if (!all(ids %in% names(model$priors))) unavailable("The quantity depends on parameters without a prior.")
   if (any(ids %in% model$structured$ids)) unavailable("The quantity depends on a joint prior of several coefficients.")
-  owners <- ifelse(ids %in% names(model$aliases), unname(model$aliases[ids]), ids)
+  owner <- function(ids) ifelse(ids %in% names(model$aliases), unname(model$aliases[ids]), ids)
+  owners <- owner(ids)
   own <- unique(owners)
+  priors <- as.list(model$priors)
+  priors[owner(names(constant))] <- lapply(unname(constant), function(at) prior("point", list(at)))
   gates <- .gate_states(model, intersect(model$groups[own], names(model$gates)), event)
   # A gated coordinate has the components of its prior, and then those of its null.
   laws <- lapply(stats::setNames(nm = own), function(id) {
     gated <- model$groups[[id]] %in% colnames(gates$open) && !is.null(model$nulls[[id]])
-    sides <- c(list(.law_components(model$priors[[id]])), if (gated) list(.law_components(model$nulls[[id]])))
+    sides <- c(list(.law_components(priors[[id]])), if (gated) list(.law_components(model$nulls[[id]])))
     list(laws = unlist(lapply(sides, `[[`, "laws"), recursive = FALSE), sides = lapply(sides, `[[`, "probability"))
   })
   states <- lapply(seq_len(nrow(gates$open)), function(s) {
@@ -379,14 +489,27 @@ bt_node_law <- function(model, program, nodes, value, event = NULL, draws = 1638
     pick <- function(field) matrix(vapply(seq_along(choices), function(j) as.numeric(choices[[j]][[field]][rows[, j]]), numeric(nrow(rows))), nrow(rows))
     list(component = pick("component"), probability = gates$probability[s] * apply(pick("probability"), 1L, prod))
   })
-  states <- list(component = do.call(rbind, lapply(states, `[[`, "component")), probability = unlist(lapply(states, `[[`, "probability")))
+  states <- list(component = do.call(rbind, lapply(states, `[[`, "component")), probability = unlist(lapply(states, `[[`, "probability")), draws = gates$draws)
   column <- match(owners, own)
-  bt_derived_law(function(x) {
+  law <- bt_derived_law(function(x) {
     x <- x[, column, drop = FALSE]
     colnames(x) <- ids
-    x <- cbind(x, matrix(rep(constant, each = nrow(x)), nrow(x), dimnames = list(NULL, names(constant))))
     value(mget(nodes, envir = .program_env(program, x, model$design, check = FALSE)))
   }, laws, states, draws)
+  constant <- attr(law, "constant")
+  # A coordinate of a closed gate is at the point of its null.
+  attr(law, "constant") <- function(draws, events) {
+    x <- vapply(own, function(id) {
+      at <- if (id %in% colnames(draws)) draws[, id] else rep(NA_real_, nrow(draws))
+      gate <- model$groups[[id]]
+      if (!gate %in% colnames(events)) return(at)
+      null <- if (length(laws[[id]]$sides) == 2L) .law_components(model$nulls[[id]])$laws
+      if (length(null) == 1L && null[[1L]]$distribution == "point") at[events[, gate] == 0] <- null[[1L]]$lower
+      at
+    }, numeric(nrow(draws)))
+    constant(matrix(x, nrow(draws), length(own), dimnames = list(NULL, own)))
+  }
+  law
 }
 
 # The expressions and coordinates behind nodes of a program
@@ -399,19 +522,16 @@ bt_node_law <- function(model, program, nodes, value, event = NULL, draws = 1638
 }
 
 # The states of some gates of a model with their probabilities given an event.
-# Many gates, and those with a joint prior, are drawn.
+# The states of more than ten gates are drawn, and 'draws' is the number of those with the event.
 # See `bt_derived_law()` for the model and derivation.
 .gate_states <- function(model, names, event = NULL) {
   joints <- Filter(function(joint) any(names %in% joint$gates), .gate_priors(model))
   single <- setdiff(names, unlist(lapply(joints, `[[`, "gates")))
-  if (!length(joints) && length(single) <= 8L) {
-    open <- as.matrix(expand.grid(rep(list(c(TRUE, FALSE)), length(single))))
-    probability <- if (length(single)) {
-      q <- rep(unlist(model$inclusion[single]), each = nrow(open))
-      apply(ifelse(open, q, 1 - q), 1L, prod)
-    } else 1
-    if (!length(single)) open <- matrix(logical(), 1L, 0L)
-    colnames(open) <- single
+  n <- NULL
+  if (length(names) <= 10L) {
+    open <- if (length(names)) as.matrix(expand.grid(rep(list(c(TRUE, FALSE)), length(names)))) else matrix(logical(), 1L, 0L)
+    colnames(open) <- names
+    probability <- exp(.gate_log_mass(model, open))
   } else {
     n <- 1e5L
     open <- do.call(cbind, c(lapply(joints, function(joint) bt_gate_draws(joint, n, effective = FALSE)[, intersect(names, joint$gates), drop = FALSE]),
@@ -423,5 +543,5 @@ bt_node_law <- function(model, program, nodes, value, event = NULL, draws = 1638
   }
   keep <- probability > 0 & (if (is.null(event)) TRUE else event(open))
   if (!any(keep)) .model_stop("No state of the gates satisfies the event.", "BayesTools_linear_target_unavailable")
-  list(open = open[keep, , drop = FALSE], probability = probability[keep] / sum(probability[keep]))
+  list(open = open[keep, , drop = FALSE], probability = probability[keep] / sum(probability[keep]), draws = if (!is.null(n)) n * sum(probability[keep]))
 }

@@ -20,8 +20,8 @@ bt_node_law(
 \arguments{
 \item{value}{A function of a matrix with a named column per coordinate and a row per
 draw that returns the quantity in each row, \code{NaN} where it is undefined. In each
-state it must be defined for all values or none, and constant or without
-values of positive probability. For
+state it must be defined for all values or none, and have only values of positive
+probability, such as a constant, or none. For
 \code{bt_node_law()}, a function of the list of the derived quantities \code{nodes}.}
 
 \item{laws}{Named list of proper priors of the independent coordinates. A mixture
@@ -41,15 +41,17 @@ among the states, and each state has at least 64, or up to 1024 if there are few
 \item{event}{Optional function of a logical matrix with the included gates
 in its columns that selects the rows to condition on.}
 
-\item{constant}{Named values of coordinates on which the quantity does not depend, such as
-a residual standard deviation with an improper prior that cancels.}
+\item{constant}{Named values that coordinates have in all models that include them, instead of their priors. An
+example is a residual standard deviation with an improper prior that cancels from the quantity.}
 }
 \value{
 A function of thresholds. It returns a list with the \code{density} of the
 continuous part, the probabilities \code{below} and \code{above}, the probability \code{atom} of
 the threshold itself, the \code{error} of the density and the \code{tail_error} of \code{below} and \code{above}. Its attribute
 \code{nodes} has representative values of the quantity with their \code{mass}, where \code{atom}
-marks the points of the prior.
+marks the points of the prior. Its attribute \code{constant} is a function of a matrix of draws of the
+coordinates, and for \code{bt_node_law()} also of the included gates. It returns the quantity in the draws whose
+components of the priors make it constant and \code{NA} in the others.
 }
 \description{
 Compute the prior density and probabilities of a function of independent

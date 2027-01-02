@@ -420,11 +420,13 @@ bt_random_coefficients <- function(design, structure = "us", coding = c("effects
     terms <- vapply(elements, function(own) design$terms[own$columns[1L]], "")
     elements <- unlist(lapply(unique(terms), function(term) {
       codes <- design$term_contrast[[term]]
-      if (!any(codes == "cumulative") || any(codes %in% c("meandif", "orthonormal"))) return(elements[terms == term])
+      if (!any(codes %in% c("cumulative", "cumulative_levels")) || any(codes %in% c("meandif", "orthonormal"))) return(elements[terms == term])
       cells <- bt_term_cells(design, term)
       lapply(seq_along(cells$labels), function(k) {
-        list(columns = which(design$terms == term), label = cells$labels[k], cells = cells$labels[k],
-             weights = unname(cells$block[k, , drop = FALSE]), centered = FALSE)
+        # A level has the steps up to it.
+        steps <- cells$block[k, ] != 0
+        list(columns = which(design$terms == term)[steps], label = cells$labels[k], cells = cells$labels[k],
+             weights = unname(cells$block[k, steps, drop = FALSE]), centered = FALSE)
       })
     }), recursive = FALSE)
   }

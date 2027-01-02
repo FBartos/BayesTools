@@ -925,6 +925,7 @@ bt_design <- function(formula, data, prefix = "mu", scale = TRUE, contrast = "me
     # A predictor that is centered in the data has a mean of zero up to rounding.
     center = replace(means, !rep(center, lengths(numeric)) | abs(means) <= 1e-8 * sds, 0), scale = replace(1 + 0 * means, scaled, sds[scaled]),
     version = 2L))
+  if (random) for (term in names(term_coding)) .stop_ordered_centered(fields, term)
   fields$matrix <- .design_matrix(fields, data)
   if (by_column) {
     fields$shift <- .design_shift(fields, weights)

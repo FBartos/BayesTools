@@ -389,6 +389,25 @@ test_that("random effects of an ordered factor show the differences from the fir
   expect_equal(quantities[["cor(o[b],o[c])"]]$support, c(0, 1))
 })
 
+test_that("the levels of an ordered factor name the steps that they contain", {
+  data <- expand.grid(o = factor(c("a", "b", "c"), ordered = TRUE), f = factor(c("u", "v", "w")))
+  own <- function(contrast) {
+    quantities <- bt_random_coefficients(bt_design(~ o, data, contrast = contrast, random = TRUE))
+    stats::setNames(lapply(quantities, `[[`, "own"), vapply(quantities, function(q) toString(q$term), ""))
+  }
+  out <- own("cumulative")
+  expect_identical(out[c("o[b]", "o[c]", "intercept, o[b]", "o[b], o[c]")],
+                   list("o[b]" = list(2L), "o[c]" = list(2:3), "intercept, o[b]" = list(1L, 2L), "o[b], o[c]" = list(2L, 2:3)))
+  out <- own("cumulative_levels")
+  expect_identical(out[c("o[a]", "o[b]", "o[c]")], list("o[a]" = list(2L), "o[b]" = list(2:3), "o[c]" = list(2:4)))
+  # A centered factor has no first level, at which the steps start.
+  for (contrast in c("meandif", "orthonormal")) for (parsing in c("declared", "R")) {
+    expect_error(bt_design(~ 1 + o:f, data, contrast = c(o = "cumulative", f = contrast), formula_parsing = parsing, random = TRUE),
+                 "has no random effects. Use treatment contrasts for f", class = "BayesTools_contrast_prior")
+  }
+  expect_s3_class(bt_design(~ 1 + o:f, data, contrast = c(o = "cumulative", f = "treatment"), random = TRUE), "bt_design")
+})
+
 test_that("coefficients without variance leave the law of the others", {
   data <- data.frame(x = c(1, 2, 4, 7))
   designs <- list(bt_design(~ x, data, random = TRUE))

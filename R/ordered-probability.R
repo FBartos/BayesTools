@@ -33,7 +33,8 @@
 #' @param plan Output of `.linear_projection_plan()`.
 #' @param at Evaluation points.
 #' @param need Select density, probability or all fields.
-#' @return A list with `density`, `below`, `above` and `atom`.
+#' @return A list with `density`, `below`, `above` and `atom`, and with `error` and `tail_error` where
+#'   these are integrated numerically.
 #' @noRd
 .ordered_linear_probability <- function(model, states, plan, at, need = "all") {
   n_sc <- length(plan$scalar$weights)
@@ -49,20 +50,23 @@
       sc_laws <- if (n_sc > 0L) case_laws[seq_len(n_sc)] else list()
       ord_laws <- setNames(case_laws[seq.int(n_sc + 1L, length(case_laws))], ord_ids)
       res <- .ordered_eval_component(plan, sc_laws, ord_laws, sc_on, at, need = need)$prob
-      rbind(density = res$density, below = res$below, above = res$above, atom = res$atom)
+      none <- numeric(length(at))
+      list(rbind(density = res$density, below = res$below, above = res$above, atom = res$atom),
+           rbind(error = if (is.null(res$error)) none else res$error, tail_error = if (is.null(res$tail_error)) none else res$tail_error))
     }
-    Reduce(`+`, lapply(bt_components(laws), function(case) case$probability * eval_case(case$laws)))
+    lapply(bt_components(laws), function(case) {
+      own <- eval_case(case$laws)
+      # A case without probability has no infinite density.
+      p <- states$probability[j] * case$probability
+      if (p > 0) list(p * own[[1L]], (p * own[[2L]])^2)
+    })
   }
-  out <- matrix(0, 4L, length(at), dimnames = list(c("density", "below", "above", "atom"), NULL))
-  for (j in seq_len(nrow(states$open))) {
-    out <- out + states$probability[j] * component(j)
-  }
-  if (length(at) == 1L) {
-    as.list(out[, 1L])
-  } else {
-    list(density = unname(out["density", ]), below = unname(out["below", ]),
-         above = unname(out["above", ]), atom = unname(out["atom", ]))
-  }
+  parts <- Filter(Negate(is.null), unlist(lapply(seq_len(nrow(states$open)), component), recursive = FALSE))
+  out <- Reduce(`+`, lapply(parts, `[[`, 1L))
+  error <- sqrt(Reduce(`+`, lapply(parts, `[[`, 2L)))
+  # Only integrals over several allocations have errors.
+  if (any(error > 0)) out <- rbind(out, error)
+  lapply(stats::setNames(nm = rownames(out)), function(field) unname(out[field, ]))
 }
 
 # MODEL AND ESTIMAND: ask the maintainer before changing them.

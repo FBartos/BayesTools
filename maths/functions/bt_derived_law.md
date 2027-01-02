@@ -42,21 +42,28 @@ where $`h`$ turns along the line. The weights remove these points.
 **Step 3.** Average over the rows of 16 Kronecker sequences with independent random shifts.
 Each row has one line per axis of $`K`$, the four that move $`h`$ most. An axis
 along which $`h`$ only jumps, such as the one of a random sign, is averaged and has no lines.
-Evaluate $`h`$ on a grid of the logit of $`u_i`$ and move a node next to a turning
-point of the line to this point, so that a cell holds at most one crossing. Solve it by regula falsi to
-rounding and take central differences in the logits there.
+Evaluate $`h`$ on a grid of the logit of $`u_i`$, whose origin differs between the rows, with its slopes. A cell
+with slopes of both signs at its ends has a turning point, and one has two if the cubic with the same slopes and ends
+has. Add them as nodes, so that a cell holds at most one crossing. Solve it by regula falsi to
+rounding and take central differences in the logits there. Turning points closer than that are missed in some rows only
+and enter the error.
 
 **Step 4.** The length of $`\{u_i: h(u)<t\}`$ on each line gives the tails.
 
-**Step 5.** A state in which no coordinate moves $`h`$ is a point. States in
+**Step 5.** A state in which $`h`$ is constant is a point. This is decided at values all over the support of the
+coordinates, since $`h`$ can hardly vary where the prior is: the correlation $`-k b/\sqrt{a^2+k^2b^2}`$ of an intercept
+and a slope at a distant origin $`k`$ is close to, but not, -1. One in which $`h`$ only jumps, such as
+$`\pm c`$, has several points, whose probabilities are the shares of the rows. States in
 which $`g`$ is undefined are left out, and the others share the
-probability. A state in which $`g`$ is undefined or constant in a part of the
-cube only is refused.
+probability. A state in which $`g`$ is undefined in a part of the cube only is refused,
+and so is one that has a density and a point.
 
 **Step 6.** The means of the 16 sequences are independent and unbiased. Their
 standard error is the error of a state. States have independent shifts, so that
 their errors add up as variances. The error of a probability from $`n`$ rows is at least
 $`1/(10n)`$, as rare rows can be missing from all sequences.
+The probabilities of the states of up to ten gates are exact. Those of more gates are proportions of $`N`$ draws,
+which add the variance of $`f_s`$ between the states divided by $`N`$.
 
 ## What must not change
 

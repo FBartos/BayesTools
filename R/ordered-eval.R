@@ -237,7 +237,7 @@
 
   if (length(active_groups) > 1L) {
     law <- .ordered_sum_law(active_groups, sc_cont_laws, unname(sc_cont_w), offset)
-    return(list(point = FALSE, offset = offset, prob = law(at)[c("density", "below", "above", "atom")]))
+    return(list(point = FALSE, offset = offset, prob = law(at)))
   }
   grp <- active_groups[[1L]]
   alpha <- grp$alpha
@@ -1448,6 +1448,9 @@
 # The law of a sum over independent allocations. Each has shares from a Dirichlet law, as sticks
 # with beta laws, and totals. Repeated calls for one contrast use the last law.
 # See `bt_derived_law()` for the integral and its error.
+# With totals that have a density at zero, the probability of values within e of the offset is of the order of
+# the product of e^a over the allocations, for the summed concentrations a <= 1 of the shares behind them. The density
+# there is infinite if these add up to at most one.
 .ordered_sums <- new.env(parent = emptyenv())
 .ordered_sum_law <- function(groups, scalars, weights, offset) {
   key <- list(groups, scalars, weights, offset)
@@ -1475,7 +1478,31 @@
     }
     out
   }
-  law <- bt_with_seed(1L, bt_derived_law(value, laws))
+  sized <- function(draws) bt_with_seed(1L, bt_derived_law(value, laws, draws = draws))
+  first <- sized(8192L)
+  # The offset is the value without the totals. Near it each allocation is of the order of the shares with
+  # nonzero weights if others have none, and of its total otherwise.
+  orders <- vapply(groups, function(group) {
+    weight <- abs(group$c_fixed) + Reduce(`+`, lapply(group$cont, function(total) abs(total$c_vec)), numeric(length(group$alpha)))
+    if (any(weight == 0)) min(1, sum(group$alpha[weight != 0])) else 1
+  }, 0)
+  infinite <- !length(scalars) && sum(orders) <= 1
+  # A test at the offset needs more points than the smooth density around it.
+  center <- NULL
+  law <- function(at) {
+    if (length(at) != 1L || at != offset) {
+      out <- first(at)
+    } else if (is.null(center)) {
+      out <- first(at)
+      for (size in c(32768L, 131072L)) if (!infinite && out$error > .01 * out$density) out <- sized(size)(at)
+      center <<- out
+    } else out <- center
+    if (infinite) {
+      out$density[at == offset] <- Inf
+      out$error[at == offset] <- 0
+    }
+    out
+  }
   .ordered_sums$last <- utils::tail(c(.ordered_sums$last, list(list(key = key, law = law))), 4L)
   law
 }

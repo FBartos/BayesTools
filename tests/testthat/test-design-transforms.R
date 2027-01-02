@@ -498,7 +498,8 @@ test_that("the columns of a basis have numbers in brackets and old names are ref
   expect_equal(bt_coefficients(bt_design(~ poly(x, 1) + log(x), data))$labels, c("intercept", "poly(x, 1)[1]", "log(x)"))
   expect_equal(bt_coefficients(bt_design(~ ns(x, 2), data))$labels[2:3], paste0("ns(x, 2)[", 1:2, "]"))
   expect_error(bt_match_terms("poly(x, 2)1", c("poly(x, 2)", "x")), "poly(x, 2)[1]", fixed = TRUE, class = "BayesTools_cell_input")
-  expect_error(bt_affine("poly(x, 2)2 - x", identity), "named poly(x, 2)[1], poly(x, 2)[2].", fixed = TRUE)
+  expect_error(bt_affine("poly(x, 2)2 - x", identity), "The columns of poly(x, 2) have their number in brackets, as in poly(x, 2)[1].", fixed = TRUE)
+  expect_error(bt_affine("mu_poly(x, 2)2 > 0", identity), "as in poly(x, 2)[1].", fixed = TRUE)
   # A logical predictor has two levels, also if the data have one.
   axes <- bt_formula_axes(~ l + I(n > 0), data)
   expect_equal(vapply(axes, `[[`, 0L, "columns"), c(l = 2L, "I(n > 0)" = 2L))

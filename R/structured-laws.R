@@ -625,7 +625,7 @@ prior_g <- function(g = prior("invgamma", list(1/2, 1/16)), terms = NULL, sigma 
   if (!length(ordered) || !length(centered)) return(invisible())
   .model_stop(paste0("The interaction ", term, " of the ordered factor ", paste(ordered, collapse = " and "), " with the ",
                      paste(unique(coding[centered]), collapse = " and "), " contrasts of ", paste(centered, collapse = " and "),
-                     " has no prior except a point at zero. Use treatment contrasts for ", paste(centered, collapse = " and "), "."),
+                     if (isTRUE(design$random)) " has no random effects" else " has no prior except a point at zero", ". Use treatment contrasts for ", paste(centered, collapse = " and "), "."),
               c("BayesTools_contrast_prior", "BayesTools_structured_law_error"))
 }
 
