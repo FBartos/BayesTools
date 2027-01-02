@@ -8,7 +8,7 @@ Draw or score the orthogonal remainder for an inclusion change.
 | Function | `bt::EffectMoves::remainder()` in [src/effect-moves.cpp](../../src/effect-moves.cpp) |
 | Refers to | none |
 | Referred to by | [`bt::EffectMoves::replace()`](bt__EffectMoves__replace.md) |
-| Name also occurs in | `bt_covariance()`, `bt_program()`, `src/bt_allocation_conv.h`, `src/bt_sampler_plan.h`, `src/effect-moves.cpp`, `src/gaussian_reduced.h`, `src/mode-jumps.cpp` |
+| Name also occurs in | `bt_covariance()`, `bt_program()`, `src/bt_allocation_conv.h`, `src/bt_sampler_plan.h`, `src/effect-moves.cpp`, `src/gaussian_reduced.h` |
 
 ## Model and estimand of proposal for directions outside a shared effect
 

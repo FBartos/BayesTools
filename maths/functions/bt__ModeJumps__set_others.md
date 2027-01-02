@@ -33,5 +33,4 @@ None recorded
 
 ## Checks
 
-`tests/testthat/test-generic-samplers.R` and
-`tests/testthat/test-clustered-jumps.R` and `maths/checks/jump-identities.py`
+`tests/testthat/test-generic-samplers.R` and `maths/checks/jump-identities.py`

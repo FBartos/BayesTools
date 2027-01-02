@@ -7,7 +7,7 @@ Append an independence Metropolis step to the primary sampler.
 | --- | --- |
 | Function | `bt::ModeJumps::update()` in [src/mode-jumps.cpp](../../src/mode-jumps.cpp) |
 | Refers to | [`bt::ModeJumps::endpoint()`](bt__ModeJumps__endpoint.md) |
-| Referred to by | [`.jump_plan()`](dot-jump_plan.md) |
+| Referred to by | none |
 | Name also occurs in | `bt_gaussian_ordinate()`, `src/budget-sweep.cpp`, `src/budget_sweep.h`, `src/deleted_rows.h`, `src/effect-moves.cpp`, `src/gaussian-nodes.cpp`, `src/gaussian_joint.h`, `src/jags-console.cpp`, `src/jags-target.cpp`, `src/latent_rows.h`, `src/mode-jumps.cpp`, `src/normal_sweep.h`, `src/reduced-sampler.cpp`, `src/row-families.cpp`, `src/row_updates.h`, `src/samplers.cpp` |
 
 ## Model and estimand of acceptance of a model jump

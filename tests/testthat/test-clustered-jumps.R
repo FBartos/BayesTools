@@ -1,3 +1,60 @@
+test_that("a switch in a prior cannot make jumps depend on the first chain", {
+  y <- c(1.04, .81)
+  sites <- list(branch = list(node = "branch", role = "branch", scale = 1),
+                delta = list(node = "delta", role = "coefficient", scale = 1),
+                z = list(node = "z", role = "innovation", scale = 1),
+                mu = list(node = "mu", role = "coefficient", scale = 1))
+  groups <- list(list(method = "FiniteReadout", nodes = "branch"),
+                 list(method = "FactorSlice", nodes = c("mu", "delta", "z")))
+  cluster <- list(innovations = "z", group = c(1L, 1L), y = y, se = c(.2, .2), sign = 1,
+                  branch = "branch", loading = "a", mean = "loc[]", precision = "prec[]")
+  init <- function(branch) list(branch = branch, mu = .12, z = .3, delta = .98)
+  for (law in c("dnorm(m[branch], 1)", "dunif(m[branch], 2)")) {
+    model <- bt_model(sprintf("model {
+      branch ~ dcat(prob[])
+      delta ~ %s
+      z ~ dnorm(0, 1)
+      a <- 0.15
+      for (i in 1:2) {
+        loc[i] <- mu + pow(delta, 2) + a * z
+        prec[i] <- 25
+        y[i] ~ dnorm(loc[i], prec[i])
+      }
+    }", law), list(m = c(-1, .9), prob = c(.45, .55), y = y),
+    list(mu = prior("normal", list(0, .1))), derived = c(label = "branch", d = "delta", e = "z"))
+    program <- bt_sampler_program(model, groups, sites, branches = 2L,
+                                  jumps = list(nodes = c("branch", "delta", "mu"), cluster = cluster))
+    second <- function(first) {
+      fit <- bt_fit(program, chains = 2L, adapt = 200L, burnin = 100L, sample = 60L,
+                    seed = 521783L, cores = 1L, inits = list(init(first), init(1)))
+      as.matrix(fit$execution$chains[[2L]])
+    }
+    expect_identical(second(1), second(2), label = law)
+  }
+})
+
+test_that("one coin selects the study vector and both endpoints score its mixture", {
+  center <- c(.25, -.4)
+  precision <- c(4, 9)
+  # The first seed selects the Student product and the second the normal product.
+  for (seed in c(12L, 1L)) {
+    set.seed(seed)
+    heavy <- runif(1) < .1
+    expect_identical(heavy, seed == 12L)
+    residual <- replicate(2L, {
+      z <- rnorm(1)
+      if (heavy) z / sqrt(mean(rnorm(8)^2)) else z
+    })
+    expected <- center + residual / sqrt(precision)
+    density <- prod(sqrt(precision)) *
+      (.9 * prod(dnorm(residual)) + .1 * prod(dt(residual, 8)))
+    set.seed(seed)
+    result <- .Call(BayesTools:::C_bt_jump_innovations, center, precision)
+    expect_equal(result[1:2], expected)
+    expect_equal(result[3:4], rep(log(density), 2L))
+  }
+})
+
 test_that("a clustered jump preserves branch probabilities and conditional moments", {
   # A flat selection function in the second branch exercises both components
   # of the proposal while retaining an exact Gaussian posterior in each study.

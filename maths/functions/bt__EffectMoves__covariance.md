@@ -21,7 +21,7 @@ constant.
 1. Compute `u` at the old loading. For each trial scalar parameter
    reconstruct all factors.
 2. Slice on the prior log density plus the sum of $`-\log|\det C|-\|C^{-1}u\|^2/2`$ over groups.
-3. For each accepted factor start from a unit normal `z` and add the lift of
+3. After the last update, start from a unit normal `z` and add the lift of
    $`u-Az`$. This leaves an independent normal projection in the null
    space. A square invertible factor needs no random start.
 

@@ -71,7 +71,7 @@ constexpr double kLiftLimit = 1e8;
 //' None recorded
 //'
 //' @section Checks:
-//' `tests/testthat/test-effect-moves.R` and `maths/checks/effect-identities.py`
+//' `tests/testthat/test-effect-moves.R`
 //' @noRd
 double prior_density(const StochasticNode* node, double value, unsigned int chain) {
   const auto* law = dynamic_cast<const jags::ScalarDist*>(node->distribution());
@@ -114,7 +114,7 @@ double prior_density(const StochasticNode* node, double value, unsigned int chai
 //' None recorded
 //'
 //' @section Checks:
-//' `tests/testthat/test-effect-moves.R` and `maths/checks/effect-identities.py`
+//' `tests/testthat/test-effect-moves.R`
 //' @noRd
 double slice(const std::function<double(double)>& density, double x, double start, double width, RNG& rng) {
   if (!std::isfinite(start)) return x;
@@ -439,7 +439,7 @@ class EffectMoves {
   //' None recorded
   //'
   //' @section Checks:
-  //' `tests/testthat/test-effect-moves.R` and `maths/checks/effect-identities.py`
+  //' `tests/testthat/test-effect-moves.R`
   //' @noRd
   bool loadings(const EffectBlock& block, unsigned int chain, std::vector<Loading>& out) const {
     const double s = block.loading.read_scalar(chain);
@@ -661,7 +661,7 @@ class EffectMoves {
   //'    reconstruct all factors.
   //' 2. Slice on the prior log density plus the sum of \eqn{-\log|\det
   //'    C|-\|C^{-1}u\|^2/2} over groups.
-  //' 3. For each accepted factor start from a unit normal `z` and add the lift of
+  //' 3. After the last update, start from a unit normal `z` and add the lift of
   //'    \eqn{u-Az}. This leaves an independent normal projection in the null
   //'    space. A square invertible factor needs no random start.
   //'
@@ -753,7 +753,7 @@ class EffectMoves {
   //' None recorded
   //'
   //' @section Checks:
-  //' `tests/testthat/test-effect-moves.R` and `maths/checks/effect-identities.py`
+  //' `tests/testthat/test-effect-moves.R`
   //' @noRd
   bool read_pair(const EffectPair& pair, const GraphView& view, unsigned int chain, PairState& state) const {
     const std::size_t S = plan_.scale.shares.size();
@@ -890,12 +890,6 @@ class EffectMoves {
     for (std::size_t j = 0; j < M.size()/rows; ++j) out[j] = dot(x, &M[j*rows], rows);
   }
 
-  // Given the sum s of the two effects of every independent pair, the data do
-  // not depend on their variances v and gates, and s has the variance
-  // D = v1 + v2*size^2 of the effects that are in the model. A gate switches
-  // along a line that keeps the total of the included variances and v1/v2, or
-  // exchanges v1 and v2. These maps are linear in the logarithms of v with
-  // determinant 1 or -1.
   // MODEL AND ESTIMAND: ask the maintainer before changing them.
   // Record the decision in BayesToolsVerse (.agents/decisions/).
   //' Exchange of effects on the same groups
@@ -906,7 +900,9 @@ class EffectMoves {
   //' After orthogonal projection the two independent standard normals
   //' \eqn{a_i,c_i} contribute `s` \eqn{s_i=r a_i+t_i c_i}, with the first included
   //' SD \eqn{r} and the second multiplied by `size` to give \eqn{t_i}. Hence
-  //' \eqn{s_i\sim N(0,D_i)} for \eqn{D_i=r^2+t_i^2}.
+  //' \eqn{s_i\sim N(0,D_i)} for \eqn{D_i=r^2+t_i^2}. Inside `density`, `r` and
+  //' `t` denote the two included variances before the second is multiplied
+  //' by the square of `size`.
   //'
   //' @section Derivation:
   //' 1. Add gate log odds and \eqn{-\sum_i(\log D_i+s_i^2/D_i)/2} to
@@ -1652,7 +1648,7 @@ public:
   //' None recorded
   //'
   //' @section Checks:
-  //' `tests/testthat/test-effect-moves.R` and `maths/checks/effect-identities.py`
+  //' `tests/testthat/test-effect-moves.R`
   //' @noRd
   void update(unsigned int chain, RNG& rng, bool adapt) {
     ++steps_[chain];

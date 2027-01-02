@@ -11,6 +11,8 @@
 // noticeable weight are then fitted themselves. With cluster innovations
 // every state is fitted separately. A cell without a usable
 // approximation is left out: the other samplers still visit it.
+#define R_NO_REMAP
+#include "r_native_rng.h"
 #include "mode_jumps.h"
 
 #include <distribution/Distribution.h>
@@ -25,6 +27,7 @@
 #include <map>
 #include <numeric>
 #include <set>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -163,7 +166,7 @@ struct Coordinate {
   std::size_t size = 1;               // unbounded coordinates
   Chart chart = Chart::kReal;
   double lower = -inf, upper = inf;
-  double start = 0.0, scale = 1.0;    // on the unbounded scale
+  double start = 0.0, scale = 1.0;    // graph start and unbounded step scale
   int owner = -1;                     // switch that takes it out of the model
   std::vector<int> levels;            // of this switch that keep it in
 
@@ -175,6 +178,7 @@ struct Cell {
   std::vector<std::size_t> active;    // coordinates of the model
   std::vector<std::size_t> half;      // unbounded coordinates with one finite bound
   std::vector<std::size_t> rest;
+  std::vector<Coordinate> local;      // only for switch-dependent bounds
   Normal fit;
   Normal others;                      // the law of 'rest' alone
   double log_weight = -inf;
@@ -188,6 +192,7 @@ class ModeJumps {
   std::vector<std::size_t> switch_at_;
   std::vector<int> first_level_, levels_;
   std::vector<Coordinate> coordinates_;
+  std::vector<std::size_t> varying_bounds_;
   std::map<Vec, std::size_t> index_;  // by state of the switches
   std::vector<Cell> cells_;
   Vec cumulative_;
@@ -262,42 +267,14 @@ class ModeJumps {
     return true;
   }
 
-  // Model and derivation in `ModeJumps::activate()`.
   Vec state_of(const Vec& x) const {
     Vec state(switches_.size());
     for (std::size_t s = 0; s < state.size(); ++s) state[s] = x[switch_at_[s]];
     return state;
   }
 
-  // MODEL AND ESTIMAND: ask the maintainer before changing them.
-  // Record the decision in BayesToolsVerse (.agents/decisions/).
-  //' Active coordinates in a cell
-  //'
-  //' Partition the free parameters for one setting of the switches.
-  //'
-  //' @section Model and estimand of active coordinates in a cell:
-  //' A cell is a joint branch and inclusion state `state`. At that state the
-  //' conditional prior of every omitted parameter integrates to one and its value
-  //' is absent from the likelihood.
-  //'
-  //' @section Derivation:
-  //' 1. Read the switches by `state_of()`. Keep a coordinate when it has no owner
-  //'    or the owner's level is active.
-  //' 2. Number its unbounded entries consecutively. Put the entries with one
-  //'    finite bound in `half` and the remainder in `rest` for
-  //'    `ModeJumps::proposal()`.
-  //'
-  //' @section What must not change:
-  //' Count a simplex of length k as k minus one entries. The owner is a switch
-  //' index, independent of the order of graph values.
-  //'
-  //' @section Decisions:
-  //' None recorded
-  //'
-  //' @section Checks:
-  //' `tests/testthat/test-generic-samplers.R` and
-  //' `tests/testthat/test-clustered-jumps.R`
-  //' @noRd
+  // The owner switch selects active coordinates. Separate the half-lines
+  // for the prior component of the proposal.
   void activate(Cell& cell) const {
     cell.active.clear(); cell.half.clear(); cell.rest.clear();
     std::size_t k = 0;
@@ -307,6 +284,11 @@ class ModeJumps {
       cell.active.push_back(c);
       for (std::size_t j = 0; j < own.size; ++j, ++k) (own.half() ? cell.half : cell.rest).push_back(k);
     }
+  }
+
+  // The same interval must enter both transformations and the Jacobian.
+  const Coordinate& coordinate(const Cell& cell, std::size_t c) const {
+    return cell.local.empty() ? coordinates_[c] : cell.local[c];
   }
 
   // The unbounded coordinates of a cell from the values x, or false at the
@@ -344,7 +326,7 @@ class ModeJumps {
   bool to_unbounded(const Cell& cell, const Vec& x, Vec& u) const {
     u.clear();
     for (std::size_t c : cell.active) {
-      const Coordinate& own = coordinates_[c];
+      const Coordinate& own = coordinate(cell, c);
       const double v = x[own.at];
       switch (own.chart) {
         case Chart::kReal: u.push_back(v); break;
@@ -364,7 +346,7 @@ class ModeJumps {
     for (std::size_t s = 0; s < switches_.size(); ++s) x[switch_at_[s]] = cell.state[s];
     std::size_t k = 0;
     for (std::size_t c : cell.active) {
-      const Coordinate& own = coordinates_[c];
+      const Coordinate& own = coordinate(cell, c);
       if (own.chart == Chart::kSimplex) {
         double top = 0.0, total = 0.0;
         for (std::size_t j = 0; j < own.size; ++j) top = std::max(top, u[k + j]);
@@ -473,7 +455,6 @@ class ModeJumps {
   //' None recorded
   //'
   //' @section Checks:
-  //' `tests/testthat/test-generic-samplers.R` and
   //' `tests/testthat/test-clustered-jumps.R` and `maths/checks/jump-identities.py`
   //' @noRd
   bool conditional(unsigned int chain, double loading, Vec& center, Vec& precision, bool& selected) const {
@@ -534,6 +515,7 @@ class ModeJumps {
     return true;
   }
 
+public:
   // The sampling ratio uses the exact graph likelihood and the innovation
   // prior divided by this proposal. Setup alone uses the Laplace constant.
   enum class Use { Center, Current, Draw };
@@ -550,7 +532,7 @@ class ModeJumps {
   //' respect to the unscaled innovations.
   //'
   //' @section Derivation:
-  //' 1. Set the innovation entries of `zero` to zero before reading the graph. Use
+  //' 1. `ModeJumps::innovations()` zeros the innovations before reading the graph. Use
   //'    \eqn{r_j=\sqrt{H_j}(z_j-m_j)}. The change of measure contributes
   //'    \eqn{\prod_j\sqrt{H_j}}.
   //' 2. In a selected branch with nonzero loading use one coin for the entire
@@ -563,7 +545,8 @@ class ModeJumps {
   //'    branch use only `normal`. At zero loading the proposal is the prior and
   //'    the correction is zero.
   //' 4. `Draw` generates the proposed vector. `Current` scores the old vector as a
-  //'    reverse draw. Both return \eqn{\sum_j\log\phi(z_j)-\log h(z)}. Only
+  //'    reverse draw. Both return \eqn{-\log h(z)}. `ModeJumps::innovations()`
+  //'    then adds the innovation log priors \eqn{\sum_j\log\phi(z_j)}. Only
   //'    `Center` sets the vector to the mode and uses the Gaussian height for the
   //'    Laplace approximation.
   //'
@@ -575,18 +558,10 @@ class ModeJumps {
   //' None recorded
   //'
   //' @section Checks:
-  //' `tests/testthat/test-generic-samplers.R` and
   //' `tests/testthat/test-clustered-jumps.R` and `maths/checks/jump-identities.py`
   //' @noRd
-  double innovations(Vec& x, unsigned int chain, Use use, RNG* rng) const {
-    const auto& c = *clusters_;
-    Vec zero = x, center, precision;
-    std::fill(zero.begin() + static_cast<std::ptrdiff_t>(first_innovation_), zero.end(), 0.0);
-    view_->setValue(zero, chain);
-    const double loading = c.loading.read_scalar(chain);
-    bool selected = false;
-    if (!conditional(chain, loading, center, precision, selected)) return -inf;
-
+  static double innovation_proposal(double* values, std::span<const double> center, std::span<const double> precision,
+                                    bool selected, Use use, auto* rng) {
     // One mixture draw for the whole vector. Gaussian branches have an
     // exact normal conditional, so they do not need a heavy-tailed component.
     const bool mixture = selected && use != Use::Center;
@@ -595,7 +570,7 @@ class ModeJumps {
     double normal = 0.0, student = 0.0;
     for (std::size_t j = 0; j < center.size(); ++j) {
       if (!(precision[j] > 0.0) || !std::isfinite(precision[j]) || !std::isfinite(center[j])) return -inf;
-      double& z = x[first_innovation_ + j];
+      double& z = values[j];
       if (use == Use::Draw) {
         double v = rng->normal();
         if (heavy) {
@@ -613,9 +588,24 @@ class ModeJumps {
       normal += scale - 0.5*(log_2pi + square);
       if (mixture) student += scale + log_t8 - 4.5*std::log1p(square/8.0);
     }
+    return mixture ? -log_sum(std::log(0.9) + normal, std::log(0.1) + student) : -normal;
+  }
+
+private:
+  // Model and derivation in `ModeJumps::innovation_proposal()`.
+  double innovations(Vec& x, unsigned int chain, Use use, RNG* rng) const {
+    const auto& c = *clusters_;
+    Vec zero = x, center, precision;
+    std::fill(zero.begin() + static_cast<std::ptrdiff_t>(first_innovation_), zero.end(), 0.0);
+    view_->setValue(zero, chain);
+    const double loading = c.loading.read_scalar(chain);
+    bool selected = false;
+    if (!conditional(chain, loading, center, precision, selected)) return -inf;
+
+    double correction = innovation_proposal(x.data() + first_innovation_, center, precision, selected, use, rng);
+    if (correction == -inf) return -inf;
     view_->setValue(x, chain);
     if (loading == 0.0) return 0.0;  // the proposal is the standard normal prior
-    double correction = mixture ? -log_sum(std::log(0.9) + normal, std::log(0.1) + student) : -normal;
     for (const auto* z : c.innovations) correction += z->logDensity(chain, jags::PDF_FULL);
     return correction;
   }
@@ -634,9 +624,9 @@ class ModeJumps {
   //' \eqn{\log h(z\mid c,u)} up to a common constant.
   //'
   //' @section Derivation:
-  //' 1. `ModeJumps::innovations()` installs the endpoint and supplies the log
-  //'    innovation prior minus its log proposal. Omit both when there are no
-  //'    innovations.
+  //' 1. `ModeJumps::innovations()` installs the endpoint and adds the log
+  //'    innovation prior to the negative log density from
+  //'    `ModeJumps::innovation_proposal()`. Omit both terms without innovations.
   //' 2. Add `ModeJumps::evaluate()` at that graph value. Only preparation
   //'    substitutes a Gaussian height at the center.
   //' 3. Refuse an unavailable endpoint. Restore the current state immediately if
@@ -702,7 +692,7 @@ class ModeJumps {
     double total = 0.0;
     for (const auto* node : switches_) total += node->logDensity(chain, jags::PDF_FULL);
     for (std::size_t c : cell.active) {
-      const Coordinate& own = coordinates_[c];
+      const Coordinate& own = coordinate(cell, c);
       const double prior = own.node->logDensity(chain, jags::PDF_FULL) + jacobian(own, x);
       if (own.half()) point.prior.push_back(prior);
       total += prior;
@@ -776,7 +766,7 @@ class ModeJumps {
     for (std::size_t j = 0; j < rest.size(); ++j) u[cell.rest[j]] = rest[j];
     std::size_t k = 0;
     for (std::size_t c : cell.active) {
-      const Coordinate& own = coordinates_[c];
+      const Coordinate& own = coordinate(cell, c);
       if (own.half()) {
         own.node->randomSample(&rng, chain);
         const double v = own.node->value(chain)[0];
@@ -921,8 +911,7 @@ class ModeJumps {
   //' None recorded
   //'
   //' @section Checks:
-  //' `tests/testthat/test-generic-samplers.R` and
-  //' `tests/testthat/test-clustered-jumps.R` and `maths/checks/jump-identities.py`
+  //' `tests/testthat/test-generic-samplers.R` and `maths/checks/jump-identities.py`
   //' @noRd
   bool condition(Cell& cell, const Cell& full, Vec x, unsigned int chain) const {
     const std::size_t P = full.fit.p;
@@ -980,8 +969,7 @@ class ModeJumps {
   //' None recorded
   //'
   //' @section Checks:
-  //' `tests/testthat/test-generic-samplers.R` and
-  //' `tests/testthat/test-clustered-jumps.R` and `maths/checks/jump-identities.py`
+  //' `tests/testthat/test-generic-samplers.R` and `maths/checks/jump-identities.py`
   //' @noRd
   static bool set_others(Cell& cell) {
     if (cell.half.empty()) return true;
@@ -1023,7 +1011,11 @@ class ModeJumps {
   //' 1. Count all cells. For unclustered binary gates controlling only real slabs,
   //'    start with the gate open. Count every clustered state separately.
   //'    Exceeding `max_cells` or `max_fits` leaves the jump idle.
-  //' 2. Use fixed starts and `ModeJumps::fit()`. Obtain reduced fits by
+  //' 2. Start a real coordinate at its fixed prior location when available,
+  //'    otherwise at zero. For switch-dependent intervals install the cell's
+  //'    switches before reading the bounds. Use their midpoint and retain the
+  //'    same interval for both directions of the jump. Fit each full cell with
+  //'    `ModeJumps::fit()`. Obtain reduced fits by
   //'    `ModeJumps::condition()` and try refitting the most heavily weighted ones.
   //'    Restore the saved graph.
   //' 3. Drop unavailable approximations or those below the proposal weight cutoff.
@@ -1062,13 +1054,28 @@ class ModeJumps {
     }
     Vec saved(view_->length());
     view_->getValue(saved, chain);
-    Vec start = saved;
+    Vec start(saved.size());
     for (const Coordinate& own : coordinates_) {
       if (own.chart == Chart::kSimplex) std::fill_n(start.begin() + static_cast<std::ptrdiff_t>(own.at), own.size + 1, 1.0/static_cast<double>(own.size + 1));
       else start[own.at] = own.start;
     }
     auto attempt = [&](const std::function<bool()>& step) {
       try { return step(); } catch (const std::exception&) { return false; }
+    };
+    auto prepare_cell = [&](Cell& cell) {
+      activate(cell);
+      if (varying_bounds_.empty()) return true;
+      for (std::size_t s = 0; s < S; ++s) start[switch_at_[s]] = cell.state[s];
+      view_->setValue(start, chain);
+      cell.local = coordinates_;
+      for (std::size_t c : varying_bounds_) {
+        Coordinate& own = cell.local[c];
+        own.node->support(&own.lower, &own.upper, 1, chain);
+        // A one-sided proposal requires fixed parents for its prior draw.
+        if (!std::isfinite(own.lower) || !std::isfinite(own.upper)) return false;
+        start[own.at] = 0.5*(own.lower + own.upper);
+      }
+      return true;
     };
     std::vector<char> refit;
     for (std::size_t f = 0; f < fits; ++f) {
@@ -1079,14 +1086,15 @@ class ModeJumps {
         full.state[s] = first_level_[s] + static_cast<double>(code % static_cast<std::size_t>(levels_[s]));
         code /= static_cast<std::size_t>(levels_[s]);
       }
-      activate(full);
-      if (!attempt([&] { Vec u; return to_unbounded(full, start, u) && fit(full, start, u, 10, chain); })) continue;
+      if (!attempt([&] {
+        Vec u;
+        return prepare_cell(full) && to_unbounded(full, start, u) && fit(full, start, u, 10, chain);
+      })) continue;
       for (std::size_t closed = 1; closed < (std::size_t{1} << linear.size()); ++closed) {
         Cell cell;
         cell.state = full.state;
         for (std::size_t j = 0; j < linear.size(); ++j) if (closed >> j & 1U) cell.state[linear[j]] = 0.0;
-        activate(cell);
-        if (!attempt([&] { return condition(cell, full, start, chain); })) continue;
+        if (!attempt([&] { return prepare_cell(cell) && condition(cell, full, start, chain); })) continue;
         cells_.push_back(std::move(cell));
         refit.push_back(1);
       }
@@ -1155,6 +1163,9 @@ public:
         if (law != "ddirch") throw std::runtime_error("A jump needs scalar or Dirichlet parameters");
         own.chart = Chart::kSimplex;
         own.size = own.node->length() - 1;
+      } else if (!jags::isSupportFixed(own.node)) {
+        own.chart = Chart::kInterval;
+        varying_bounds_.push_back(coordinates_.size());
       } else {
         own.node->support(&own.lower, &own.upper, 1, 0);
         const bool lower = std::isfinite(own.lower), upper = std::isfinite(own.upper);
@@ -1166,7 +1177,10 @@ public:
           own.start = lower ? own.lower + 0.5*declared.scale : own.upper - 0.5*declared.scale;
         } else {
           own.scale = declared.scale;
-          if (law == "dnorm" || law == "dt" || law == "dlogis" || law == "ddexp") own.start = own.node->parents()[0]->value(0)[0];
+          if (law == "dnorm" || law == "dt" || law == "dlogis" || law == "ddexp") {
+            const auto* location = own.node->parents()[0];
+            if (location->isFixed()) own.start = location->value(0)[0];
+          }
         }
         // Draws from the prior of the proposal must not depend on the state
         if (own.half()) for (const jags::Node* parent : own.node->parents()) usable_ = usable_ && parent->isFixed();
@@ -1299,6 +1313,22 @@ public:
 jags::Sampler* follow_with_mode_jumps(std::unique_ptr<jags::Sampler> first, const JumpPlanData& plan,
                                       const jags::Graph& graph) {
   return new JumpFollowed(std::move(first), plan, graph);
+}
+
+// Standalone draw and both log proposal densities, using the same kernel
+// as `ModeJumps::innovations()` with R's random stream.
+extern "C" SEXP bt_jump_innovations(SEXP center, SEXP precision) {
+  const int n = Rf_length(center);
+  if (Rf_length(precision) != n) Rf_error("Supply one precision per innovation.");
+  SEXP out = PROTECT(Rf_allocVector(REALSXP, n + 2));
+  const std::span<const double> m(REAL(center), n), H(REAL(precision), n);
+  r::RNative rng;
+  GetRNGstate();
+  REAL(out)[n] = -ModeJumps::innovation_proposal(REAL(out), m, H, true, ModeJumps::Use::Draw, &rng);
+  REAL(out)[n + 1] = -ModeJumps::innovation_proposal(REAL(out), m, H, true, ModeJumps::Use::Current, &rng);
+  PutRNGstate();
+  UNPROTECT(1);
+  return out;
 }
 
 }  // namespace bt

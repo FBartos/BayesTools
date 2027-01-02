@@ -470,12 +470,6 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | [`.threshold_orders()`](functions/dot-threshold_orders.md) | Normalization of ordered thresholds |
 | [`bt_row_loglik()`](functions/bt_row_loglik.md) | Conditional log likelihood by observation and draw |
 
-## R/sampler-program.R
-
-| Name | Computes |
-| --- | --- |
-| [`.jump_plan()`](functions/dot-jump_plan.md) | Parameters of a model jump |
-
 ## R/samples.R
 
 | Name | Computes |
@@ -690,11 +684,10 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | --- | --- |
 | [`bt::Normal::set()`](functions/bt__Normal__set.md) | Normal proposal with a precision factor |
 | [`bt::ModeJumps::self_contained()`](functions/bt__ModeJumps__self_contained.md) | Closure of a jump proposal |
-| [`bt::ModeJumps::activate()`](functions/bt__ModeJumps__activate.md) | Active coordinates in a cell |
 | [`bt::ModeJumps::to_unbounded()`](functions/bt__ModeJumps__to_unbounded.md) | Unbounded coordinates of active parameters |
 | [`bt::ModeJumps::jacobian()`](functions/bt__ModeJumps__jacobian.md) | Jacobian of a jump coordinate |
 | [`bt::ModeJumps::conditional()`](functions/bt__ModeJumps__conditional.md) | Conditional mode of a study innovation |
-| [`bt::ModeJumps::innovations()`](functions/bt__ModeJumps__innovations.md) | Joint proposal of the study innovations |
+| [`bt::ModeJumps::innovation_proposal()`](functions/bt__ModeJumps__innovation_proposal.md) | Joint proposal of the study innovations |
 | [`bt::ModeJumps::endpoint()`](functions/bt__ModeJumps__endpoint.md) | Target corrected for a conditional proposal |
 | [`bt::ModeJumps::evaluate()`](functions/bt__ModeJumps__evaluate.md) | Graph density of active jump parameters |
 | [`bt::ModeJumps::proposal()`](functions/bt__ModeJumps__proposal.md) | Mixture density of global parameters |

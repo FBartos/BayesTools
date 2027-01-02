@@ -5,10 +5,10 @@ Draw or score all innovations at one endpoint of the jump.
 
 | | |
 | --- | --- |
-| Function | `bt::ModeJumps::innovations()` in [src/mode-jumps.cpp](../../src/mode-jumps.cpp) |
+| Function | `bt::ModeJumps::innovation_proposal()` in [src/mode-jumps.cpp](../../src/mode-jumps.cpp) |
 | Refers to | [`bt::ModeJumps::conditional()`](bt__ModeJumps__conditional.md) |
 | Referred to by | [`bt::ModeJumps::endpoint()`](bt__ModeJumps__endpoint.md) |
-| Name also occurs in | `.effect_block()`, `.effect_pair()`, `.effect_plan()`, `.jump_plan()`, `bt_sampler_program()`, `src/bt_sampler_plan.h`, `src/budget_sweep.h`, `src/effect-moves.cpp`, `src/gaussian-nodes.cpp`, `src/gaussian_joint.h`, `src/jags-console.cpp`, `src/latent_rows.h`, `src/mode-jumps.cpp`, `src/normal_sweep.h`, `src/reduced-sampler.cpp`, `src/row_nodes.h`, `src/row_updates.h`, `src/samplers.cpp` |
+| Name also occurs in | `src/mode-jumps.cpp` |
 
 ## Model and estimand of joint proposal of the study innovations
 
@@ -19,7 +19,7 @@ respect to the unscaled innovations.
 
 ## Derivation
 
-**Step 1.** Set the innovation entries of `zero` to zero before reading the graph. Use
+**Step 1.** `ModeJumps::innovations()` zeros the innovations before reading the graph. Use
 $`r_j=\sqrt{H_j}(z_j-m_j)`$. The change of measure contributes
 $`\prod_j\sqrt{H_j}`$.
 
@@ -38,7 +38,8 @@ branch use only `normal`. At zero loading the proposal is the prior and
 the correction is zero.
 
 **Step 4.** `Draw` generates the proposed vector. `Current` scores the old vector as a
-reverse draw. Both return $`\sum_j\log\phi(z_j)-\log h(z)`$. Only
+reverse draw. Both return $`-\log h(z)`$. `ModeJumps::innovations()`
+then adds the innovation log priors $`\sum_j\log\phi(z_j)`$. Only
 `Center` sets the vector to the mode and uses the Gaussian height for the
 Laplace approximation.
 
@@ -53,5 +54,4 @@ None recorded
 
 ## Checks
 
-`tests/testthat/test-generic-samplers.R` and
 `tests/testthat/test-clustered-jumps.R` and `maths/checks/jump-identities.py`

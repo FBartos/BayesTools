@@ -357,40 +357,9 @@
        gates = as.character(gates), scale = scale, blocks = blocks[moving])
 }
 
-# The switches and parameters of a mixture of models among the declared sites.
-# A switch is an indicator or a branch label. A parameter without a switch, or
-# without the levels that keep it in the model, belongs to all models. A positive
-# parameter is sometimes drawn from its prior, so an improper one prevents jumps.
-# MODEL AND ESTIMAND: ask the maintainer before changing them.
-# Record the decision in BayesToolsVerse (.agents/decisions/).
-#' Parameters of a model jump
-#'
-#' Bind switch ownership before resolving the graph nodes.
-#'
-#' @section Model and estimand of parameters of a model jump:
-#' Each switch setting determines the active coordinates of a product of priors
-#' times the observation likelihood. Optional independent standard normal
-#' innovations have their own conditional proposal.
-#'
-#' @section Derivation:
-#' 1. Read the declared nodes and separate any cluster innovations. Match each
-#'    gated coordinate to its switch and active levels.
-#' 2. Keep vectors with a declared sampler. Omit jumps requiring a draw from an
-#'    improper one-sided prior.
-#' 3. Supply the switch order, widths and active sets to `ModeJumps::update()`. The
-#'    graph supplies the target at both endpoints.
-#'
-#' @section What must not change:
-#' Inactive coordinates must leave the likelihood unchanged. Include every study
-#' innovation once, outside the global chart.
-#'
-#' @section Decisions:
-#' None recorded
-#'
-#' @section Checks:
-#' `tests/testthat/test-generic-samplers.R` and
-#' `tests/testthat/test-clustered-jumps.R`
-#' @noRd
+# Keep study innovations separate from global sites. Match each active
+# level to its switch and leave unclaimed vectors and improper one-sided
+# priors to their ordinary samplers.
 .jump_plan <- function(jumps, sites, claimed, model) {
   nodes <- if (is.list(jumps)) jumps[["nodes"]] else jumps
   if (!.valid_ids(nodes) || !all(nodes %in% names(sites))) {

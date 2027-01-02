@@ -15,7 +15,9 @@ Move two variances and gates conditional on the sum of the effects.
 After orthogonal projection the two independent standard normals
 $`a_i,c_i`$ contribute `s` $`s_i=r a_i+t_i c_i`$, with the first included
 SD $`r`$ and the second multiplied by `size` to give $`t_i`$. Hence
-$`s_i\sim N(0,D_i)`$ for $`D_i=r^2+t_i^2`$.
+$`s_i\sim N(0,D_i)`$ for $`D_i=r^2+t_i^2`$. Inside `density`, `r` and
+`t` denote the two included variances before the second is multiplied
+by the square of `size`.
 
 ## Derivation
 

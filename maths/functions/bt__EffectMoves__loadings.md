@@ -33,4 +33,4 @@ None recorded
 
 ## Checks
 
-`tests/testthat/test-effect-moves.R` and `maths/checks/effect-identities.py`
+`tests/testthat/test-effect-moves.R`

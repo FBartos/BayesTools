@@ -6,7 +6,7 @@ Evaluate the same endpoint function for the current and proposed states.
 | | |
 | --- | --- |
 | Function | `bt::ModeJumps::endpoint()` in [src/mode-jumps.cpp](../../src/mode-jumps.cpp) |
-| Refers to | [`bt::ModeJumps::evaluate()`](bt__ModeJumps__evaluate.md), [`bt::ModeJumps::innovations()`](bt__ModeJumps__innovations.md) |
+| Refers to | [`bt::ModeJumps::evaluate()`](bt__ModeJumps__evaluate.md), [`bt::ModeJumps::innovation_proposal()`](bt__ModeJumps__innovation_proposal.md) |
 | Referred to by | [`bt::ModeJumps::evaluate()`](bt__ModeJumps__evaluate.md), [`bt::ModeJumps::update()`](bt__ModeJumps__update.md) |
 | Name also occurs in | `bt_column_spec()`, `src/bt_allocation_conv.h`, `src/budget_sweep.h`, `src/mode-jumps.cpp` |
 
@@ -18,9 +18,9 @@ $`\log h(z\mid c,u)`$ up to a common constant.
 
 ## Derivation
 
-1. [`ModeJumps::innovations()`](bt__ModeJumps__innovations.md) installs the endpoint and supplies the log
-   innovation prior minus its log proposal. Omit both when there are no
-   innovations.
+1. `ModeJumps::innovations()` installs the endpoint and adds the log
+   innovation prior to the negative log density from
+   [`ModeJumps::innovation_proposal()`](bt__ModeJumps__innovation_proposal.md). Omit both terms without innovations.
 2. Add [`ModeJumps::evaluate()`](bt__ModeJumps__evaluate.md) at that graph value. Only preparation
    substitutes a Gaussian height at the center.
 3. Refuse an unavailable endpoint. Restore the current state immediately if
