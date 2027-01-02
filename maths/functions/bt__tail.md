@@ -8,7 +8,7 @@ Supplies the slope factor in [`GaussianAverage::choose()`](bt__GaussianAverage__
 | Function | `bt::tail()` in [src/gaussian-average.cpp](../../src/gaussian-average.cpp) |
 | Refers to | [`bt::GaussianAverage::choose()`](bt__GaussianAverage__choose.md), [`bt::budget::log_half_moment()`](bt__budget__log_half_moment.md) |
 | Referred to by | none |
-| Name also occurs in | `.budget_share_density()`, `.log_smoothed_density()`, `.multiplier_average()`, `.resolve_variance_law()`, `.structured_bridge()`, `bt_r2_law()`, `bt_shape_ordinate()`, `inst/include/BayesTools_cpp20.hpp`, `src/bt_allocation_conv.h`, `src/budget_sweep.h`, `src/gaussian-average.cpp`, `src/gaussian-nodes.cpp`, `src/gaussian_reduced.h`, `src/latent_rows.h`, `src/polya_gamma.h`, `src/reduced-sampler.cpp` |
+| Name also occurs in | `.budget_share_density()`, `.log_smoothed_density()`, `.multiplier_average()`, `.ordered_share_rows()`, `.ordered_sum_law()`, `.resolve_variance_law()`, `.structured_bridge()`, `bt_added_terms()`, `bt_r2_law()`, `bt_restrictions()`, `bt_shape_ordinate()`, `inst/include/BayesTools_cpp20.hpp`, `src/bt_allocation_conv.h`, `src/budget_sweep.h`, `src/gaussian-average.cpp`, `src/gaussian-nodes.cpp`, `src/gaussian_reduced.h`, `src/latent_rows.h`, `src/polya_gamma.h`, `src/reduced-sampler.cpp` |
 
 ## Model and estimand of the half-line factor
 

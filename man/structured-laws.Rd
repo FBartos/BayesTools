@@ -126,12 +126,9 @@ priors are refused with a \code{BayesTools_contrast_prior} condition. The model
 itself refuses \code{\link[=prior_ordered]{prior_ordered()}} without a cumulative contrast, \code{\link[=prior_g]{prior_g()}}
 for a factor, and a Dirichlet prior of coefficients.
 
-An interaction of factors with both kinds of contrasts also accepts a
-univariate normal prior with mean zero. If all its centered factors have two
-levels, any univariate prior that is symmetric about zero is accepted. Each
-coordinate of a \code{\link[=bt_mixture]{bt_mixture()}} has its own component, so that a mixture needs
-centered factors with two levels. Other priors of these terms depend on the
-order of the levels and are refused with a \code{BayesTools_basis_dependent_prior} condition.
+An interaction with a centered factor needs a multivariate prior, also if its other
+factors have treatment or independent contrasts. An interaction of an ordered and a
+centered factor accepts only a point at zero.
 
 Centered factors share a local scale across their exchangeable coordinates.
 Treatment and independent coding give one unit per coordinate, including

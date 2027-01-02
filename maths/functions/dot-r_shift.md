@@ -40,7 +40,9 @@ throughout the grid.
 
 **Step 3.** Prefer a single matching column, then the target axes alone, then
 their margins, then all eligible columns. This permits an exact local
-representation even when unrelated terms duplicate columns.
+representation even when unrelated terms duplicate columns. Among dependent
+columns keep those of the products with the most factors, so that a level
+indicator is a sum over the levels of its own term.
 
 ## What must not change
 

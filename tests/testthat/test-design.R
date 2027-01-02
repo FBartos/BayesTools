@@ -295,6 +295,21 @@ test_that("the effects that a formula fixes at zero are listed with a message", 
     "The intercept and the slope of x are uncorrelated in g, and x is centered. They are therefore uncorrelated at the mean of x.",
     "If you wish them to be uncorrelated at x = 0, as in lme4 with unscaled predictors, specify standardize_continuous_predictors = FALSE.",
     "The intercept and its prior then also refer to x = 0."))
+
+  # A term of the same group can have the effect that another one leaves out.
+  slope <- bt_design(~ 0 + x, d, random = TRUE)
+  expect_match(bt_restrictions(slope, group = "g")$message, "has no intercept")
+  expect_identical(bt_restrictions(slope, group = "g", uncentered = standardize, others = list(bt_design(~ 1, d, random = TRUE)))$message,
+                   bt_restrictions(random, group = "g", correlated = FALSE, uncentered = standardize)$message)
+  levels <- bt_design(~ 0 + f, d, contrast = "meandif", random = TRUE)
+  expect_match(bt_restrictions(levels, group = "g")$message, "has no intercept")
+  expect_length(bt_restrictions(levels, group = "g", others = list(bt_design(~ 1, d, random = TRUE)))$term, 0L)
+  # Without an intercept there is nothing to say about it.
+  expect_no_match(bt_restrictions(bt_design(~ 0 + x:f, d))$message, "its prior")
+  # R parsing is named only where it gives the factor indicators.
+  expect_match(found(~ 0 + h, "treatment")$message, "formula_parsing")
+  expect_no_match(found(~ 0 + f + h, c(f = "meandif", h = "treatment"))$message, "formula_parsing")
+  expect_no_match(found(~ 0 + f + h, c(f = "meandif", h = "treatment"), formula_parsing = "R")$message, "formula_parsing")
 })
 
 test_that("designs of effects that add up share a basis in original units if a shift needs it", {

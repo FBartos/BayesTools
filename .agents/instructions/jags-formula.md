@@ -1,5 +1,11 @@
 # JAGS, Formula, and Fitted-Metadata Contracts
 
+> This guide describes the implementation of version 0.5, which the rewrite replaced. The current rules for
+> contrasts, parsing, coefficient names and units are in the maths blocks of `bt_design()`, `bt_factor_contrasts()`,
+> `bt_coefficients()`, `bt_random_coefficients()` and `bt_original_design()`, and in the maintainer's private records
+> `2027-01-01-two-modes-of-factor-summaries`, `2027-01-01-formula-parsing-changes-treatment-factors-only` and
+> `2027-01-01-contrasts-decide-the-prior-family`. Several factors of one correlated block are supported.
+
 Use this guide when changing `JAGS_fit()`, generated JAGS syntax, formulas,
 scaling, contrasts, random effects, posterior extraction, parameter metadata,
 or marginal likelihoods.

@@ -226,11 +226,14 @@ bt_affine <- function(text, resolve, scale = .expression_scale, add = .expressio
       grepl("^(?:[[:alpha:]_.][[:alnum:]_.]*(?:\\[[^][]+\\])?)(?::[[:alpha:]_.][[:alnum:]_.]*(?:\\[[^][]+\\])?)*$", text, perl = TRUE)) {
     return(label(text))
   }
-  if (grepl("^[[:alnum:]_.:]+\\{[1-9][0-9]*\\}$", text)) return(label(text))
+  # the columns of a product, as f{1}:x or f{1}:h{2}
+  if (grepl("{", text, fixed = TRUE) && grepl("^(?:[[:alnum:]_.]+(?:\\{[1-9][0-9]*\\})?)(?::[[:alnum:]_.]+(?:\\{[1-9][0-9]*\\})?)*$", text, perl = TRUE)) return(label(text))
   has_comment <- grepl("#", text, fixed = TRUE) &&
     length(bt_tokens(text, "#", outside = FALSE)$op) > 0L
   if (has_comment) .hypothesis_invalid("Specify a single expression on each side.")
-  expr <- tryCatch(parse(text = .affine_labels(text), keep.source = FALSE), error = function(e) .hypothesis_invalid("Invalid hypothesis expression."))
+  expr <- tryCatch(parse(text = .affine_labels(text), keep.source = FALSE), error = function(e) {
+    .hypothesis_invalid(c(.renamed_columns(text), "Invalid hypothesis expression.")[1L])
+  })
   if (length(expr) != 1L) .hypothesis_invalid("Specify a single expression on each side.")
   result <- visit(expr[[1L]])
   if (any(!is.finite(result$weights)) || !.law_scalar(result$offset)) {
@@ -293,9 +296,9 @@ bt_quote_labels <- function(text, labels) {
 # a named selector such as g[a=1] as an argument and drops the key.
 .affine_labels <- function(text) {
   br <- '\\[(?:"(?:\\\\.|[^"\\\\])*"|\'(?:\\\\.|[^\'\\\\])*\'(?=\\])|[^][])*\\]'
-  id_seg <- paste0('[[:alpha:]_.][[:alnum:]_.]*(?:', br, ')?')
+  id_seg <- paste0('[[:alpha:]_.][[:alnum:]_.]*(?:', br, '|\\{[1-9][0-9]*\\})?')
   pattern <- paste0("(\u0060(?:\\\\.|[^\u0060\\\\])*\u0060)|(",
-    id_seg, "(?:\\s*:\\s*", id_seg, ")*(?:\\{[1-9][0-9]*\\})?)")
+    id_seg, "(?:\\s*:\\s*", id_seg, ")*)")
   at <- gregexpr(pattern, text, perl = TRUE)
   tokens <- regmatches(text, at)[[1L]]
   if (!length(tokens)) return(text)

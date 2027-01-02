@@ -87,7 +87,8 @@ below, at, between and above the bounds. Given \code{contrasts}, it returns
 them as \code{continuous}, and lists the point masses that they leave out as
 \code{atoms}, each with its \code{probability} and the \code{values} of the contrasts.
 Probabilities from simulated prior draws have their number as the attribute
-\code{draws}, which adds a bound on their error to that of the Bayes factor.}
+\code{draws}, and those from an integration their standard error as the attribute \code{error}.
+Both add a bound on this error to that of the Bayes factor.}
 
 \item{draws}{A function of a contrast and the \code{bounds} that returns the
 posterior \code{values} in retained order under the conditioning event, whether each is a point
@@ -100,7 +101,7 @@ mass (\code{atom}), the \code{event} for all draws, the contributing
 \code{warnings}. The log Bayes factor is the natural logarithm of the
 ratio of prior to posterior density. For a value of positive prior probability \code{p}, it returns
 \code{p} and the \code{indicator} of the draws at the value, and the number of
-\code{draws} if \code{p} is simulated. Both have
+\code{draws} if \code{p} is simulated or its standard \code{error}. Both have
 \code{event}, \code{groups} and \code{note} as above.}
 
 \item{chain}{The chain of each posterior draw.}

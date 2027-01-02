@@ -7,11 +7,21 @@
 \usage{
 bt_derived_law(value, laws, states = NULL, draws = 16384L)
 
-bt_node_law(model, program, nodes, value, event = NULL, draws = 16384L)
+bt_node_law(
+  model,
+  program,
+  nodes,
+  value,
+  event = NULL,
+  draws = 16384L,
+  constant = numeric()
+)
 }
 \arguments{
 \item{value}{A function of a matrix with a named column per coordinate and a row per
-draw that returns the quantity in each row, \code{NaN} where it is undefined. For
+draw that returns the quantity in each row, \code{NaN} where it is undefined. In each
+state it must be defined for all values or none, and constant or without
+values of positive probability. For
 \code{bt_node_law()}, a function of the list of the derived quantities \code{nodes}.}
 
 \item{laws}{Named list of proper priors of the independent coordinates. A mixture
@@ -21,7 +31,8 @@ can include points, as the zero of a coordinate that is not in every model.}
 the prior of each coordinate (columns) in each state (rows), and the \code{probability}
 of the states. By default the components are independent.}
 
-\item{draws}{Number of points at which the other coordinates are averaged.}
+\item{draws}{Number of points at which the other coordinates are averaged. They are divided
+among the states, and each state has at least 64, or up to 1024 if there are few states.}
 
 \item{model, program}{A compiled model and its \code{\link[=bt_program]{bt_program()}}, or a list with its \code{expressions}.}
 
@@ -29,11 +40,14 @@ of the states. By default the components are independent.}
 
 \item{event}{Optional function of a logical matrix with the included gates
 in its columns that selects the rows to condition on.}
+
+\item{constant}{Named values of coordinates on which the quantity does not depend, such as
+a residual standard deviation with an improper prior that cancels.}
 }
 \value{
 A function of thresholds. It returns a list with the \code{density} of the
 continuous part, the probabilities \code{below} and \code{above}, the probability \code{atom} of
-the threshold itself and the \code{error} of the density. Its attribute
+the threshold itself, the \code{error} of the density and the \code{tail_error} of \code{below} and \code{above}. Its attribute
 \code{nodes} has representative values of the quantity with their \code{mass}, where \code{atom}
 marks the points of the prior.
 }
@@ -45,8 +59,9 @@ two standard deviations and their correlation, and its correlation with the slop
 }
 \details{
 The density is the average over the other coordinates of the exact density along
-one coordinate at a time, without a kernel estimate. Its error is usually
-below one percent and is reported. A density can be zero or infinite at the ends of the
+one coordinate at a time, without a kernel estimate. The points of this average are random,
+so that a seed is needed for the same result. The standard errors of the density
+and of the probabilities are reported. A density can be zero or infinite at the ends of the
 support, such as a standard deviation of zero, where this average does
 not show it.
 

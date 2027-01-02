@@ -209,6 +209,7 @@ bt_on_bounds <- function(points, bounds) {
   ref$p <- p
   ref$p_comp <- p_comp
   ref$prior_draws <- attr(mass_cont, "draws")
+  ref$prior_error <- attr(mass_cont, "error")
   ref$q <- mean(ref$indicator)
   .check_region(p)
   ref$score <- log(ref$q) - log(ref$p)
@@ -391,6 +392,7 @@ bt_on_bounds <- function(points, bounds) {
       piece$chain <- source$chain
       piece <- c(piece, result[c("indicator", "p")], list(p_comp = 1 - result$p, q = mean(result$indicator), method = "region"))
       piece$prior_draws <- result$draws
+      piece$prior_error <- result$error
       piece$score <- log(piece$q) - log(piece$p)
     } else {
       piece$score <- -result$log_bf
@@ -417,6 +419,7 @@ bt_on_bounds <- function(points, bounds) {
       p <- sum(mass[selected])
       p_comp <- sum(mass[!selected])
       piece$prior_draws <- attr(mass, "draws")
+      piece$prior_error <- attr(mass, "error")
       .check_region(p)
       piece$score <- log(q) - log(p)
     }
@@ -631,7 +634,8 @@ bt_on_bounds <- function(points, bounds) {
 #'    mean of this trace with chain boundaries intact.
 #' 3. For simulated prior probabilities the binomial approximation to
 #'    the log error is \eqn{\sqrt{(1-p_j)/(n_jp_j)}}. Sum these times
-#'    \eqn{|w_j|} as `prior_error` to allow unknown correlations.
+#'    \eqn{|w_j|} as `prior_error` to allow unknown correlations. An integrated
+#'    probability has its standard error relative to \eqn{p_j} instead.
 #'    Combine that term in quadrature with the posterior trace error.
 #' 4. Add the absolute-weighted `relative_mcse` of point ordinates
 #'    without paired traces as a bound and multiply by 100.
@@ -668,6 +672,7 @@ bt_on_bounds <- function(points, bounds) {
     } else if (!is.null(part$indicator)) {
       if (part$q == 0) return(NA_real_)
       if (!is.null(part$prior_draws)) prior_error <- prior_error + abs(weights[j]) * sqrt((1 - part$p) / part$p / part$prior_draws)
+      if (!is.null(part$prior_error)) prior_error <- prior_error + abs(weights[j]) * part$prior_error / part$p
       if (is.null(score)) {
         score <- numeric(length(part$event))
         chain <- part$chain
@@ -806,7 +811,8 @@ NULL
 #'   them as `continuous`, and lists the point masses that they leave out as
 #'   `atoms`, each with its `probability` and the `values` of the contrasts.
 #'   Probabilities from simulated prior draws have their number as the attribute
-#'   `draws`, which adds a bound on their error to that of the Bayes factor.
+#'   `draws`, and those from an integration their standard error as the attribute `error`.
+#'   Both add a bound on this error to that of the Bayes factor.
 #' @param draws A function of a contrast and the `bounds` that returns the
 #'   posterior `values` in retained order under the conditioning event, whether each is a point
 #'   mass (`atom`), the `event` for all draws, the contributing
@@ -817,7 +823,7 @@ NULL
 #'   `warnings`. The log Bayes factor is the natural logarithm of the
 #'   ratio of prior to posterior density. For a value of positive prior probability `p`, it returns
 #'   `p` and the `indicator` of the draws at the value, and the number of
-#'   `draws` if `p` is simulated. Both have
+#'   `draws` if `p` is simulated or its standard `error`. Both have
 #'   `event`, `groups` and `note` as above.
 #' @param chain The chain of each posterior draw.
 #' @param labels Printed names of parameters that contain operators.

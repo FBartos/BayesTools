@@ -159,12 +159,9 @@ NULL
 #' itself refuses [prior_ordered()] without a cumulative contrast, [prior_g()]
 #' for a factor, and a Dirichlet prior of coefficients.
 #'
-#' An interaction of factors with both kinds of contrasts also accepts a
-#' univariate normal prior with mean zero. If all its centered factors have two
-#' levels, any univariate prior that is symmetric about zero is accepted. Each
-#' coordinate of a [bt_mixture()] has its own component, so that a mixture needs
-#' centered factors with two levels. Other priors of these terms depend on the
-#' order of the levels and are refused with a `BayesTools_basis_dependent_prior` condition.
+#' An interaction with a centered factor needs a multivariate prior, also if its other
+#' factors have treatment or independent contrasts. An interaction of an ordered and a
+#' centered factor accepts only a point at zero.
 #'
 #' Centered factors share a local scale across their exchangeable coordinates.
 #' Treatment and independent coding give one unit per coordinate, including
@@ -566,7 +563,7 @@ prior_g <- function(g = prior("invgamma", list(1/2, 1/16)), terms = NULL, sigma 
 #'    product columns, so one centered factor is enough to require a joint law.
 #' 3. Treatment and independent coefficients belong to one level each. They have
 #'    a law of one coefficient. An ordered law imposes an order and needs a
-#'    term without centered factors.
+#'    term without centered factors, for which only a point at zero is accepted.
 #'
 #' @section What must not change:
 #' The rule holds for every term and for factors with two levels. A prior that does
@@ -591,6 +588,13 @@ prior_g <- function(g = prior("invgamma", list(1/2, 1/16)), terms = NULL, sigma 
 #' @return `NULL`, or an error that names the prior to use.
 #' @noRd
 .check_term_priors <- function(design, laws, assigned = character()) {
+  for (term in unique(design$terms[design$ids %in% names(laws)])) {
+    own <- laws[intersect(design$ids[design$terms == term], names(laws))]
+    zero <- vapply(own, function(law) all(vapply(if (inherits(law, "bt_mixture")) law$laws else list(law), function(part) {
+      part$distribution == "point" && part$lower == 0
+    }, NA)), NA)
+    if (!all(zero)) .stop_ordered_centered(design, term)
+  }
   laws <- laws[!vapply(laws, function(law) is.null(law$contrast), logical(1)) | names(laws) %in% assigned]
   for (term in unique(design$terms[design$ids %in% names(laws)])) {
     coding <- design$term_contrast[[term]]
@@ -610,6 +614,19 @@ prior_g <- function(g = prior("invgamma", list(1/2, 1/16)), terms = NULL, sigma 
       }
     }
   }
+}
+
+# An increment of an ordered factor starts at a level, and a centered factor has no first level, so
+# that an interaction of both has no prior.
+.stop_ordered_centered <- function(design, term) {
+  coding <- design$term_contrast[[term]]
+  ordered <- names(coding)[coding %in% c("cumulative", "cumulative_levels")]
+  centered <- names(coding)[coding %in% c("meandif", "orthonormal")]
+  if (!length(ordered) || !length(centered)) return(invisible())
+  .model_stop(paste0("The interaction ", term, " of the ordered factor ", paste(ordered, collapse = " and "), " with the ",
+                     paste(unique(coding[centered]), collapse = " and "), " contrasts of ", paste(centered, collapse = " and "),
+                     " has no prior except a point at zero. Use treatment contrasts for ", paste(centered, collapse = " and "), "."),
+              c("BayesTools_contrast_prior", "BayesTools_structured_law_error"))
 }
 
 # Centered contrasts need a law of the whole vector, other contrasts a law of

@@ -342,7 +342,7 @@ bt_formula_axes <- function(formula, data = NULL, columns = names(data)) {
     if (!is.null(data)) {
       x <- if (is.null(call)) data[[v]] else .transform_values(.transform_design(call, v, data), data)
       out$categorical <- .design_categorical(x)
-      out$columns <- if (out$categorical) length(if (is.factor(x)) levels(x) else unique(x)) else NCOL(x)
+      out$columns <- if (out$categorical) length(.factor_levels(x)) else NCOL(x)
     }
     out
   })
@@ -371,7 +371,9 @@ bt_match_terms <- function(terms, known) {
     }
     part
   }
-  key <- function(x) vapply(strsplit(x, ":", fixed = TRUE), function(parts) {
+  # A colon in the brackets of a level separates no predictors.
+  split <- function(x) if (grepl("[[\"`]", x)) .bt_split_outside(x, ":") else strsplit(x, ":", fixed = TRUE)[[1L]]
+  key <- function(x) vapply(lapply(x, split), function(parts) {
     parts <- trimws(parts)
     calls <- grepl("[^[:alnum:]._]", parts)
     parts[calls] <- vapply(parts[calls], written, "")
@@ -380,5 +382,20 @@ bt_match_terms <- function(terms, known) {
   same <- match(key(terms), key(known))
   same[terms %in% known] <- NA
   terms[!is.na(same)] <- known[same[!is.na(same)]]
+  renamed <- .renamed_columns(terms[!terms %in% known])
+  if (length(renamed)) .design_stop(renamed[1L], "BayesTools_cell_input")
   terms
+}
+
+# The names poly(x, 2)1 of columns in lm() and versions before 1.0.0. Returns a message for each.
+.renamed_columns <- function(text) {
+  pattern <- "(?<![[:alnum:]_.])((?:[[:alpha:]][[:alnum:].]*::)?(?:poly|ns|bs)(\\((?:[^()]|(?2))*\\)))([0-9]+)(?![[:alnum:]_.])"
+  text <- text[grepl(pattern, text, perl = TRUE)]
+  vapply(text, function(own) {
+    at <- regexpr(pattern, own, perl = TRUE)
+    part <- function(k) substring(own, attr(at, "capture.start")[k], attr(at, "capture.start")[k] + attr(at, "capture.length")[k] - 1L)
+    last <- as.integer(part(3L))
+    columns <- paste0(part(1L), "[", seq_len(min(last, 20L)), "]")
+    paste0("There is no ", part(1L), last, ". The columns of ", part(1L), " are named ", paste(columns, collapse = ", "), ".")
+  }, "", USE.NAMES = FALSE)
 }

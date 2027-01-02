@@ -105,6 +105,8 @@
 #'    root of `var_k` to `.ordered_normal_mixture_prob()` using the
 #'    conditional normal density and tails at each node. The joint rule
 #'    uses fixed nodes that can miss narrow peaks even for positive variance.
+#'    A contrast with several independent allocations, as the effect of a middle level of
+#'    an ordered factor and its interaction in other units, is integrated by `.ordered_sum_law()`.
 #' 10. For one column split near the mean crossing and variance minimum
 #'    with `gauss_s_knots`. For fixed totals the numerical window extends
 #'    ten scalar SDs either side of the crossing, assigning the outside
@@ -234,8 +236,8 @@
   }
 
   if (length(active_groups) > 1L) {
-    .model_stop("This contrast combines multiple independent random allocations.",
-                "BayesTools_linear_target_unavailable")
+    law <- .ordered_sum_law(active_groups, sc_cont_laws, unname(sc_cont_w), offset)
+    return(list(point = FALSE, offset = offset, prob = law(at)[c("density", "below", "above", "atom")]))
   }
   grp <- active_groups[[1L]]
   alpha <- grp$alpha
@@ -1443,3 +1445,37 @@
               "BayesTools_linear_target_unavailable")
 }
 
+# The law of a sum over independent allocations. Each has shares from a Dirichlet law, as sticks
+# with beta laws, and totals. Repeated calls for one contrast use the last law.
+# See `bt_derived_law()` for the integral and its error.
+.ordered_sums <- new.env(parent = emptyenv())
+.ordered_sum_law <- function(groups, scalars, weights, offset) {
+  key <- list(groups, scalars, weights, offset)
+  for (old in .ordered_sums$last) if (identical(old$key, key)) return(old$law)
+  laws <- stats::setNames(scalars, sprintf("x%d", seq_along(scalars)))
+  for (g in seq_along(groups)) {
+    alpha <- groups[[g]]$alpha
+    for (j in seq_len(length(alpha) - 1L)) laws[[sprintf("s%d.%d", g, j)]] <- prior("beta", list(alpha[j], sum(alpha[-seq_len(j)])))
+    for (k in seq_along(groups[[g]]$cont)) laws[[sprintf("t%d.%d", g, k)]] <- groups[[g]]$cont[[k]]$law
+  }
+  value <- function(x) {
+    out <- rep(offset, nrow(x))
+    for (i in seq_along(scalars)) out <- out + weights[i] * x[, sprintf("x%d", i)]
+    for (g in seq_along(groups)) {
+      group <- groups[[g]]
+      totals <- lapply(seq_along(group$cont), function(k) x[, sprintf("t%d.%d", g, k)])
+      rest <- 1
+      for (j in seq_along(group$alpha)) {
+        share <- if (j < length(group$alpha)) rest * x[, sprintf("s%d.%d", g, j)] else rest
+        rest <- rest - share
+        amount <- group$c_fixed[j]
+        for (k in seq_along(totals)) amount <- amount + group$cont[[k]]$c_vec[j] * totals[[k]]
+        out <- out + share * amount
+      }
+    }
+    out
+  }
+  law <- bt_with_seed(1L, bt_derived_law(value, laws))
+  .ordered_sums$last <- utils::tail(c(.ordered_sums$last, list(list(key = key, law = law))), 4L)
+  law
+}

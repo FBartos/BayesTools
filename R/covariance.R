@@ -589,7 +589,7 @@ bt_covariance <- function(Z, groups, structure, correlation = NULL, labels = col
       if (!inherits(correlation,"bt_law") || correlation$lower < lower || correlation$upper > 1 ||
           (correlation$distribution == "point" && (correlation$upper >= 1 ||
            (structure!="car" && correlation$lower <= lower)))) .model_stop("Invalid correlation support.")
-      if (structure == "us" && !is.null(design)) .check_sign_free(correlation, design)
+      if (structure == "us") .check_sign_free(correlation, if (length(units)) units else if (!is.null(design)) bt_random_units(design))
       scalar <- "correlation"
       laws[[scalar]] <- correlation
       for (i in 2:p) for (j in seq_len(i-1L)) {
@@ -642,13 +642,28 @@ bt_covariance <- function(Z, groups, structure, correlation = NULL, labels = col
 
 # The deviations of two levels are u and -u, so that the sign of their
 # correlation depends on the order of the levels
-.check_sign_free <- function(correlation, design) {
-  unit <- bt_random_units(design)
-  at <- seq(.03, .99, .06)
-  if (!length(unit) || max(abs(bt_cdf(correlation, at) + bt_cdf(correlation, -at) - 1)) < 1e-8) return(invisible())
-  term <- unit[[1L]]$label
+.check_sign_free <- function(correlation, units) {
+  signed <- Filter(function(unit) any(unit$weights < 0) && any(unit$weights > 0), units)
+  if (!length(signed) || .symmetric_law(correlation)) return(invisible())
+  term <- signed[[1L]]$label
   .model_stop(paste0("The correlation with ", term, " needs a prior that is symmetric around zero, because its sign depends on the order of the two levels. ",
                      "Use treatment contrasts for a prior of the correlation with the difference between the levels."))
+}
+
+# Whether a law is symmetric around zero. Each component of a mixture needs a reflected one
+# with the same probability. The laws are compared by their quantiles, which points have, too.
+.symmetric_law <- function(law) {
+  laws <- if (inherits(law, "bt_mixture")) law$laws else list(law)
+  weights <- if (inherits(law, "bt_mixture")) law$probability else 1
+  p <- c(10^-(8:4), seq(.0005, .4995, .001))
+  low <- vapply(laws, bt_quantile, numeric(length(p)), p = p)
+  high <- vapply(laws, bt_quantile, numeric(length(p)), p = 1 - p)
+  own <- rbind(low, high)
+  reflected <- -rbind(high, low)
+  all(vapply(seq_along(laws), function(i) {
+    same <- function(x) sum(weights[apply(abs(x - own[, i]), 2L, max) <= 1e-8])
+    abs(same(own) - same(reflected)) <= 1e-12
+  }, NA))
 }
 
 # The Cholesky factor of a matrix with one correlation. It is finite for all

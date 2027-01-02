@@ -142,3 +142,21 @@ test_that("the correlation with a factor of two levels needs a symmetric prior",
   expect_identical(plan(skewed, "treatment")$cor_id, "correlation")
   expect_identical(plan(prior("normal", list(0, 1)), "meandif", "fisher_z")$cor_id, "correlation")
 })
+
+test_that("the correlation of a factor with two levels needs a prior that is symmetric around zero", {
+  data <- data.frame(h = factor(rep(c("u", "v"), 4)))
+  design <- bt_design(~ h, data, contrast = "meandif", random = TRUE)
+  build <- function(correlation, ...) bt_covariance(design$matrix, diag(8), "us", correlation = correlation, labels = design$ids, units = bt_random_units(design), ...)
+  point <- function(at) prior("point", list(at))
+  accepted <- list(point(0), prior("uniform", list(-.5, .5)), prior("normal", list(0, .3), list(-1, 1)), bt_mixture(list(point(-.03), point(.03))),
+                   bt_mixture(list(prior("uniform", list(-1, 0)), prior("uniform", list(0, 1)), point(0))))
+  for (law in accepted) expect_s3_class(build(law), "bt_covariance")
+  weighted <- function(a, b) bt_mixture(list(prior("point", list(-.03), prior_weights = a), prior("point", list(.03), prior_weights = b)))
+  refused <- list(point(.02), prior("uniform", list(0, .02)), prior("uniform", list(0, 1)), bt_mixture(list(point(-.5), point(.48))), weighted(1, 2))
+  for (law in refused) expect_error(build(law), "symmetric around zero", class = "bt_invalid_model")
+  expect_error(build(prior("normal", list(.1, 1)), cor_scale = "fisher_z"), "symmetric around zero")
+  expect_s3_class(build(prior("normal", list(0, 1)), cor_scale = "fisher_z"), "bt_covariance")
+  # The sign of the correlation with a treatment difference has a meaning.
+  design <- bt_design(~ h, data, contrast = "treatment", random = TRUE)
+  expect_s3_class(build(point(.4), design = design), "bt_covariance")
+})

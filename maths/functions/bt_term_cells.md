@@ -8,7 +8,7 @@ Map fitted coordinates to effects and slopes on the declared axes.
 | Function | `bt_term_cells()` in [R/cells.R](../../R/cells.R) |
 | Refers to | [`.design_codes()`](dot-design_codes.md), [`.design_matrix()`](dot-design_matrix.md), [`bt_design()`](bt_design.md) |
 | Referred to by | [`bt_coefficients()`](bt_coefficients.md), [`bt_random_coefficients()`](bt_random_coefficients.md) |
-| Name also occurs in | `.random_elements()`, `bt_coefficients()` |
+| Name also occurs in | `.random_elements()`, `bt_coefficients()`, `bt_random_coefficients()` |
 
 ## Model and estimand of term cells
 

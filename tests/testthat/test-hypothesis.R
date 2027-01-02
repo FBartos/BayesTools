@@ -165,6 +165,9 @@ test_that("simulated prior probabilities add their error", {
   source <- bt_hypothesis_source(source$contrast, function(...) structure(prior(...), draws = 100), source$draws, source$point, source$chain)
   # The variance of a log odds with probability .5 from 100 draws is 1 / 25.
   expect_equal(bt_hypothesis("x > 0", source)$tests[[1L]]$error, sqrt(exact^2 + 100^2 / 25))
+  # So does a stated error of a probability by integration.
+  source <- bt_hypothesis_source(source$contrast, function(...) structure(prior(...), error = .01), source$draws, source$point, source$chain)
+  expect_equal(bt_hypothesis("x > 0", source)$tests[[1L]]$error, sqrt(exact^2 + (100 * .01 / .25)^2))
 })
 
 test_that("unclear, overlapping and unsupported statements fail", {

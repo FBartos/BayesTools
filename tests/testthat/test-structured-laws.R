@@ -165,7 +165,7 @@ test_that("one centered factor is enough for a multivariate prior of an interact
   }
   expect_identical(expand(treatment, "treatment"), treatment)
   ordered <- prior_ordered(prior("normal", list(0, 1)))
-  expect_error(expand(ordered, c(f = "cumulative", h = "meandif")), "ordered prior", class = bad)
+  expect_error(expand(ordered, c(f = "cumulative", h = "meandif")), "point at zero", class = bad)
   expect_identical(expand(prior("point", list(0)), c(f = "cumulative", h = "meandif")), prior("point", list(0)))
   expect_identical(expand(ordered, c(f = "cumulative", h = "treatment")), ordered)
   # The joint law of two centered factors can have the contrast of either one.
@@ -348,4 +348,15 @@ test_that("intervals that meet by rounding are connected", {
     nulls = list(z = prior("point", list(0))))
   for (scale in c(1, 10)) expect_equal(bt_continuous_support(spec, stats::setNames(scale * c(1, -3), d$ids[-1L]), at = 0), scale * c(-.6, .3))
   expect_equal(.connected_support(rbind(c(-Inf, 0), c(0, Inf), c(1, 2)), 1), c(-Inf, Inf))
+})
+
+test_that("an interaction of an ordered and a centered factor has only a point at zero", {
+  data <- expand.grid(o = factor(c("a", "b", "c"), ordered = TRUE), f = factor(c("u", "v", "w")), x = 1:2)
+  design <- bt_design(~ o * f, data, contrast = c(o = "cumulative", f = "meandif"))
+  joint <- prior_factor("mnormal", list(0, 1), contrast = "meandif")
+  ordered <- prior_ordered(prior("normal", list(0, 1)))
+  expand <- function(law) bt_expand_priors(design, list(o = ordered, f = joint, "o:f" = law))
+  for (law in list(joint, ordered, prior("normal", list(0, 1)), prior_jeffreys("location"))) expect_error(expand(law), "point at zero", class = "BayesTools_contrast_prior")
+  expect_length(expand(prior("point", list(0))), 8L)
+  expect_error(.r2_basis(design, "o:f", NULL, "exact"), "point at zero", class = "BayesTools_contrast_prior")
 })

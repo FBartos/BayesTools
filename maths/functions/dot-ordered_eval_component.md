@@ -151,6 +151,8 @@ together with two or three distinct rows. Pass `mu_k` and the square
 root of `var_k` to [`.ordered_normal_mixture_prob()`](dot-ordered_normal_mixture_prob.md) using the
 conditional normal density and tails at each node. The joint rule
 uses fixed nodes that can miss narrow peaks even for positive variance.
+A contrast with several independent allocations, as the effect of a middle level of
+an ordered factor and its interaction in other units, is integrated by `.ordered_sum_law()`.
 
 **Step 10.** For one column split near the mean crossing and variance minimum
 with `gauss_s_knots`. For fixed totals the numerical window extends

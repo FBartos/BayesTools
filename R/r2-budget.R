@@ -679,6 +679,7 @@ bt_explained_variance <- function(design, coefficients, weights = NULL) {
 #' @return The moment matrix with an inverse triangular map or smooth size where needed.
 #' @noRd
 .r2_basis <- function(design, term, weights, kernel) {
+  .stop_ordered_centered(design, term)
   j <- which(design$terms == term)
   X <- design$matrix[, j, drop = FALSE]
   moment <- .r2_moment(X, weights)

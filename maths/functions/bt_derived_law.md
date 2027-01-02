@@ -9,7 +9,7 @@ linear combination of coordinates, for tests and prior plots.
 | Function | `bt_derived_law()` in [R/derived-law.R](../../R/derived-law.R) |
 | Refers to | none |
 | Referred to by | [`bt_random_law()`](bt_random_law.md) |
-| Name also occurs in | `bt_node_law()` |
+| Name also occurs in | `.ordered_sum_law()`, `bt_node_law()` |
 
 ## Model and estimand of a derived prior
 
@@ -39,19 +39,24 @@ f(t)=\sum_{i\in K}\mathrm{E}\sum_{u_i:\,h(u)=t}\frac{|\partial_i h|}{\sum_{j\in 
 One axis alone has the summand $`1/|\partial_i h|`$, which has no variance
 where $`h`$ turns along the line. The weights remove these points.
 
-**Step 3.** Average over the rows of a Kronecker sequence. Each row has one line per
-axis of $`K`$, the four that move $`h`$ most. Bracket the
-crossings on a grid of the logit of $`u_i`$, solve them by regula falsi and
-take central differences at them. Divide differences in $`x_j`$ by the
-density to get $`\partial_j h`$.
+**Step 3.** Average over the rows of 16 Kronecker sequences with independent random shifts.
+Each row has one line per axis of $`K`$, the four that move $`h`$ most. An axis
+along which $`h`$ only jumps, such as the one of a random sign, is averaged and has no lines.
+Evaluate $`h`$ on a grid of the logit of $`u_i`$ and move a node next to a turning
+point of the line to this point, so that a cell holds at most one crossing. Solve it by regula falsi to
+rounding and take central differences in the logits there.
 
 **Step 4.** The length of $`\{u_i: h(u)<t\}`$ on each line gives the tails.
 
 **Step 5.** A state in which no coordinate moves $`h`$ is a point. States in
 which $`g`$ is undefined are left out, and the others share the
-probability.
+probability. A state in which $`g`$ is undefined or constant in a part of the
+cube only is refused.
 
-**Step 6.** The error is that of the means of 16 interleaved batches of rows.
+**Step 6.** The means of the 16 sequences are independent and unbiased. Their
+standard error is the error of a state. States have independent shifts, so that
+their errors add up as variances. The error of a probability from $`n`$ rows is at least
+$`1/(10n)`$, as rare rows can be missing from all sequences.
 
 ## What must not change
 

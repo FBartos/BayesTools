@@ -123,3 +123,16 @@ test_that("the columns of a design can be centered", {
   expect_error(bt_design(~ 0 + f, data, formula_parsing = "R", contrast = "treatment", center = "columns"), "needs an intercept", class = "BayesTools_design_error")
   expect_error(bt_design(~ x, data, center = "column"), "'center' must be", class = "BayesTools_design_error")
 })
+
+test_that("every formula with mixed contrasts converts to original units", {
+  set.seed(1)
+  data <- data.frame(f = factor(sample(c("a", "b", "c"), 60, TRUE)), h = factor(sample(c("u", "v"), 60, TRUE)), x = rnorm(60, 3, 2), z = rnorm(60, -1))
+  formulas <- list(~ 0 + f + h + x:h, ~ f:h + h:x + x:f, ~ 0 + x:f + h, ~ 1 + f:x:h, ~ 0 + f + h:x, ~ x + f:h, ~ x:z + f:x, ~ 0 + h + f:x:z)
+  contrasts <- expand.grid(f = c("meandif", "orthonormal", "treatment", "independent"), h = c("meandif", "treatment", "independent"), stringsAsFactors = FALSE)
+  for (formula in formulas) for (i in seq_len(nrow(contrasts))) for (random in c(FALSE, TRUE)) {
+    contrast <- unlist(contrasts[i, ])
+    design <- bt_design(formula, data, contrast = contrast[intersect(names(contrast), all.vars(formula))], formula_parsing = "R", scale = TRUE, random = random)
+    original <- bt_original_design(design, data)
+    expect_equal(unname(original$design$matrix %*% original$basis), unname(design$matrix), tolerance = 1e-8, label = deparse1(formula))
+  }
+})

@@ -9,7 +9,8 @@ bt_restrictions(
   group = NULL,
   correlated = TRUE,
   parsing = TRUE,
-  uncentered = "center = FALSE"
+  uncentered = "center = FALSE",
+  others = list()
 )
 }
 \arguments{
@@ -23,6 +24,9 @@ design of fixed effects.}
 \item{parsing}{Whether the messages offer \code{formula_parsing = "R"}.}
 
 \item{uncentered}{The setting that the messages offer to fit predictors that are not centered.}
+
+\item{others}{Designs of other random-effect terms of the same group. The effects in
+them are not fixed, and have no correlation with those of \code{design}.}
 }
 \value{
 A data frame with a row for each effect at zero: its \code{term} in the

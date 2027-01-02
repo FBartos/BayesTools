@@ -20,7 +20,7 @@ bt_random_units(design)
 
 bt_random_values(quantity, covariance)
 
-bt_random_law(quantity, plans)
+bt_random_law(quantity, plans, zero = logical(ncol(quantity$left)))
 
 bt_random_shares(quantities, covariance)
 }
@@ -50,14 +50,18 @@ in each draw.}
 \item{plans}{List with the \code{\link[=bt_covariance]{bt_covariance()}} plan of each fitted design, or the plan
 of a single one.}
 
+\item{zero}{Optional logical vector of the fitted coefficients without variance in every model.
+They contribute to no quantity.}
+
 \item{quantities}{Records of standard deviations from \code{bt_random_coefficients()}.}
 }
 \value{
 \code{bt_random_coefficients()} returns a list with a record for each
 quantity: its type (\code{"sd"}, \code{"cor"} or \code{"total"}), the names of the
 coefficients in \code{term}, the weights \code{left} and \code{right} of the fitted
-coefficients, and for each name in \code{term} the fitted coefficients \code{own} of this name, or
-those that contribute to it if it was \code{added} by a change of units.
+coefficients, for each name in \code{term} the fitted coefficients \code{own} of this name, or
+those that contribute to it if it was \code{added} by a change of units, and the \code{support}, the range
+of values that the structure allows.
 \code{bt_random_units()} returns the units of centered factors for
 the argument \code{units} of \code{\link[=bt_covariance]{bt_covariance()}}.
 
@@ -83,8 +87,9 @@ deviations from the average, and a correlation with each other coefficient for
 every level, \code{f[dif: a]}. The \code{total} correlation of a coefficient with \code{f} is
 the multiple correlation with all deviations, between zero and one. The
 correlations between the deviations of two levels are fixed by the contrast at
-\code{-1/(K-1)} for \code{K} levels and are not listed. The raw coding has the standard
-deviation and the correlations of each design column, \verb{f\{1\}}.
+\code{-1/(K-1)} for \code{K} levels and are not listed. The levels of an ordered factor have the
+standard deviations and correlations of their differences from the first level, \code{o[b]}. The raw
+coding has those of each design column, \verb{f\{1\}}, such as the steps between the ordered levels.
 
 In original units of centered predictors, a coefficient is its value where the predictors
 are zero. This adds the fitted coefficients of interactions to those of lower-order

@@ -111,7 +111,9 @@
 #'    throughout the grid.
 #' 3. Prefer a single matching column, then the target axes alone, then
 #'    their margins, then all eligible columns. This permits an exact local
-#'    representation even when unrelated terms duplicate columns.
+#'    representation even when unrelated terms duplicate columns. Among dependent
+#'    columns keep those of the products with the most factors, so that a level
+#'    indicator is a sum over the levels of its own term.
 #'
 #' @section What must not change:
 #' Training-row agreement alone cannot establish this identity. Only an
@@ -151,7 +153,11 @@
     active <- design$columns[rows, factors, drop = FALSE] != 0L
     inside <- target[factors] != 0L
     extra <- rowSums(active[, !inside, drop = FALSE])
+    # Of the columns that depend on each other, those with the most factors are used.
     for (use in list(which(extra == 0 & rowSums(active) == sum(inside)), which(extra == 0), seq_along(rows))) {
+      use <- use[order(-rowSums(active)[use])]
+      full <- qr(gram[use, use, drop = FALSE], tol = 1e-10)
+      use <- use[full$pivot[seq_len(full$rank)]]
       weights <- if (length(use)) tryCatch(solve(gram[use, use, drop = FALSE], rhs[use]), error = function(e) NULL)
       if (length(weights) && abs(metric[n,n] - sum(rhs[use] * weights)) <= 1e-10 * metric[n,n]) {
         return(list(rows = rows[use], weights = weights))

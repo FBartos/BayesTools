@@ -6,7 +6,7 @@
 | Function | `bt::ReducedSampler::correlation()` in [src/reduced-sampler.cpp](../../src/reduced-sampler.cpp) |
 | Refers to | [`bt::ReducedSampler::correlation_step()`](bt__ReducedSampler__correlation_step.md), [`bt::ReducedSampler::correlation_with_sd()`](bt__ReducedSampler__correlation_with_sd.md) |
 | Referred to by | none |
-| Name also occurs in | `.gaussian_average_plan()`, `.long_run_variance()`, `.structured_factor()`, `bt_correlation_factor()`, `bt_covariance()`, `bt_covariance_at()`, `random_monitor()`, `src/bt_covariance_factors.h`, `src/bt_sampler_plan.h`, `src/gaussian-average.cpp`, `src/jags-console.cpp`, `src/reduced-sampler.cpp`, `src/row_updates.h` |
+| Name also occurs in | `.check_sign_free()`, `.gaussian_average_plan()`, `.long_run_variance()`, `.structured_factor()`, `bt_correlation_factor()`, `bt_covariance()`, `bt_covariance_at()`, `random_monitor()`, `src/bt_covariance_factors.h`, `src/bt_sampler_plan.h`, `src/gaussian-average.cpp`, `src/jags-console.cpp`, `src/reduced-sampler.cpp`, `src/row_updates.h` |
 
 ## Model and estimand of integrated correlation update
 

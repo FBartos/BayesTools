@@ -8,7 +8,7 @@ Provides prior probabilities and the tails used to invert a mixture.
 | Function | `bt_cdf()` in [R/laws.R](../../R/laws.R) |
 | Refers to | [`.law_context()`](dot-law_context.md), [`.mixture_cdf_eval()`](dot-mixture_cdf_eval.md) |
 | Referred to by | [`.mixture_cdf_eval()`](dot-mixture_cdf_eval.md), [`bt_quantile()`](bt_quantile.md), [`prior()`](prior.md) |
-| Name also occurs in | `.check_sign_free()`, `.mixture_cdf_eval()`, `.ordered_smooth_t_prob()`, `bt_prepare_plot.bt_law()` |
+| Name also occurs in | `.mixture_cdf_eval()`, `.ordered_smooth_t_prob()`, `bt_prepare_plot.bt_law()` |
 
 ## Model and estimand of the right-continuous CDF
 

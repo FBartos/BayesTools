@@ -327,7 +327,7 @@ test_that("priors in original units agree with prior draws", {
           bt_random_values(quantities[[name]], drawn), at)
   }
   for (name in c("sd(intercept)", "sd(f[dif: a])", "cor(intercept,x)", "cor(f[dif: a],f[dif: b])", "cor(f[dif: a],f[dif: a]:x)")) {
-    law <- bt_derived_law(function(x) bt_random_values(quantities[[name]], covariance(x)), plan$laws, draws = 4096)
+    law <- bt_derived_law(function(x) bt_random_values(quantities[[name]], covariance(x)), plan$laws, draws = 1024)
     values <- bt_random_values(quantities[[name]], drawn)
     check(law(stats::quantile(values, c(.2, .5, .8)))$below, values, stats::quantile(values, c(.2, .5, .8)))
   }
@@ -369,4 +369,35 @@ test_that("the priors of several centered factors in one block match draws of th
       expect_lt(abs(mean(values>at)-above),4.5*sqrt(above*(1-above)/n))
     }
   }
+})
+
+test_that("random effects of an ordered factor show the differences from the first level", {
+  data <- expand.grid(o = factor(c("a", "b", "c"), ordered = TRUE), x = 1:3)
+  design <- bt_design(~ o, data, contrast = "cumulative", random = TRUE)
+  name <- function(quantities) vapply(quantities, function(q) paste0(q$type, "(", paste(q$term, collapse = ","), ")"), "")
+  quantities <- bt_random_coefficients(design)
+  names(quantities) <- name(quantities)
+  expect_named(quantities, c("sd(intercept)", "sd(o[b])", "sd(o[c])", "cor(intercept,o[b])", "cor(intercept,o[c])", "cor(o[b],o[c])"))
+  G <- crossprod(matrix(c(1, .2, -.3, .4, .8, .1, .2, -.5, .7), 3L))
+  covariance <- function(x, y) drop(x %*% G %*% y)
+  expect_equal(bt_random_values(quantities[["sd(o[c])"]], covariance), sqrt(G[2, 2] + G[3, 3] + 2 * G[2, 3]))
+  expect_equal(name(bt_random_coefficients(design, coding = "raw"))[1:3], c("sd(intercept)", "sd(o{1})", "sd(o{2})"))
+  # Independent steps
+  quantities <- bt_random_coefficients(design, "diag")
+  names(quantities) <- name(quantities)
+  expect_named(quantities, c("sd(intercept)", "sd(o[b])", "sd(o[c])", "cor(o[b],o[c])"))
+  expect_equal(quantities[["cor(o[b],o[c])"]]$support, c(0, 1))
+})
+
+test_that("coefficients without variance leave the law of the others", {
+  data <- data.frame(x = c(1, 2, 4, 7))
+  designs <- list(bt_design(~ x, data, random = TRUE))
+  original <- bt_original_designs(designs, data)[[1L]]
+  quantities <- bt_random_coefficients(original$design, "diag", basis = original$basis, fitted = designs)
+  plan <- bt_covariance(designs[[1L]]$matrix, diag(4), "diag", labels = designs[[1L]]$ids)
+  expect_null(bt_random_law(quantities[[1L]], plan))
+  law <- bt_random_law(quantities[[1L]], plan, c(TRUE, FALSE))
+  expect_equal(law$multiplier, mean(data$x) / sd(data$x))
+  expect_equal(law$component, 2L)
+  expect_equal(quantities[[3L]]$support, c(-1, 0))
 })

@@ -20,7 +20,9 @@ The model still has only the original fitted coordinates.
 
 1. Use [`bt_basis()`](bt_basis.md) directly when it needs no extra rows. Otherwise,
    delete centered numeric axes in all combinations, keeping the other
-   axes in each product. Include an intercept only for an empty product.
+   axes in each product. Include an intercept only for an empty product. Under R coding
+   a level indicator can need the margins of its product or the order of the stated
+   terms, too. Both are used if the shift has no representation without them.
 2. Rebuild the centered `source` on these terms. Write $`E`$ for the
    representation of the old products in the completed basis. Match
    `keys` in declared coding. In R coding an added margin can change a

@@ -29,7 +29,7 @@ $`B\mapsto BQ`$.
    product columns, so one centered factor is enough to require a joint law.
 3. Treatment and independent coefficients belong to one level each. They have
    a law of one coefficient. An ordered law imposes an order and needs a
-   term without centered factors.
+   term without centered factors, for which only a point at zero is accepted.
 
 ## What must not change
 

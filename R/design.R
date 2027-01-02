@@ -263,8 +263,11 @@ bt_term_label <- function(id) {
 # The predictors of a term with several numeric columns
 .design_wide <- function(design, term) {
   own <- design$columns[match(term, design$terms), names(design$numeric)] > 0L
-  names(design$numeric)[own & lengths(design$numeric) > 1L]
+  names(design$numeric)[own & vapply(names(design$numeric), .design_columned, NA, design = design)]
 }
+
+# Whether the columns of a numeric predictor have numbers, as in poly(x, 2)[1]
+.design_columned <- function(design, v) !identical(unname(design$numeric[[v]]), v)
 
 # See `bt_design()` for the ordering of product coordinates.
 .design_layout <- function(spec, codes, numeric, prefix, positions = NULL) {
@@ -301,6 +304,11 @@ bt_term_label <- function(id) {
 .design_numeric <- function(x) {
 
   is.numeric(x) && is.null(dim(x)) && (!is.object(x) || identical(class(x), "AsIs")) && all(is.finite(x))
+}
+
+.factor_levels <- function(x) {
+
+  if (is.logical(x)) c("FALSE", "TRUE") else if (is.factor(x)) levels(x) else levels(factor(x))
 }
 
 # The values of the predictors, with one matrix for a polynomial
@@ -855,9 +863,7 @@ bt_design <- function(formula, data, prefix = "mu", scale = TRUE, contrast = "me
   if (length(invalid)) {
     .design_stop(paste("Expected complete numeric or categorical columns:", paste(invalid, collapse = ", ")))
   }
-  levels <- lapply(input[factor_axes], function(x) {
-    if (is.logical(x)) c("FALSE", "TRUE") else if (is.factor(x)) levels(x) else levels(factor(x))
-  })
+  levels <- lapply(input[factor_axes], .factor_levels)
   for (v in names(levels)) {
     if (!length(levels[[v]]) || anyNA(levels[[v]]) || anyNA(input[[v]])) {
       .design_stop(paste("Missing or invalid factor levels for", v), "BayesTools_design_level")
@@ -865,8 +871,10 @@ bt_design <- function(formula, data, prefix = "mu", scale = TRUE, contrast = "me
   }
   coding <- .design_contrasts(levels, contrast)
   # The columns of each numeric predictor
+  # The columns of a basis have numbers, also if it has only one.
   numeric <- lapply(stats::setNames(nm = names(input)[numeric_axes]), function(v) {
-    if (is.matrix(input[[v]])) paste0(v, "[", seq_len(ncol(input[[v]])), "]") else v
+    basis <- !is.null(transforms[[v]]) && grepl("^([[:alnum:].]+::)?(poly|ns|bs)$", deparse1(transforms[[v]]$call[[1L]]))
+    if (basis || is.matrix(input[[v]])) paste0(v, "[", seq_len(NCOL(input[[v]])), "]") else v
   })
   scale <- .design_switch(scale, names(numeric), "scale")
   center <- .design_switch(center, names(numeric), "center")
@@ -1293,6 +1301,8 @@ NULL
 #'   design of fixed effects.
 #' @param correlated Whether the random coefficients are correlated.
 #' @param parsing Whether the messages offer `formula_parsing = "R"`.
+#' @param others Designs of other random-effect terms of the same group. The effects in
+#'   them are not fixed, and have no correlation with those of `design`.
 #' @param uncentered The setting that the messages offer to fit predictors that are not centered.
 #'
 #' @details
@@ -1311,25 +1321,28 @@ NULL
 #' @examples
 #' data <- expand.grid(f = factor(c("a", "b", "c")), x = 1:4)
 #' bt_restrictions(bt_design(~ f:x, data, contrast = "treatment"))$message
-bt_restrictions <- function(design, group = NULL, correlated = TRUE, parsing = TRUE, uncentered = "center = FALSE") {
+bt_restrictions <- function(design, group = NULL, correlated = TRUE, parsing = TRUE, uncentered = "center = FALSE", others = list()) {
 
   .design_check(design)
   .design_single(design)
   terms <- unique(design$terms)
   axes <- lapply(stats::setNames(nm = terms), function(term) if (term != "intercept") strsplit(term, ":", fixed = TRUE)[[1L]])
-  coding <- function(term, v) if (v %in% names(design$levels)) design$term_contrast[[term]][[v]] else "numeric"
+  coding <- function(term, v, own = design) if (v %in% names(own$levels)) own$term_contrast[[term]][[v]] else "numeric"
   shifted <- names(Filter(function(own) any(design$center[own] != 0), design$numeric))
-  # Whether a term spans the product of 'lower'
-  contains <- function(term, lower) {
-    all(lower %in% axes[[term]]) &&
-      all(vapply(setdiff(axes[[term]], lower), function(v) coding(term, v) %in% c("independent", "cumulative_levels"), NA))
+  # Whether a term of a design spans the product of 'lower'
+  contains <- function(own, lower) {
+    any(vapply(unique(own$terms), function(term) {
+      all <- if (term != "intercept") strsplit(term, ":", fixed = TRUE)[[1L]]
+      all(lower %in% all) && all(vapply(setdiff(all, lower), function(v) coding(term, v, own) %in% c("independent", "cumulative_levels"), NA))
+    }, NA))
   }
+  every <- c(list(design), others)
   rows <- do.call(rbind, lapply(setdiff(terms, "intercept"), function(term) {
     do.call(rbind, lapply(axes[[term]], function(v) {
       lower <- setdiff(axes[[term]], v)
       type <- switch(coding(term, v), meandif = , orthonormal = "average", treatment = , cumulative = "reference",
                      numeric = if (v %in% shifted) "mean")
-      if (is.null(type) || any(vapply(terms, contains, NA, lower))) return(NULL)
+      if (is.null(type) || any(vapply(every, contains, NA, lower))) return(NULL)
       data.frame(term = term, axis = v, omitted = if (length(lower)) paste(lower, collapse = ":") else "intercept", type = type,
                  reference = if (type == "reference") design$levels[[v]][1L] else NA_character_, message = NA_character_)
     }))
@@ -1345,10 +1358,14 @@ bt_restrictions <- function(design, group = NULL, correlated = TRUE, parsing = T
   and <- function(x) paste0(paste(utils::head(x, -1L), collapse = ", "), if (length(x) > 1L) " and ", utils::tail(x, 1L))
   where <- if (!is.null(group)) paste0("In the random effects of ", group, ", ") else ""
   start <- function(text) if (nzchar(where)) paste0(where, tolower(substr(text, 1L, 1L)), substring(text, 2L)) else text
+  # R gives indicators to a factor of an incomplete product, and to the first factor without an intercept.
+  first <- Filter(function(term) length(axes[[term]]) == 1L && axes[[term]] %in% names(design$levels), terms)[1L]
   offer <- function(axis, effect, r) {
+    r <- r && parsing && !identical(design$coding, "R") && (effect != "intercept" || identical(axis, first))
     paste0("If you wish to estimate an independent ", effect, " for each level, specify independent contrasts for ", axis,
-           if (r && parsing) " or formula_parsing = \"R\"", ".")
+           if (r) " or formula_parsing = \"R\"", ".")
   }
+  intercept <- if (any(vapply(every, function(own) "intercept" %in% own$terms, NA))) " The intercept and its prior then also refer to "
   for (i in which(rows$type == "average")) {
     contrast <- coding(rows$term[i], rows$axis[i])
     rows$message[i] <- start(if (rows$omitted[i] == "intercept") {
@@ -1379,12 +1396,13 @@ bt_restrictions <- function(design, group = NULL, correlated = TRUE, parsing = T
       paste0("The formula has ", term, " without ", and(unique(rows$omitted[own])), ", and ", all, " centered. ",
              paste0("The effect of ", rows$omitted[own], " is ", if (length(own) == 1L) "therefore ", "fixed at zero at the mean of ", rows$axis[own], ".", collapse = " "),
              " If you wish to fix ", if (length(own) > 1L) "them" else "it", " at ", and(zero), ", as in lm() with unscaled predictors, specify ", uncentered,
-             ". The intercept and its prior then also refer to ", and(zero), ".")
+             ".", if (!is.null(intercept)) paste0(intercept, and(zero), "."))
     })
   }
-  if (!is.null(group) && !isTRUE(correlated)) {
+  if (!is.null(group) && (!isTRUE(correlated) || length(others))) {
     # The coefficients of a product and of the product without a centered predictor
-    present <- function(lower) any(vapply(axes, setequal, NA, lower))
+    beside <- lapply(unlist(lapply(others, function(own) unique(own$terms))), function(term) if (term != "intercept") strsplit(term, ":", fixed = TRUE)[[1L]])
+    present <- function(lower) any(vapply(c(if (!isTRUE(correlated)) axes, beside), setequal, NA, lower))
     at <- lapply(stats::setNames(nm = terms), function(term) {
       Filter(function(v) present(setdiff(axes[[term]], v)), intersect(axes[[term]], shifted))
     })
@@ -1397,7 +1415,7 @@ bt_restrictions <- function(design, group = NULL, correlated = TRUE, parsing = T
         if (simple) paste("The intercept and the slope of", at) else "The coefficients", " are uncorrelated in ", group, ", and ", and(at),
         if (length(at) > 1L) " are" else " is", " centered. They are therefore uncorrelated at the mean of ", and(at),
         ". If you wish them to be uncorrelated at ", zero, ", as in lme4 with unscaled predictors, specify ", uncentered,
-        ". The intercept and its prior then also refer to ", zero, ".")))
+        ".", if (!is.null(intercept)) paste0(intercept, zero, "."))))
     }
   }
   rows
@@ -1420,7 +1438,9 @@ bt_restrictions <- function(design, group = NULL, correlated = TRUE, parsing = T
 #' @section Derivation:
 #' 1. Use `bt_basis()` directly when it needs no extra rows. Otherwise,
 #'    delete centered numeric axes in all combinations, keeping the other
-#'    axes in each product. Include an intercept only for an empty product.
+#'    axes in each product. Include an intercept only for an empty product. Under R coding
+#'    a level indicator can need the margins of its product or the order of the stated
+#'    terms, too. Both are used if the shift has no representation without them.
 #' 2. Rebuild the centered `source` on these terms. Write \eqn{E} for the
 #'    representation of the old products in the completed basis. Match
 #'    `keys` in declared coding. In R coding an added margin can change a
@@ -1504,35 +1524,57 @@ bt_original_design <- function(design, data) {
   source <- design
   basis <- if (length(designs) == 1L) tryCatch(bt_basis(design), BayesTools_design_basis_unavailable = function(e) NULL)
   if (is.null(basis) || nrow(basis) > ncol(basis)) {
-    parts <- unique(unlist(lapply(designs, function(own) lapply(.design_products(own)$all, sort)), recursive = FALSE))
+    products <- lapply(designs, .design_products)
     variables <- unique(unlist(lapply(designs, `[[`, "variables")))
-    parts <- lapply(parts, function(part) variables[variables %in% part])
-    parts <- parts[do.call(order, c(list(lengths(parts)), lapply(seq_along(variables), function(k) {
-      vapply(parts, function(part) match(part[k], variables, nomatch = 0L), 0L)
-    })))]
-    terms <- lapply(parts[lengths(parts) > 0L], function(part) Reduce(function(a, b) call(":", a, b), lapply(part, column)))
-    # Names of products keep the order of the variables, also of those without a term of their own.
-    absent <- lapply(setdiff(variables, unlist(parts[lengths(parts) == 1L])), column)
-    formula <- Reduce(function(a, b) call("+", a, b), c(if (length(absent)) lapply(variables, column), terms), as.numeric(any(lengths(parts) == 0L)))
-    formula <- Reduce(function(a, b) call("-", a, b), absent, formula)
-    source <- build(stats::as.formula(call("~", formula)), settings(scaled), settings(centered))
-    basis <- do.call(cbind, lapply(designs, function(own) {
-      columns <- matrix(0L, nrow(own$columns), length(source$variables), dimnames = list(NULL, source$variables))
-      columns[, own$variables] <- own$columns[, own$variables]
-      if (own$coding == "R") {
-        # A term can have other contrasts once its lower-order terms are there.
-        express <- vapply(seq_len(nrow(columns)), function(j) {
-          expansion <- .r_shift(source, columns[j, ], own$contrasts)
-          replace(numeric(length(source$ids)), expansion$rows, expansion$weights)
-        }, numeric(length(source$ids)))
-        map <- bt_basis(source) %*% matrix(express, length(source$ids))
-      } else {
-        keys <- function(x) apply(x, 1L, paste, collapse = ",")
-        map <- bt_basis(source)[, match(keys(columns), keys(source$columns[, source$variables, drop = FALSE])), drop = FALSE]
-      }
-      colnames(map) <- own$ids
-      .design_unshift(own, map)
-    }))
+    fill <- function(parts, stated) {
+      parts <- lapply(unique(lapply(parts, sort)), function(part) variables[variables %in% part])
+      by <- if (stated) list(seq_along(parts)) else lapply(seq_along(variables), function(k) {
+        vapply(parts, function(part) match(part[k], variables, nomatch = 0L), 0L)
+      })
+      parts <- parts[do.call(order, c(list(lengths(parts)), by))]
+      terms <- lapply(parts[lengths(parts) > 0L], function(part) Reduce(function(a, b) call(":", a, b), lapply(part, column)))
+      # Names of products keep the order of the variables, also of those without a term of their own.
+      absent <- lapply(setdiff(variables, unlist(parts[lengths(parts) == 1L])), column)
+      formula <- Reduce(function(a, b) call("+", a, b), c(if (length(absent)) lapply(variables, column), terms), as.numeric(any(lengths(parts) == 0L)))
+      formula <- Reduce(function(a, b) call("-", a, b), absent, formula)
+      source <- build(stats::as.formula(call("~", formula)), settings(scaled), settings(centered))
+      basis <- do.call(cbind, lapply(designs, function(own) {
+        columns <- matrix(0L, nrow(own$columns), length(source$variables), dimnames = list(NULL, source$variables))
+        columns[, own$variables] <- own$columns[, own$variables]
+        if (own$coding == "R") {
+          # A term can have other contrasts once its lower-order terms are there.
+          express <- vapply(seq_len(nrow(columns)), function(j) {
+            expansion <- .r_shift(source, columns[j, ], own$contrasts)
+            replace(numeric(length(source$ids)), expansion$rows, expansion$weights)
+          }, numeric(length(source$ids)))
+          map <- bt_basis(source) %*% matrix(express, length(source$ids))
+        } else {
+          keys <- function(x) apply(x, 1L, paste, collapse = ",")
+          map <- bt_basis(source)[, match(keys(columns), keys(source$columns[, source$variables, drop = FALSE])), drop = FALSE]
+        }
+        colnames(map) <- own$ids
+        .design_unshift(own, map)
+      }))
+      list(source = source, basis = basis)
+    }
+    parts <- do.call(c, lapply(products, `[[`, "all"))
+    # A level indicator that a shift adds needs the terms below it if its factor has contrasts
+    # elsewhere, as h[u] of ~ 0 + f + h + x:h. The indicators of R also depend on the order of
+    # the terms: only the first factor has them in ~ f:x + h:x.
+    below <- lapply(unlist(lapply(products, `[[`, "shifted"), recursive = FALSE), function(part) {
+      drop <- expand.grid(rep(list(c(TRUE, FALSE)), length(part)))
+      lapply(seq_len(nrow(drop)), function(i) part[unlist(drop[i, ])])
+    })
+    filled <- NULL
+    for (own in list(parts, c(parts, unlist(below, recursive = FALSE)))) for (stated in c(FALSE, TRUE)) {
+      if (is.null(filled)) filled <- tryCatch(fill(own, stated), BayesTools_design_basis_unavailable = function(e) NULL)
+    }
+    if (is.null(filled)) {
+      .design_stop("The formula has no coefficients in the original units of its predictors. Use standardized coefficients.",
+                   "BayesTools_design_basis_unavailable")
+    }
+    source <- filled$source
+    basis <- filled$basis
   }
   original <- build(source$formula, FALSE, FALSE)
   # A completed basis is a new one of these data, with their centers and levels.

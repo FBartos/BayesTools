@@ -49,3 +49,21 @@ test_that("equally spaced weights give the volume of a clipped cube", {
   expect_equal(got$density, inv / 4, tolerance = 1e-10)
   expect_equal(got$below, 1 / 6, tolerance = 1e-10)
 })
+
+test_that("an effect with the shares of two ordered terms has the law of its draws", {
+  data <- expand.grid(o = factor(c("a", "b", "c"), ordered = TRUE), x = c(1, 2, 4))
+  design <- bt_design(~ o * x, data, contrast = "cumulative")
+  ordered <- prior_ordered(prior("normal", list(0, 1)))
+  flat <- prior("normal", list(0, 1))
+  model <- bt_regression(design, "for(i in 1:N){ y[i] ~ dnorm(eta[i], 1) }", list(y = rep(0, 9)), list(intercept = flat, x = flat, o = ordered, "o:x" = ordered))
+  weight <- stats::setNames(c(1, -1.5), design$ids[match(c("o", "o:x"), design$terms)])
+  at <- c(-1, 0, .4)
+  law <- bt_linear_density(model, weight, at)
+  set.seed(1)
+  n <- 1e6
+  draws <- rnorm(n) * runif(n) - 1.5 * rnorm(n) * runif(n)
+  expect_lt(max(abs(law$below - vapply(at, function(t) mean(draws < t), 0))), .003)
+  share <- vapply(at, function(t) mean(abs(draws - t) < .02), 0)
+  expect_lt(abs(law$density[1L] / (share[1L] / .04) - 1), .05)
+  expect_identical(bt_linear_density(model, weight, at), law)
+})

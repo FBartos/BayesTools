@@ -82,3 +82,75 @@ test_that("the laws of derived nodes use the gates and aliases of a model", {
   expect_lt(max(abs(law(at)$below - vapply(at, function(t) mean(draws < t), 0))), .003)
   expect_error(bt_node_law(model, program, "y", value), class = "BayesTools_linear_target_unavailable")
 })
+
+test_that("a node law takes coordinates of the design and a scale that cancels", {
+  program <- bt_program()
+  program$primitive("slope", prior("normal", list(.5, 1)))
+  program$primitive("s", half(1))
+  program$primitive("scale", half(3))
+  top <- program$define("slope * scale")
+  bottom <- program$define("scale * sqrt(1 + s * s)")
+  model <- bt_model(paste(c("model {", bt_program_code(program), paste0("y ~ dnorm(", top, ", 1 /", bottom, "^2) }")), collapse = "\n"), list(y = 1), program$priors)
+  value <- function(v) v[[top]] / v[[bottom]]
+  # A design calls its first coordinate coefficient1.
+  named <- list(expressions = lapply(program$expressions, function(x) do.call(substitute, list(x, list(slope = quote(coefficient1))))))
+  design <- as.list.environment(model, all.names = TRUE)
+  design$design <- list(ids = "slope")
+  class(design) <- class(model)
+  at <- c(-.5, .2, 1)
+  truth <- vapply(at, function(t) stats::integrate(function(s) 2 * stats::dnorm(s) * stats::pnorm(t * sqrt(1 + s^2), .5), 0, Inf)$value, 0)
+  for (law in list(bt_node_law(model, program, c(top, bottom), value, constant = c(scale = 1)),
+                   bt_node_law(design, named, c(top, bottom), value, constant = c(scale = 2)))) {
+    expect_equal(law(at)$below, truth, tolerance = 1e-3)
+  }
+  expect_error(bt_node_law(model, program, c(top, bottom), value, constant = 1), "Name the finite values", class = "bt_invalid_model")
+})
+
+test_that("a coordinate that only changes the sign has no lines", {
+  law <- bt_derived_law(function(x) ifelse(x[, "u"] < .3, -1, 1) * x[, "a"], list(u = prior("uniform", list(0, 1)), a = prior("normal", list(.5, 1))))
+  at <- c(-1, 0, .7)
+  expect_equal(law(at)$density, .3 * dnorm(-at, .5) + .7 * dnorm(at, .5), tolerance = .01)
+  expect_equal(law(at)$below, .3 * pnorm(at, -.5) + .7 * pnorm(at, .5), tolerance = .01)
+})
+
+test_that("one coordinate gives the exact law, also at a node of the grid and at a turning point", {
+  normal <- prior("normal", list(0, 1))
+  law <- bt_derived_law(function(x) x[, "a"], list(a = normal))
+  at <- c(-2, 0, 1)
+  expect_equal(law(at)$density, dnorm(at), tolerance = 1e-6)
+  expect_equal(law(at)$below, pnorm(at), tolerance = 1e-9)
+  square <- bt_derived_law(function(x) x[, "a"]^2, list(a = normal))(.01)
+  expect_equal(c(square$density, square$below), c(dchisq(.01, 1), pchisq(.01, 1)), tolerance = 1e-6)
+  # Both roots lie in one cell of the grid.
+  turn <- bt_derived_law(function(x) (x[, "a"] - .3)^2, list(a = normal))(1e-4)
+  expect_equal(c(turn$density, turn$below), c((dnorm(.31) + dnorm(.29)) / .02, pnorm(.31) - pnorm(.29)), tolerance = 1e-6)
+  # S^2 is linear in the correlation
+  sd <- bt_derived_law(function(x) sqrt(1 - .96 * x[, "rho"]), list(rho = prior("uniform", list(-1, 1))))
+  at <- c(.999, 1, 1.001)
+  expect_equal(sd(at)$density, at / .96, tolerance = 1e-6)
+})
+
+test_that("the error of a law covers the distance to the exact one in many coordinates", {
+  laws <- stats::setNames(rep(list(prior("normal", list(0, 1))), 12L), letters[1:12])
+  z <- vapply(1:6, function(seed) {
+    law <- bt_with_seed(seed, bt_derived_law(rowSums, laws, draws = 1024))(-2)
+    c((law$density - dnorm(-2, 0, sqrt(12))) / law$error, (law$below - pnorm(-2, 0, sqrt(12))) / law$tail_error)
+  }, numeric(2L))
+  expect_lt(max(abs(z)), 4.5)
+  expect_lt(max(abs(rowMeans(z))), 1.7)
+  # A coordinate can have many states with few points each.
+  spike <- bt_mixture(list(prior("normal", list(0, 1)), prior("point", list(0))))
+  laws[] <- list(spike)
+  law <- bt_with_seed(1, bt_derived_law(rowSums, laws[1:5], draws = 2048))(1)
+  exact <- sum(stats::dbinom(1:5, 5, .5) * pnorm(1, 0, sqrt(1:5), lower.tail = FALSE))
+  expect_lt(abs(law$above - exact), 4.5 * law$tail_error)
+  expect_lt(law$tail_error, .03 * exact)
+})
+
+test_that("a quantity with points or gaps inside a state and wrong states are refused", {
+  laws <- list(a = prior("normal", list(0, 1)))
+  refuse <- function(value, states = NULL, class = "BayesTools_linear_target_unavailable") expect_error(bt_derived_law(value, laws, states), class = class)
+  refuse(function(x) pmax(0, x[, "a"]))
+  refuse(function(x) ifelse(x[, "a"] > 0, x[, "a"], NaN))
+  for (component in c(0, 1.5, 2, NA)) refuse(function(x) x[, "a"], list(component = matrix(component), probability = 1), "bt_error")
+})

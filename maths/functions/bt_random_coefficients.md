@@ -40,6 +40,7 @@ between two units of a correlated block. A zero form is a correlation that the
 structure sets to zero. Levels with equal forms of their variances have one SD.
 Their correlations are then fixed by the contrast at $`-1/(K-1)`$. Both are
 left out.
+An ordered factor has a row for the sum of its steps up to each level.
 
 **Step 4.** In other units the slope deviations of `f:x` add to those of `f`. With a
 correlation between the two, the SDs differ between the levels, and each

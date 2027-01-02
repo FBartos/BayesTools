@@ -30,7 +30,8 @@ come from a separate sample.
    mean of this trace with chain boundaries intact.
 3. For simulated prior probabilities the binomial approximation to
    the log error is $`\sqrt{(1-p_j)/(n_jp_j)}`$. Sum these times
-   $`|w_j|`$ as `prior_error` to allow unknown correlations.
+   $`|w_j|`$ as `prior_error` to allow unknown correlations. An integrated
+   probability has its standard error relative to $`p_j`$ instead.
    Combine that term in quadrature with the posterior trace error.
 4. Add the absolute-weighted `relative_mcse` of point ordinates
    without paired traces as a bound and multiply by 100.

@@ -9,7 +9,7 @@ drawing them in the joint sampler and in [`bt_gaussian_ordinate()`](bt_gaussian_
 | Function | `bt::reduced::weigh()` in [src/latent_rows.h](../../src/latent_rows.h) |
 | Refers to | [`bt::ReducedSampler::gaussian_update()`](bt__ReducedSampler__gaussian_update.md), [`bt::rows::Conditional::gaussian_rows()`](bt__rows__Conditional__gaussian_rows.md), [`bt_gaussian_ordinate()`](bt_gaussian_ordinate.md) |
 | Referred to by | [`bt::ReducedSampler::condition()`](bt__ReducedSampler__condition.md), [`bt::reduced::RowLaw::draw()`](bt__reduced__RowLaw__draw.md), [`bt::rows::Conditional::gaussian_rows()`](bt__rows__Conditional__gaussian_rows.md), [`bt_row_draws()`](bt_row_draws.md) |
-| Name also occurs in | `.symmetric_law()`, `src/gaussian-nodes.cpp`, `src/latent_rows.h`, `src/reduced-sampler.cpp`, `src/row-families.cpp`, `src/row_updates.h` |
+| Name also occurs in | `src/gaussian-nodes.cpp`, `src/latent_rows.h`, `src/reduced-sampler.cpp`, `src/row-families.cpp`, `src/row_updates.h` |
 
 ## Model and estimand of a weighted Gaussian plan
 

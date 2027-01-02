@@ -181,6 +181,9 @@ test_that("printed names are quoted where a statement contains them", {
   expect_identical(names(bt_affine(terms[1L], resolve)$weights), c("x > 1TRUE", "visitpost-1"))
   expect_identical(names(bt_affine(terms[2L], resolve)$weights), "a`b")
   expect_identical(bt_quote_labels("log(x) > 0", NULL), "log(x) > 0")
+  # the design columns of a product of two factors
+  for (text in c("f{1}:h{2}", "mu_f{1}:x:h{2}", "x:f{2}")) expect_identical(names(bt_affine(text, resolve)$weights), text)
+  expect_identical(names(bt_affine("f{1}:h{1} - f{2}:h{1}", resolve)$weights), c("f{1}:h{1}", "f{2}:h{1}"))
   # levels in single quotes
   expect_identical(quoted("f['log(x)'] > 0"), "f['log(x)'] > 0")
   expect_identical(quoted("f[dif: 'visitpost-1'] - visitpost-1 > 0"), "f[dif: 'visitpost-1'] - `visitpost-1` > 0")
