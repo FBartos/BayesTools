@@ -9,7 +9,7 @@ sweep.
 | Function | `bt::EffectMoves::update()` in [src/effect-moves.cpp](../../src/effect-moves.cpp) |
 | Refers to | [`bt::EffectMoves::covariance()`](bt__EffectMoves__covariance.md), [`bt::EffectMoves::exchange()`](bt__EffectMoves__exchange.md), [`bt::EffectMoves::redraw()`](bt__EffectMoves__redraw.md), [`bt::EffectMoves::replace()`](bt__EffectMoves__replace.md), [`bt::EffectMoves::rescale()`](bt__EffectMoves__rescale.md), [`bt::EffectMoves::trade()`](bt__EffectMoves__trade.md), [`bt::EffectMoves::transfer()`](bt__EffectMoves__transfer.md), [`bt::EffectMoves::translate()`](bt__EffectMoves__translate.md) |
 | Referred to by | none |
-| Name also occurs in | `bt_gaussian_ordinate()`, `src/budget-sweep.cpp`, `src/budget_sweep.h`, `src/deleted_rows.h`, `src/effect-moves.cpp`, `src/gaussian-nodes.cpp`, `src/gaussian_joint.h`, `src/jags-console.cpp`, `src/jags-target.cpp`, `src/latent_rows.h`, `src/mode-jumps.cpp`, `src/normal_sweep.h`, `src/reduced-sampler.cpp`, `src/row-families.cpp`, `src/row_updates.h`, `src/samplers.cpp` |
+| Name also occurs in | `bt_gaussian_ordinate()`, `src/budget-sweep.cpp`, `src/budget_sweep.h`, `src/deleted_rows.h`, `src/effect-moves.cpp`, `src/gaussian-nodes.cpp`, `src/gaussian_joint.h`, `src/jags-console.cpp`, `src/jags-target.cpp`, `src/latent_rows.h`, `src/latent_shape.h`, `src/mode-jumps.cpp`, `src/normal_sweep.h`, `src/reduced-sampler.cpp`, `src/row-families.cpp`, `src/row_updates.h`, `src/samplers.cpp` |
 
 ## Model and estimand of sweep of joint random effect moves
 

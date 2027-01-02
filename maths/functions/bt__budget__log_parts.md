@@ -7,7 +7,7 @@ Expresses the allocation of [`bt_r2_budget()`](bt_r2_budget.md) in sampler coord
 | --- | --- |
 | Function | `bt::budget::log_parts()` in [src/budget_sweep.h](../../src/budget_sweep.h) |
 | Refers to | [`bt_r2_budget()`](bt_r2_budget.md) |
-| Referred to by | [`bt::budget::conditional()`](bt__budget__conditional.md), [`bt::budget::refresh_closed()`](bt__budget__refresh_closed.md), [`bt::budget::rescale()`](bt__budget__rescale.md), [`bt_budget_chain()`](bt_budget_chain.md) |
+| Referred to by | [`.sampler_budget()`](dot-sampler_budget.md), [`bt::ReducedSampler::coefficient_prior()`](bt__ReducedSampler__coefficient_prior.md), [`bt::ReducedSampler::coefficients()`](bt__ReducedSampler__coefficients.md), [`bt::ReducedSampler::component_slice()`](bt__ReducedSampler__component_slice.md), [`bt::ReducedSampler::decode()`](bt__ReducedSampler__decode.md), [`bt::ReducedSampler::dispersion()`](bt__ReducedSampler__dispersion.md), [`bt::ReducedSampler::joint_coefficients()`](bt__ReducedSampler__joint_coefficients.md), [`bt::ReducedSampler::stretch()`](bt__ReducedSampler__stretch.md), [`bt::budget::conditional()`](bt__budget__conditional.md), [`bt::budget::refresh_closed()`](bt__budget__refresh_closed.md), [`bt::budget::rescale()`](bt__budget__rescale.md), [`bt_budget_chain()`](bt_budget_chain.md) |
 | Name also occurs in | `src/budget-sweep.cpp`, `src/budget_sweep.h`, `src/reduced-sampler.cpp` |
 
 ## Model and estimand of the joint variance density

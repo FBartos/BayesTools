@@ -8,7 +8,7 @@ Set a common, fixed distribution over configurations of the switches.
 | Function | `bt::ModeJumps::build()` in [src/mode-jumps.cpp](../../src/mode-jumps.cpp) |
 | Refers to | [`bt::ModeJumps::condition()`](bt__ModeJumps__condition.md), [`bt::ModeJumps::fit()`](bt__ModeJumps__fit.md) |
 | Referred to by | none |
-| Name also occurs in | `bt_bridge()`, `bt_original_design()`, `src/bt_allocation_conv.h`, `src/budget-sweep.cpp`, `src/budget_sweep.h`, `src/effect-moves.cpp`, `src/gaussian-nodes.cpp`, `src/gaussian_reduced.h`, `src/mode-jumps.cpp` |
+| Name also occurs in | `bt_bridge()`, `bt_original_design()`, `src/bt_allocation_conv.h`, `src/budget-sweep.cpp`, `src/budget_sweep.h`, `src/effect-moves.cpp`, `src/gaussian-nodes.cpp`, `src/gaussian_reduced.h`, `src/mode-jumps.cpp`, `src/reduced-sampler.cpp` |
 
 ## Model and estimand of proposal probabilities of the cells
 

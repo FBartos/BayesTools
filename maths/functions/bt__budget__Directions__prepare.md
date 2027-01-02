@@ -8,7 +8,7 @@ Constructs the proposal and its normalizer for [`update_fixed()`](bt__budget__up
 | Function | `bt::budget::Directions::prepare()` in [src/budget_sweep.h](../../src/budget_sweep.h) |
 | Refers to | [`bt::budget::log_half_moment()`](bt__budget__log_half_moment.md), [`bt::budget::update_fixed()`](bt__budget__update_fixed.md) |
 | Referred to by | [`bt::budget::log_half_moment()`](bt__budget__log_half_moment.md), [`bt::budget::update_fixed()`](bt__budget__update_fixed.md) |
-| Name also occurs in | `src/budget_sweep.h`, `src/gaussian-nodes.cpp`, `src/gaussian_joint.h`, `src/latent_rows.h`, `src/samplers.cpp` |
+| Name also occurs in | `src/budget_sweep.h`, `src/gaussian-nodes.cpp`, `src/gaussian_joint.h`, `src/latent_rows.h`, `src/nested_intercepts.h`, `src/reduced-sampler.cpp`, `src/samplers.cpp` |
 
 ## Model and estimand of the proposed direction
 

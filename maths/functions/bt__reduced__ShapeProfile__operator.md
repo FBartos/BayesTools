@@ -8,7 +8,7 @@ Used in shape updates and by [`bt_shape_ordinate()`](bt_shape_ordinate.md).
 | Function | `bt::reduced::ShapeProfile::operator()` in [src/latent_rows.h](../../src/latent_rows.h) |
 | Refers to | [`bt::reduced::row_log_likelihood()`](bt__reduced__row_log_likelihood.md), [`bt_shape_ordinate()`](bt_shape_ordinate.md) |
 | Referred to by | none |
-| Name also occurs in | `.transform_double()`, `bt_affine()`, `inst/include/BayesTools_cpp20.hpp`, `src/bt_sampler_runtime.h`, `src/budget_sweep.h`, `src/jags-console.cpp`, `src/latent_rows.h`, `src/normal_sweep.h`, `src/row_updates.h` |
+| Name also occurs in | `.transform_double()`, `bt_affine()`, `inst/include/BayesTools_cpp20.hpp`, `src/bt_sampler_runtime.h`, `src/budget_sweep.h`, `src/jags-console.cpp`, `src/latent_rows.h`, `src/nested_intercepts.h`, `src/normal_sweep.h`, `src/row_updates.h` |
 
 ## Model and estimand of the shape profile
 

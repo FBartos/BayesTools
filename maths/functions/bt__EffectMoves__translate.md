@@ -8,7 +8,7 @@ Update a linear combination of fixed effects and compensating random effects.
 | Function | `bt::EffectMoves::translate()` in [src/effect-moves.cpp](../../src/effect-moves.cpp) |
 | Refers to | [`bt::Loading::lift()`](bt__Loading__lift.md) |
 | Referred to by | [`bt::EffectMoves::update()`](bt__EffectMoves__update.md) |
-| Name also occurs in | `src/effect-moves.cpp`, `src/samplers.cpp` |
+| Name also occurs in | `src/effect-moves.cpp`, `src/reduced-sampler.cpp`, `src/samplers.cpp` |
 
 ## Model and estimand of location coefficients given the predictor
 

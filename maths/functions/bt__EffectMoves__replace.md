@@ -8,7 +8,7 @@ Propose one gate change and transport the shared part of its effects.
 | Function | `bt::EffectMoves::replace()` in [src/effect-moves.cpp](../../src/effect-moves.cpp) |
 | Refers to | [`bt::EffectMoves::remainder()`](bt__EffectMoves__remainder.md) |
 | Referred to by | [`bt::EffectMoves::update()`](bt__EffectMoves__update.md) |
-| Name also occurs in | `.design_shift()`, `.linear_limits()`, `bt_effect_probability()`, `bt_gaussian_ordinate()`, `bt_original_design()`, `bt_program_law()`, `inst/include/BayesTools_windows_math.h`, `src/effect-moves.cpp`, `src/row_families.h`, `src/row_updates.h` |
+| Name also occurs in | `.design_shift()`, `.linear_limits()`, `bt_effect_probability()`, `bt_gaussian_ordinate()`, `bt_original_design()`, `bt_program_law()`, `inst/include/BayesTools_windows_math.h`, `src/effect-moves.cpp`, `src/reduced-sampler.cpp`, `src/row_families.h`, `src/row_updates.h` |
 
 ## Model and estimand of toggle of an effect beside an included block
 

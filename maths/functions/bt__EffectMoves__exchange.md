@@ -8,7 +8,7 @@ Move two variances and gates conditional on the sum of the effects.
 | Function | `bt::EffectMoves::exchange()` in [src/effect-moves.cpp](../../src/effect-moves.cpp) |
 | Refers to | [`bt::EffectMoves::pair_prior()`](bt__EffectMoves__pair_prior.md) |
 | Referred to by | [`bt::EffectMoves::update()`](bt__EffectMoves__update.md) |
-| Name also occurs in | `src/effect-moves.cpp`, `src/normal-sweep.cpp`, `src/normal_sweep.h`, `src/reduced-sampler.cpp` |
+| Name also occurs in | `.sampler_components()`, `src/bt_sampler_plan.h`, `src/effect-moves.cpp`, `src/jags-console.cpp`, `src/normal-sweep.cpp`, `src/normal_sweep.h`, `src/reduced-sampler.cpp` |
 
 ## Model and estimand of exchange of effects on the same groups
 
