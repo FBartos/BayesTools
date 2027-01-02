@@ -1009,10 +1009,8 @@ private:
   //' 1. Count all cells. For unclustered binary gates controlling only real slabs,
   //'    start with the gate open. Count every clustered state separately.
   //'    Exceeding `max_cells` or `max_fits` leaves the jump idle.
-  //' 2. Start an interval at its midpoint, a half-line half a prior scale from its
-  //'    bound and a real coordinate at zero. Use the location of a normal, t,
-  //'    logistic or Laplace prior instead if it is fixed and at least half a prior
-  //'    scale inside the bounds. Fit each full cell with
+  //' 2. Start a real coordinate at its fixed prior location when the prior declares
+  //'    one, otherwise at zero, and an interval at its midpoint. Fit each full cell with
   //'    `ModeJumps::fit()`. Obtain reduced fits by
   //'    `ModeJumps::condition()` and try refitting the most heavily weighted ones.
   //'    Restore the saved graph.
@@ -1154,8 +1152,6 @@ public:
         moving_ = moving_ || !jags::isSupportFixed(own.node);
         own.node->support(&own.lower, &own.upper, 1, 0);
         const bool lower = std::isfinite(own.lower), upper = std::isfinite(own.upper);
-        const bool located = law == "dnorm" || law == "dt" || law == "dlogis" || law == "ddexp";
-        const bool fixed = located && own.node->parents()[0]->isFixed();
         if (lower && upper) {
           own.chart = Chart::kInterval;
           own.start = 0.5*(own.lower + own.upper);
@@ -1164,12 +1160,11 @@ public:
           own.start = lower ? own.lower + 0.5*declared.scale : own.upper - 0.5*declared.scale;
         } else {
           own.scale = declared.scale;
-          moving_ = moving_ || (located && !fixed);
-        }
-        // A prior location at least half a scale inside the bounds is a better start
-        if (fixed) {
-          const double location = own.node->parents()[0]->value(0)[0], margin = 0.5*declared.scale;
-          if (location >= own.lower + margin && location <= own.upper - margin) own.start = location;
+          if (law == "dnorm" || law == "dt" || law == "dlogis" || law == "ddexp") {
+            const jags::Node* location = own.node->parents()[0];
+            moving_ = moving_ || !location->isFixed();
+            own.start = location->value(0)[0];
+          }
         }
         // Draws from the prior of the proposal must not depend on the state
         if (own.half()) for (const jags::Node* parent : own.node->parents()) usable_ = usable_ && parent->isFixed();
