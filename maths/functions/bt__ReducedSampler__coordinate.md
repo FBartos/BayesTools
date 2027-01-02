@@ -6,7 +6,7 @@
 | Function | `bt::ReducedSampler::coordinate()` in [src/reduced-sampler.cpp](../../src/reduced-sampler.cpp) |
 | Refers to | [`bt::ReducedSampler::fraction()`](bt__ReducedSampler__fraction.md) |
 | Referred to by | none |
-| Name also occurs in | `src/bt_bridge_core.h`, `src/bt_sampler_plan.h`, `src/budget_sweep.h`, `src/effect-moves.cpp`, `src/gaussian-nodes.cpp`, `src/jags-console.cpp`, `src/jags-target.cpp`, `src/latent_rows.h`, `src/latent_shape.h`, `src/mode-jumps.cpp`, `src/normal_sweep.h`, `src/reduced-sampler.cpp`, `src/row_updates.h`, `src/samplers.cpp` |
+| Name also occurs in | `src/bt_bridge_core.h`, `src/bt_sampler_plan.h`, `src/budget_sweep.h`, `src/effect-moves.cpp`, `src/gaussian-average.cpp`, `src/gaussian-nodes.cpp`, `src/jags-console.cpp`, `src/jags-target.cpp`, `src/latent_rows.h`, `src/latent_shape.h`, `src/mode-jumps.cpp`, `src/normal_sweep.h`, `src/reduced-sampler.cpp`, `src/row_updates.h`, `src/samplers.cpp` |
 
 ## Model and estimand of coordinates of a split
 
