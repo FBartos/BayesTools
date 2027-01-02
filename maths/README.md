@@ -142,6 +142,7 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | Name | Computes |
 | --- | --- |
 | [`bt_effect_law()`](functions/bt_effect_law.md) | Normal law of shared effects given a likelihood |
+| [`bt_normal_effects()`](functions/bt_normal_effects.md) | Likelihood of normal rows and the law of their effects |
 
 ## R/evidence.R
 

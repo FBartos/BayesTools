@@ -6,9 +6,9 @@ Averages a likelihood supplied by a package at values of the effects.
 | | |
 | --- | --- |
 | Function | `bt_averaged_loglik()` in [R/averaged-loglik.R](../../R/averaged-loglik.R) |
-| Refers to | none |
-| Referred to by | [`bt_deleted_loglik()`](bt_deleted_loglik.md), [`bt_effect_law()`](bt_effect_law.md), [`bt_effect_loglik()`](bt_effect_loglik.md) |
-| Name also occurs in | none |
+| Refers to | [`bt_effect_law()`](bt_effect_law.md) |
+| Referred to by | [`bt_deleted_loglik()`](bt_deleted_loglik.md), [`bt_effect_law()`](bt_effect_law.md), [`bt_effect_loglik()`](bt_effect_loglik.md), [`bt_normal_effects()`](bt_normal_effects.md) |
+| Name also occurs in | `src/effect-law.cpp` |
 
 ## Model and estimand of the averages
 
@@ -36,14 +36,18 @@ $`e^{-2\pi^2\sigma^2/h^2}`$. Normal probabilities of row $`i`$ change on the sca
 h=\min\{.84P^{-1/2},.7/\max_i|w_i|\}.
 ```
 
-`.line_sums()` adds nodes on each side until every integrand decreases and is below $`e^{-20}`$ of its maximum.
+`.line_sums()` adds nodes on each side until every integrand decreases and is below $`e^{-20}`$ of its maximum. Further peaks beyond a deeper
+valley would be missed. More columns of `weights` than likelihoods announce them, and `.line_average()` then also looks at 150 points within 6.5 SDs of each
+further working law. If one is not negligible the nodes extend to it.
 The even and the odd nodes are two rules with the step $`2h`$. `.line_average()` halves $`h`$ while the logarithms of the two sums
 differ by more than .01, at most 12 times, and half of this difference is the returned error. The two rules can agree by chance if the step is
-wider than the peaks of the likelihood, so the rows have to contain the scale of the narrowest observation.
+wider than the peaks of the likelihood. Therefore the rows have to contain the scale of the narrowest observation, and with further laws the rules have to
+agree for two steps in a row.
 
 **Step 3.** Several effects: $`w_i^\top z`$ depends on the projection of $`z`$ on the span of the rows. `.effect_basis()` has its
-orthonormal basis $`B`$, and the other directions integrate to one. The part of $`w_i`$ outside the span of the previous rows is rounding error
-if it is below $`10^{-15}|w_i|`$, which is the precision of $`w_i^\top z`$ itself. Larger parts are directions of their own. With nodes $`u_t`$ of the standard normal and
+orthonormal basis $`B`$ at each draw, and the other directions integrate to one. It eliminates the rows with the largest remaining entry as the pivot and a bound of the
+rounding error of every entry (`bt::echelon_rows()` in C++). Only an entry within its bound is zero, so that no direction is lost because it is small. Draws with one
+direction use step 2 also if others have more. With nodes $`u_t`$ of the standard normal and
 $`z=c+Lu`$, where $`LL^\top=P^{-1}`$ at first, `.lattice_average()` averages importance ratios.
 The nodes come from a mixture of normal laws $`q_m=N(c_m,s_m^2L_mL_m^\top)`$ with shares $`\pi_m`$ of the nodes, and the ratios use its density,
 
@@ -65,6 +69,8 @@ The parts cannot show a region that all nodes miss. If the trace of $`P^{-1}`$ i
 near their distribution, and the first nodes are 512. They are 1024 if it leaves the location of a row without a power more than 1.5 of its units wide.
 Such a row stands for a deleted estimate that is published with others, and its publication probability can change within a small part of this width.
 Before that, a law with few effective nodes gets the weighted moments of the nodes for its likelihood.
+Many nodes do not replace a law in a rare region that holds a relevant part of the average. Columns of `weights` beyond the likelihoods add such laws
+$`q_m`$, which [`bt_effect_law()`](bt_effect_law.md) finds from its `starts`. Laws of a draw that are nearly equal (`.same_law()`) count once.
 
 ## What must not change
 

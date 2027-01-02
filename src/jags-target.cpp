@@ -287,7 +287,7 @@ const R_CallMethodDef methods[] = {
     {"bt_row_values", reinterpret_cast<DL_FUNC>(&bt_row_values), 3},
     {"bt_deleted_rows", reinterpret_cast<DL_FUNC>(&bt_deleted_rows), 9},
     {"bt_effect_law", reinterpret_cast<DL_FUNC>(&bt_effect_law), 7},
-  {"bt_effect_basis", reinterpret_cast<DL_FUNC>(&bt_effect_basis), 1},
+    {"bt_effect_basis", reinterpret_cast<DL_FUNC>(&bt_effect_basis), 1},
     {"bt_normal_effects", reinterpret_cast<DL_FUNC>(&bt_normal_effects), 5},
     {"bt_effect_rows", reinterpret_cast<DL_FUNC>(&bt_effect_rows), 10},
     {"bt_row_product", reinterpret_cast<DL_FUNC>(&bt_row_product), 2},

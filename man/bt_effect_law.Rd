@@ -10,14 +10,16 @@ bt_effect_law(
   residual = NULL,
   rows = NULL,
   weights = NULL,
-  passes = 20L
+  passes = 20L,
+  starts = NULL
 )
 }
 \arguments{
 \item{ratio}{A function of \code{mean} and \code{step}, both matrices of draws by rows. It returns such a matrix with the log-likelihood
 of all rows if the location of this row is \code{mean + step} and the locations of the others are \code{mean}. Leave out the
-normal part in \code{residual} and \code{rows}. Terms that do not depend on \code{step} can be omitted. With one sum per location, the function
-\code{log_lik} from \code{\link[=bt_effect_loglik]{bt_effect_loglik()}} gives it as \code{function(mean, step) log_lik(mean + step)}.}
+normal part in \code{residual} and \code{rows}. Terms that do not depend on \code{step} can be omitted. If each location has its own observations, a function
+\code{log_lik} from \code{\link[=bt_effect_loglik]{bt_effect_loglik()}} gives it as \code{function(mean, step) log_lik(mean + step)}. Its \code{design} is then the identity matrix in the rows of
+each location (see the examples), not the design of the shared effects.}
 
 \item{loadings}{An array of draws by rows by effects: the change of the location of a row with an effect.}
 
@@ -25,25 +27,27 @@ normal part in \code{residual} and \code{rows}. Terms that do not depend on \cod
 outcomes minus their means without the effects, an array with their loadings, and their powers. They can have another number of rows.
 Rows with the power zero only set the resolution of the average. \code{NULL} if there is no normal part. Supply rows with the power zero
 for observations whose law is narrower than the effects, such as Student-t ones with a small scale: their loadings divided by this scale. Without such rows, a
-single effect has nodes for peaks with an SD of at least about .05 units of the location.}
+single effect has first nodes less than .09 SDs of the effect apart, which miss much narrower peaks.}
 
 \item{passes}{The largest number of updates. They stop earlier if the approximation is stable.}
+
+\item{starts}{Locations in a region that the likelihood favors only if several rows are in it, for example where no result of a study is
+published: a matrix of draws by rows like \code{mean}, or a list of them. Missing values keep the mean of a row. Each gives one more normal law.}
 }
 \value{
-A list with \code{residual}, \code{loadings} and \code{weights} for \code{\link[=bt_averaged_loglik]{bt_averaged_loglik()}}. The rows with the weight zero keep every effect that
-changes a location, also if the normal approximation does not depend on it, and the smallest scale of the normal part.
+A list with \code{residual}, \code{loadings} and \code{weights} for \code{\link[=bt_averaged_loglik]{bt_averaged_loglik()}}. \code{weights} is a vector for one normal law, and has one column per law
+for several. The rows with the weight zero keep every effect that changes a location, also if the normal approximation does not depend on it, and the smallest scale of the normal part.
 }
 \description{
 Approximate the likelihood of rows with shared normal effects by a normal one, to place the nodes of
 \code{\link[=bt_averaged_loglik]{bt_averaged_loglik()}}. Use it for several effects if the likelihood is not normal.
 }
 \examples{
-# Counts of six rows that share three effects
+# Counts of six rows that share three effects. Each row has its own location.
 y <- c(2, 0, 4, 1, 3, 2)
 loadings <- array(.5 * diag(3)[rep(1:3, 2), ], c(1, 6, 3))
-law <- bt_effect_law(function(mean, step) {
-  y * (mean + step) - exp(mean + step)
-}, loadings)
+each <- bt_effect_loglik(y, "poisson", matrix(0, 6, 1), design = diag(6), part = 1:6)
+law <- bt_effect_law(function(mean, step) each(mean + step), loadings)
 bt_averaged_loglik(function(z, draw) {
   dpois(y, exp(z \%*\% t(loadings[1, , ])), log = TRUE) |> matrix(ncol = 6) |> rowSums()
 }, law$residual, law$loadings, law$weights)$values

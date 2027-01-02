@@ -8,7 +8,7 @@ Builds the shift of the sampled innovations in [`JointGates::propose()`](bt__Joi
 | Function | `bt::JointGates::directions()` in [src/joint_gates.h](../../src/joint_gates.h) |
 | Refers to | [`bt::JointGates::propose()`](bt__JointGates__propose.md) |
 | Referred to by | [`bt::JointGates::propose()`](bt__JointGates__propose.md) |
-| Name also occurs in | `.budget_plan()`, `inst/include/BayesTools_cpp20.hpp`, `src/bt_sampler_plan.h`, `src/budget_sweep.h`, `src/effect-moves.cpp`, `src/effect_moves.h`, `src/gaussian-average.cpp`, `src/gaussian-nodes.cpp`, `src/gaussian_joint.h`, `src/group_quadrature.h`, `src/jags-console.cpp`, `src/joint_gates.h`, `src/mode-jumps.cpp`, `src/normal-sweep.cpp`, `src/reduced-sampler.cpp`, `src/samplers.cpp` |
+| Name also occurs in | `.budget_plan()`, `.effect_basis()`, `inst/include/BayesTools_cpp20.hpp`, `src/bt_sampler_plan.h`, `src/budget_sweep.h`, `src/effect-law.cpp`, `src/effect-moves.cpp`, `src/effect_moves.h`, `src/gaussian-average.cpp`, `src/gaussian-nodes.cpp`, `src/gaussian_joint.h`, `src/group_quadrature.h`, `src/jags-console.cpp`, `src/joint_gates.h`, `src/mode-jumps.cpp`, `src/normal-sweep.cpp`, `src/reduced-sampler.cpp`, `src/samplers.cpp` |
 
 ## Model and estimand of the compensating directions
 

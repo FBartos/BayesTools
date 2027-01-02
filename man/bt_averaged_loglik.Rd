@@ -17,7 +17,7 @@ of a row with an effect, divided by the SD of the row.}
 
 \item{weights}{Likelihood powers of the rows, one by default. A matrix has one column of powers per likelihood, for example
 with zeros for the rows that a likelihood lacks. Supply it if the likelihoods have different rows and there are several effects,
-because the first nodes follow these powers.}
+because the first nodes follow these powers. Columns after the ones of the likelihoods describe further regions in which a likelihood can be large.}
 }
 \value{
 A list with \code{values}, a matrix of log averages with one row per draw and one column per
@@ -41,7 +41,8 @@ One effect uses the trapezoidal rule. Its step resolves normal densities and pro
 extend until the integrand is negligible. Rows with the weight zero count for the step. The step is halved, up to 12 times, while the even and the odd nodes
 give averages that differ by more than one percent. The result is accurate if the step at first is not much wider than the peaks of the likelihood.
 Supply rows with the scale of the narrowest observations, with the weight zero if they are not normal. Any number of effects is possible. Several effects use a lattice of points, more of them
-while the error is above .03, and \code{error} is the standard error of each log average. \code{\link[=bt_effect_law]{bt_effect_law()}} improves the approximation for likelihoods that are not normal.
+while the error is above .03, and \code{error} is the standard error of each log average. It cannot show a region that all nodes miss.
+\code{\link[=bt_effect_law]{bt_effect_law()}} improves the approximation for likelihoods that are not normal, and adds the regions in its \code{starts}. Use it for publication probabilities of several results.
 }
 \examples{
 # Three outcomes share a normal effect with an SD of .5 or 1.

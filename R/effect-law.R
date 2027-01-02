@@ -216,7 +216,8 @@ bt_effect_law <- function(ratio, loadings, residual = NULL, rows = NULL, weights
 #'
 #' @section Derivation:
 #' 1. \eqn{M=I+\sum_js_j^{-2}m_jm_j^\top=LL^\top} is the precision of \eqn{z} given \eqn{e} and \eqn{b=\sum_js_j^{-2}m_je_j} its linear term.
-#' 2. The integral over \eqn{z} is \deqn{\log p(e)=\sum_j\log N(e_j;0,s_j^2)+\tfrac12|L^{-1}b|^2-\log|L|.}
+#' 2. The integral over \eqn{z} is
+#'    \deqn{\log p(e)=\sum_j\log N(e_j;0,s_j^2)+\tfrac12|L^{-1}b|^2-\log|L|.}
 #' 3. \eqn{x_j} has the mean \eqn{(L^{-1}m_j)^\top L^{-1}b} and the variance \eqn{|L^{-1}m_j|^2}.
 #'
 #' @section What must not change:
