@@ -39,5 +39,5 @@ None recorded
 
 ## Checks
 
-* `tests/testthat/test-generic-samplers.R`
-* `tests/testthat/test-cpp20-abi-codec.R`
+* `tests/testthat/test-phase-ab-contracts.R`
+* `RoBMA/tests/testthat/test-sampler-ownership.R`

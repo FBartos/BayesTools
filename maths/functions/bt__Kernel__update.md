@@ -7,7 +7,7 @@ Dispatch one group update and record corrections made to its proposal.
 | --- | --- |
 | Function | `bt::Kernel::update()` in [src/samplers.cpp](../../src/samplers.cpp) |
 | Refers to | [`bt::Kernel::elliptical()`](bt__Kernel__elliptical.md), [`bt::Kernel::gaussian()`](bt__Kernel__gaussian.md), [`bt::Kernel::sweep()`](bt__Kernel__sweep.md), [`bt::eval_likelihood()`](bt__eval_likelihood.md) |
-| Referred to by | [`bt::Kernel::elliptical()`](bt__Kernel__elliptical.md), [`bt::Kernel::fit_pca()`](bt__Kernel__fit_pca.md), [`bt::Kernel::sweep()`](bt__Kernel__sweep.md), [`bt_sampler_program()`](bt_sampler_program.md) |
+| Referred to by | [`bt::Kernel::elliptical()`](bt__Kernel__elliptical.md), [`bt::Kernel::fit_pca()`](bt__Kernel__fit_pca.md), [`bt::Kernel::sweep()`](bt__Kernel__sweep.md) |
 | Name also occurs in | `bt_gaussian_ordinate()`, `src/budget-sweep.cpp`, `src/budget_sweep.h`, `src/deleted_rows.h`, `src/effect-moves.cpp`, `src/gaussian-nodes.cpp`, `src/gaussian_joint.h`, `src/jags-console.cpp`, `src/jags-target.cpp`, `src/latent_rows.h`, `src/latent_shape.h`, `src/mode-jumps.cpp`, `src/normal_sweep.h`, `src/reduced-sampler.cpp`, `src/row-families.cpp`, `src/row_updates.h`, `src/samplers.cpp` |
 
 ## Model and estimand of the corrected transition
@@ -63,6 +63,6 @@ None recorded
 
 ## Checks
 
-* `tests/testthat/test-generic-samplers.R`
-* `tests/testthat/test-cpp20-abi-codec.R`
+* `RoBMA/tests/testthat/test-selection-exchange.R`
+* `RoBMA/tests/testthat/test-corrected-sampler.R`
 * `maths/checks/sampler-maps.py`

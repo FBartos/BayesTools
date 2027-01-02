@@ -125,7 +125,8 @@ struct ExchangeStep {
   //' None recorded
   //'
   //' @section Checks:
-  //' * `tests/testthat/test-cpp20-abi-codec.R`
+  //' * `RoBMA/tests/testthat/test-selection-exchange.R`
+  //' * `RoBMA/tests/testthat/test-corrected-sampler.R`
   //' * `maths/checks/sampler-maps.py`
   //' @noRd
   void finish(RNG& chain_rng) {
@@ -170,7 +171,8 @@ struct ExchangeStep {
 //' None recorded
 //'
 //' @section Checks:
-//' * `tests/testthat/test-cpp20-abi-codec.R`
+//' * `RoBMA/tests/testthat/test-selection-exchange.R`
+//' * `RoBMA/tests/testthat/test-corrected-sampler.R`
 //' * `maths/checks/sampler-maps.py`
 //' @noRd
 double eval_likelihood(const ViewPlan& plan, unsigned int chain, bt_proposal_grid_v1* grid,
@@ -297,7 +299,7 @@ double eval_likelihood(const ViewPlan& plan, unsigned int chain, bt_proposal_gri
 //'
 //' @section Checks:
 //' * `tests/testthat/test-generic-samplers.R`
-//' * `tests/testthat/test-cpp20-abi-codec.R`
+//' * `RoBMA/tests/testthat/test-corrected-sampler.R`
 //' @noRd
 double eval_full_conditional(const ViewPlan& plan, unsigned int chain, bt_proposal_grid_v1* grid) {
   if (!grid || !plan.any_hook) {
@@ -388,8 +390,8 @@ struct Kernel final : jags::Sampler {
   //' None recorded
   //'
   //' @section Checks:
-  //' * `tests/testthat/test-generic-samplers.R`
-  //' * `tests/testthat/test-cpp20-abi-codec.R`
+  //' * `tests/testthat/test-phase-ab-contracts.R`
+  //' * `RoBMA/tests/testthat/test-sampler-ownership.R`
   //' * `maths/checks/sampler-maps.py`
   //' @noRd
   void state_to_tangent(const Vec& x, Vec& u) const {
@@ -435,8 +437,8 @@ struct Kernel final : jags::Sampler {
   //' None recorded
   //'
   //' @section Checks:
-  //' * `tests/testthat/test-generic-samplers.R`
-  //' * `tests/testthat/test-cpp20-abi-codec.R`
+  //' * `tests/testthat/test-phase-ab-contracts.R`
+  //' * `RoBMA/tests/testthat/test-sampler-ownership.R`
   //' * `maths/checks/sampler-maps.py`
   //' @noRd
   void tangent_dir_to_step(const Vec& vecs, int col, double w, Vec& d) const {
@@ -492,8 +494,8 @@ struct Kernel final : jags::Sampler {
   //' None recorded
   //'
   //' @section Checks:
-  //' * `tests/testthat/test-generic-samplers.R`
-  //' * `tests/testthat/test-cpp20-abi-codec.R`
+  //' * `tests/testthat/test-phase-ab-contracts.R`
+  //' * `RoBMA/tests/testthat/test-sampler-ownership.R`
   //' @noRd
   void fit_pca(PcaState& st) const {
     const int m = pca_dof;
@@ -693,8 +695,7 @@ struct Kernel final : jags::Sampler {
   //'
   //' @section Checks:
   //' * `tests/testthat/test-generic-samplers.R`
-  //' * `tests/testthat/test-cpp20-abi-codec.R`
-  //' * `tests/testthat/test-maths-gaussian-joint.R`
+  //' * `RoBMA/tests/testthat/test-corrected-sampler.R`
   //' @noRd
   void line(Vec& x, const Vec& direction, const Vec& lower, const Vec& upper,
             unsigned int chain, RNG& rng, const std::function<double(const Vec&)>& collapsed = {},
@@ -806,7 +807,7 @@ struct Kernel final : jags::Sampler {
   //' None recorded
   //'
   //' @section Checks:
-  //' * `tests/testthat/test-cpp20-abi-codec.R`
+  //' * `tests/testthat/test-generic-samplers.R`
   //' * `tests/testthat/test-maths-gaussian-joint.R`
   //' @noRd
   void gaussian(Vec& x, unsigned int chain, RNG& rng) {
@@ -1029,6 +1030,7 @@ struct Kernel final : jags::Sampler {
   //' @section Checks:
   //' * `tests/testthat/test-generic-samplers.R`
   //' * `tests/testthat/test-cpp20-abi-codec.R`
+  //' * `RoBMA/tests/testthat/test-corrected-sampler.R`
   //' * `maths/checks/sampler-maps.py`
   //' @noRd
   void finite(Vec& x, const ResolvedEntry& indicator, unsigned int chain, RNG& rng, Record& report,
@@ -1250,7 +1252,8 @@ struct Kernel final : jags::Sampler {
   //'
   //' @section Checks:
   //' * `tests/testthat/test-cpp20-abi-codec.R`
-  //' * `tests/testthat/test-maths-gaussian-joint.R`
+  //' * `RoBMA/tests/testthat/test-sampler-ownership.R`
+  //' * `RoBMA/tests/testthat/test-selection-exchange.R`
   //' * `maths/checks/sampler-maps.py`
   //' @noRd
   void fit_working_chart(const WorkingChartData& wc, const Vec& mean, const Vec& sd,
@@ -1478,8 +1481,7 @@ struct Kernel final : jags::Sampler {
   //' None recorded
   //'
   //' @section Checks:
-  //' * `tests/testthat/test-cpp20-abi-codec.R`
-  //' * `tests/testthat/test-maths-gaussian-joint.R`
+  //' * `RoBMA/tests/testthat/test-phase-ab-regressions.R`
   //' * `maths/checks/sampler-maps.py`
   //' @noRd
   void joint_branch_gate(Vec& x, const ResolvedEntry& branch_entry, const ResolvedEntry& gate_entry,
@@ -1758,7 +1760,8 @@ struct Kernel final : jags::Sampler {
   //'
   //' @section Checks:
   //' * `tests/testthat/test-generic-samplers.R`
-  //' * `tests/testthat/test-cpp20-abi-codec.R`
+  //' * `RoBMA/tests/testthat/test-sampler-ownership.R`
+  //' * `RoBMA/tests/testthat/test-selection-exchange.R`
   //' * `maths/checks/sampler-maps.py`
   //' @noRd
   void sweep(Vec& x, unsigned int chain, RNG& rng, Record& report,
@@ -1969,8 +1972,7 @@ struct Kernel final : jags::Sampler {
   //' None recorded
   //'
   //' @section Checks:
-  //' * `tests/testthat/test-generic-samplers.R`
-  //' * `tests/testthat/test-cpp20-abi-codec.R`
+  //' * `RoBMA/tests/testthat/test-selection-exchange.R`
   //' * `maths/checks/sampler-maps.py`
   //' @noRd
   void exchange_move(Vec& x, Vec& y, unsigned int chain, RNG& rng,
@@ -2015,8 +2017,7 @@ struct Kernel final : jags::Sampler {
   //' None recorded
   //'
   //' @section Checks:
-  //' * `tests/testthat/test-generic-samplers.R`
-  //' * `tests/testthat/test-cpp20-abi-codec.R`
+  //' * `RoBMA/tests/testthat/test-selection-exchange.R`
   //' * `maths/checks/sampler-maps.py`
   //' @noRd
   void likelihood_move(Vec& x, Vec& y, unsigned int chain, RNG& rng,
@@ -2072,8 +2073,7 @@ struct Kernel final : jags::Sampler {
   //' None recorded
   //'
   //' @section Checks:
-  //' * `tests/testthat/test-generic-samplers.R`
-  //' * `tests/testthat/test-cpp20-abi-codec.R`
+  //' * `RoBMA/tests/testthat/test-selection-exchange.R`
   //' * `maths/checks/sampler-maps.py`
   //' @noRd
   void shift_intercept(Vec& x, unsigned int chain, RNG& rng, bool& have_lp, double& known_lp) {
@@ -2157,8 +2157,7 @@ struct Kernel final : jags::Sampler {
   //' None recorded
   //'
   //' @section Checks:
-  //' * `tests/testthat/test-generic-samplers.R`
-  //' * `tests/testthat/test-cpp20-abi-codec.R`
+  //' * `RoBMA/tests/testthat/test-selection-exchange.R`
   //' * `maths/checks/sampler-maps.py`
   //' @noRd
   void rescale(Vec& x, unsigned int chain, RNG& rng, bool& have_lp, double& known_lp) {
@@ -2376,8 +2375,7 @@ struct Kernel final : jags::Sampler {
   //'
   //' @section Checks:
   //' * `tests/testthat/test-generic-samplers.R`
-  //' * `tests/testthat/test-cpp20-abi-codec.R`
-  //' * `maths/checks/sampler-maps.py`
+  //' * `RoBMA/tests/testthat/test-mv-fastpaths.R`
   //' @noRd
   void elliptical(Vec& x, unsigned int chain, RNG& rng, bt_proposal_grid_v1* active_grid = nullptr) {
     constexpr double kTwoPi = 6.283185307179586476925286766559;
@@ -2461,8 +2459,8 @@ struct Kernel final : jags::Sampler {
   //' None recorded
   //'
   //' @section Checks:
-  //' * `tests/testthat/test-generic-samplers.R`
-  //' * `tests/testthat/test-cpp20-abi-codec.R`
+  //' * `RoBMA/tests/testthat/test-selection-exchange.R`
+  //' * `RoBMA/tests/testthat/test-corrected-sampler.R`
   //' * `maths/checks/sampler-maps.py`
   //' @noRd
   void update(unsigned int chain, RNG* rng) override {

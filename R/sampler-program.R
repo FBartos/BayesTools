@@ -446,38 +446,8 @@
   }
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them.
-# Record the decision in BayesToolsVerse (.agents/decisions/).
-#' Declaring transitions on a fitted graph
-#'
-#' Bind sampling groups and their optional likelihood corrections to `bt_model()`.
-#'
-#' @section Model and estimand of the sampler declaration:
-#' Conditional on all other graph nodes, the target for a group is its
-#' prior density times the likelihoods of its stochastic children. The
-#' declaration specifies a transition on these nodes, including any
-#' indicators and auxiliary prior coordinates.
-#'
-#' @section Derivation:
-#' 1. Match the ordered `nodes` to `sites` and encode each group's roles,
-#'    support and gate levels. Working designs describe proposals.
-#' 2. With `coarse` set, the domain may replace a likelihood contribution
-#'    during a reversible proposal. `Kernel::update()` corrects the ratio
-#'    at its two endpoints. Request `exchange` only with such a proposal.
-#' 3. `eval_likelihood()` asks the domain for a paired correction when
-#'    requested. Otherwise the full graph provides the final scores.
-#'
-#' @section What must not change:
-#' Keep the same nodes, priors and observations. A sampler declaration
-#' cannot change the model graph.
-#'
-#' @section Decisions:
-#' None recorded
-#'
-#' @section Checks:
-#' * `tests/testthat/test-generic-samplers.R`
-#' * `tests/testthat/test-cpp20-abi-codec.R`
-#' @noRd
+# Bind the declared groups and sites to the unchanged model graph.
+# Kernel::update() applies the requested likelihood correction.
 bt_sampler_program <- function(model, groups, sites, gaussian = NULL, orbit = NULL, reduced = NULL,
                                namespace = NULL, modules = NULL,
                                inactive_likelihood_invariant = FALSE,

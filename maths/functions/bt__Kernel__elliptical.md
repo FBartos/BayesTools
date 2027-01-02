@@ -42,5 +42,4 @@ None recorded
 ## Checks
 
 * `tests/testthat/test-generic-samplers.R`
-* `tests/testthat/test-cpp20-abi-codec.R`
-* `maths/checks/sampler-maps.py`
+* `RoBMA/tests/testthat/test-mv-fastpaths.R`

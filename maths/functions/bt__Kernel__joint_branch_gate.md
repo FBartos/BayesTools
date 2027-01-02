@@ -53,6 +53,5 @@ None recorded
 
 ## Checks
 
-* `tests/testthat/test-cpp20-abi-codec.R`
-* `tests/testthat/test-maths-gaussian-joint.R`
+* `RoBMA/tests/testthat/test-phase-ab-regressions.R`
 * `maths/checks/sampler-maps.py`

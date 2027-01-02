@@ -62,5 +62,6 @@ None recorded
 ## Checks
 
 * `tests/testthat/test-cpp20-abi-codec.R`
-* `tests/testthat/test-maths-gaussian-joint.R`
+* `RoBMA/tests/testthat/test-sampler-ownership.R`
+* `RoBMA/tests/testthat/test-selection-exchange.R`
 * `maths/checks/sampler-maps.py`

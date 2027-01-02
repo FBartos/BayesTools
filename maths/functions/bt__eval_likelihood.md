@@ -7,7 +7,7 @@ Evaluate the proposal likelihood and optionally pair its endpoints.
 | --- | --- |
 | Function | `bt::eval_likelihood()` in [src/samplers.cpp](../../src/samplers.cpp) |
 | Refers to | [`bt::ExchangeStep::finish()`](bt__ExchangeStep__finish.md) |
-| Referred to by | [`bt::ExchangeStep::finish()`](bt__ExchangeStep__finish.md), [`bt::Kernel::elliptical()`](bt__Kernel__elliptical.md), [`bt::Kernel::exchange_move()`](bt__Kernel__exchange_move.md), [`bt::Kernel::sweep()`](bt__Kernel__sweep.md), [`bt::Kernel::update()`](bt__Kernel__update.md), [`bt::eval_full_conditional()`](bt__eval_full_conditional.md), [`bt_sampler_program()`](bt_sampler_program.md) |
+| Referred to by | [`bt::ExchangeStep::finish()`](bt__ExchangeStep__finish.md), [`bt::Kernel::elliptical()`](bt__Kernel__elliptical.md), [`bt::Kernel::exchange_move()`](bt__Kernel__exchange_move.md), [`bt::Kernel::sweep()`](bt__Kernel__sweep.md), [`bt::Kernel::update()`](bt__Kernel__update.md), [`bt::eval_full_conditional()`](bt__eval_full_conditional.md) |
 | Name also occurs in | `src/samplers.cpp` |
 
 ## Model and estimand of the domain hook
@@ -50,5 +50,6 @@ None recorded
 
 ## Checks
 
-* `tests/testthat/test-cpp20-abi-codec.R`
+* `RoBMA/tests/testthat/test-selection-exchange.R`
+* `RoBMA/tests/testthat/test-corrected-sampler.R`
 * `maths/checks/sampler-maps.py`

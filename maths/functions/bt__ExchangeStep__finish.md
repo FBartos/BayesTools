@@ -33,5 +33,6 @@ None recorded
 
 ## Checks
 
-* `tests/testthat/test-cpp20-abi-codec.R`
+* `RoBMA/tests/testthat/test-selection-exchange.R`
+* `RoBMA/tests/testthat/test-corrected-sampler.R`
 * `maths/checks/sampler-maps.py`

@@ -61,5 +61,5 @@ None recorded
 
 ## Checks
 
-* `tests/testthat/test-cpp20-abi-codec.R`
+* `tests/testthat/test-generic-samplers.R`
 * `tests/testthat/test-maths-gaussian-joint.R`

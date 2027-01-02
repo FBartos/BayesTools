@@ -60,6 +60,5 @@ None recorded
 
 ## Checks
 
-* `tests/testthat/test-generic-samplers.R`
-* `tests/testthat/test-cpp20-abi-codec.R`
+* `RoBMA/tests/testthat/test-selection-exchange.R`
 * `maths/checks/sampler-maps.py`

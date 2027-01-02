@@ -486,12 +486,6 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | [`.threshold_orders()`](functions/dot-threshold_orders.md) | Normalization of ordered thresholds |
 | [`bt_row_loglik()`](functions/bt_row_loglik.md) | Conditional log likelihood by observation and draw |
 
-## R/sampler-program.R
-
-| Name | Computes |
-| --- | --- |
-| [`bt_sampler_program()`](functions/bt_sampler_program.md) | Declaring transitions on a fitted graph |
-
 ## R/samples.R
 
 | Name | Computes |
