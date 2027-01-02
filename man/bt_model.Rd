@@ -98,8 +98,8 @@ and independent Student distributions with eight degrees of freedom
 (10 percent). Acceptance uses the full likelihood and the proposal densities
 in both directions.
 With cluster effects it fits every state separately and skips jumps above
-100 combinations of the branch and all indicators. Their prior probabilities
-must be fixed.}
+100 combinations of the branch and all indicators. Fitting stops if the prior of
+one of them depends on another.}
 \item{average}{Optional Gaussian part of a nine-branch mixture with sampled
 group effects. This declaration is for a domain compiler. The unadjusted
 branch is first. The last two add a positive slope with a half-Cauchy
