@@ -5,7 +5,7 @@
 | --- | --- |
 | Function | `bt::ReducedSampler::component_step()` in [src/reduced-sampler.cpp](../../src/reduced-sampler.cpp) |
 | Refers to | [`bt::ReducedSampler::component_slice()`](bt__ReducedSampler__component_slice.md), [`bt::ReducedSampler::integrated()`](bt__ReducedSampler__integrated.md), [`bt::reduced::NestedIntercepts::Score::eliminate()`](bt__reduced__NestedIntercepts__Score__eliminate.md) |
-| Referred to by | [`bt::ReducedSampler::latent_update()`](bt__ReducedSampler__latent_update.md), [`bt::ReducedSampler::update_components()`](bt__ReducedSampler__update_components.md), [`bt_gaussian_sampler()`](bt_gaussian_sampler.md) |
+| Referred to by | [`bt::ReducedSampler::latent_update()`](bt__ReducedSampler__latent_update.md), [`bt_gaussian_sampler()`](bt_gaussian_sampler.md) |
 | Name also occurs in | `src/reduced-sampler.cpp` |
 
 ## Model and estimand of integrated intercept and slope moves
@@ -45,4 +45,4 @@ None recorded
 ## Checks
 
 `maths/checks/variance-components.py` and
-`tests/testthat/test-variance-components.R`.
+`glmmBMA/tests/testthat/test-component-anchors.R`.

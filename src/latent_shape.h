@@ -71,7 +71,7 @@ public:
   //' None recorded
   //'
   //' @section Checks:
-  //' `tests/testthat/test-latent-sampler.R` and `tests/testthat/test-latent-rows.R`.
+  //' `glmmBMA/tests/testthat/test-component-anchors.R`.
   //' @noRd
   double change(const reduced::Rows& rows, const std::vector<double>& eta, double before, double after) {
     const double from = likelihood_(before);

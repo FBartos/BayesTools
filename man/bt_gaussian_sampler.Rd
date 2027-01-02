@@ -157,11 +157,12 @@ intercept on the predictor scale, a Metropolis step exchanges variance between t
 and the reciprocal shape, allowing its indicator to change. The likelihood
 includes the proposed intercept and observation effects.
 
-In a Bernoulli regression without inclusion indicators, with one random
-intercept, a direct untruncated normal prior on the intercept and one coefficient
-per fixed budget unit, a joint Metropolis step uses the Gaussian
-likelihood with group effects integrated out. The step that rescales
-the budget also moves the intercept.
+In a Bernoulli logistic regression without inclusion indicators, a joint
+Metropolis step integrates out the group effects. It requires one sweep,
+one random intercept, a direct untruncated normal prior on the fixed
+intercept and an exact directional R-squared budget with one scalar
+direction per fixed unit. The step that rescales the budget also moves
+the intercept.
 
 With one observation per random effect, unit loadings and observation
 weights of one, data determine the residual variance \eqn{\sigma^2}, the variance

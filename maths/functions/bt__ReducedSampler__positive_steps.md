@@ -5,7 +5,7 @@
 | --- | --- |
 | Function | `bt::ReducedSampler::positive_steps()` in [src/reduced-sampler.cpp](../../src/reduced-sampler.cpp) |
 | Refers to | [`bt::ReducedSampler::log_density()`](bt__ReducedSampler__log_density.md) |
-| Referred to by | [`.sampler_positive()`](dot-sampler_positive.md) |
+| Referred to by | none |
 | Name also occurs in | `src/reduced-sampler.cpp` |
 
 ## Model and estimand of positive scalar conditional

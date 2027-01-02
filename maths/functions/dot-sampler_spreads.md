@@ -4,7 +4,7 @@
 | | |
 | --- | --- |
 | Function | `.sampler_spreads()` in [R/gaussian-sampler.R](../../R/gaussian-sampler.R) |
-| Refers to | [`.sampler_rows()`](dot-sampler_rows.md), [`bt::ReducedSampler::own_log()`](bt__ReducedSampler__own_log.md) |
+| Refers to | [`bt::ReducedSampler::own_log()`](bt__ReducedSampler__own_log.md) |
 | Referred to by | none |
 | Name also occurs in | `bt_gaussian_sampler()` |
 
@@ -16,7 +16,7 @@ power times a multiplier.
 
 ## Derivation
 
-1. Map the rows by [`.sampler_rows()`](dot-sampler_rows.md) and identify direct, inverse or scaled priors.
+1. Map the rows by `.sampler_rows()` and identify direct, inverse or scaled priors.
    For a gated SD claim the alternative node and record the gate.
 2. Record the factor and `raw` flag so that [`own_log()`](bt__ReducedSampler__own_log.md) converts between physical
    units and residual units.

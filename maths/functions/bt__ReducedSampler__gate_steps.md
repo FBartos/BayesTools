@@ -30,4 +30,5 @@ None recorded
 
 ## Checks
 
-`tests/testthat/test-rows.R` and `tests/testthat/test-maths-row-gates.R`.
+`tests/testthat/test-rows.R`, `tests/testthat/test-maths-row-gates.R` and
+`tests/testthat/test-variance-components.R`.

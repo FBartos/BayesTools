@@ -52,8 +52,8 @@
 #'
 #' @section Checks:
 #' `tests/testthat/test-gaussian-sampler.R` and `tests/testthat/test-r2-sampler.R`.
-#' `maths/checks/variance-components.py` and
-#' `tests/testthat/test-variance-components.R`.
+#' For the component and Bernoulli declarations, see
+#' `glmmBMA/tests/testthat/test-variance-components.R`.
 #'
 #' @name bt_gaussian_sampler
 #' @noRd
@@ -113,7 +113,7 @@ NULL
 #' coefficient needs a point null at zero. Other coefficients that are always
 #' included and have a direct prior are updated one at a time. All remaining
 #' coefficients keep their own samplers. A gated standard deviation of random
-#' effects is updated here and its gate separately.
+#' effects is usually updated here and its gate separately.
 #'
 #' A budget has the prior ID `r2` of the full R-squared with an
 #' untruncated beta prior, the prior IDs `parts` of its partition (one
@@ -181,11 +181,12 @@ NULL
 #' and the reciprocal shape, allowing its indicator to change. The likelihood
 #' includes the proposed intercept and observation effects.
 #'
-#' In a Bernoulli regression without inclusion indicators, with one random
-#' intercept, a direct untruncated normal prior on the intercept and one coefficient
-#' per fixed budget unit, a joint Metropolis step uses the Gaussian
-#' likelihood with group effects integrated out. The step that rescales
-#' the budget also moves the intercept.
+#' In a Bernoulli logistic regression without inclusion indicators, a joint
+#' Metropolis step integrates out the group effects. It requires one sweep,
+#' one random intercept, a direct untruncated normal prior on the fixed
+#' intercept and an exact directional R-squared budget with one scalar
+#' direction per fixed unit. The step that rescales the budget also moves
+#' the intercept.
 #'
 #' With one observation per random effect, unit loadings and observation
 #' weights of one, data determine the residual variance \eqn{\sigma^2}, the variance
@@ -383,8 +384,7 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
 #' None recorded
 #'
 #' @section Checks:
-#' `maths/checks/variance-components.py` and
-#' `tests/testthat/test-variance-components.R`.
+#' `glmmBMA/tests/testthat/test-variance-components.R`.
 #' @noRd
 .sampler_components <- function(model, budget, variance, normal, group, fail) {
   parts <- budget$components
@@ -445,8 +445,7 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
 #' None recorded
 #'
 #' @section Checks:
-#' `maths/checks/variance-components.py` and
-#' `tests/testthat/test-variance-components.R`.
+#' `glmmBMA/tests/testthat/test-variance-components.R`.
 #' @noRd
 .sampler_intercept <- function(model, normal) {
   ids <- normal$ids
@@ -456,32 +455,8 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
     identical(model$priors[[ids]]$distribution, "normal") && all(model$design$matrix[, 1L] == 1)
 }
 
-# The coordinates of positive parameters of a likelihood by rows, the places
-# of these parameters among its scalars, and the powers of the coordinates that
-# they are. With the 'program', those that the 'terms' of a predictor involve
-# keep their own samplers.
-# MODEL AND ESTIMAND: ask the maintainer before changing them.
-# Record the decision in BayesToolsVerse (.agents/decisions/).
-#' Scalar likelihood coordinates
-#'
-#' @section Model and estimand of scalar likelihood coordinates:
-#' A positive parameter without its own predictor is either a direct graph node or a
-#' known power of one node. The conditional posterior fixes all predictor coefficients.
-#'
-#' @section Derivation:
-#' 1. Select ungated, unshared nodes with nonnegative support and no dependence through
-#'    the supplied predictor expressions. Record their graph positions, scalar indices
-#'    and powers for `positive_steps()`.
-#'
-#' @section What must not change:
-#' Do not claim a parameter whose variation also changes another predictor.
-#'
-#' @section Decisions:
-#' None recorded
-#'
-#' @section Checks:
-#' `tests/testthat/test-rows.R` and `tests/testthat/test-maths-row-gates.R`.
-#' @noRd
+# Match positive scalars to graph coordinates and powers. Leave parameters
+# used by a predictor with their own samplers.
 .sampler_positive <- function(model, names, terms, program, group) {
   out <- list(at = integer(), scalar = integer(), power = numeric())
   if (is.null(names) && !is.null(program)) names <- model$reduced$positive
@@ -498,29 +473,7 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
   out
 }
 
-# The shape of a likelihood is updated with its latent variables only.
-# MODEL AND ESTIMAND: ask the maintainer before changing them.
-# Record the decision in BayesToolsVerse (.agents/decisions/).
-#' Primitive of a shape prior
-#'
-#' @section Model and estimand of primitive of a shape prior:
-#' A latent likelihood can have a fixed shape or one inferred jointly with the latent
-#' rows. The prior belongs to its sampled graph coordinate.
-#'
-#' @section Derivation:
-#' 1. Leave fixed shapes unclaimed. For an ungated inverse gamma or inverse chi law
-#'    locate the positive primitive. Otherwise claim the direct node for
-#'    `ShapeStep::draw()`.
-#'
-#' @section What must not change:
-#' The sampled coordinate need not equal the shape used by the row likelihood.
-#'
-#' @section Decisions:
-#' None recorded
-#'
-#' @section Checks:
-#' `tests/testthat/test-latent-sampler.R` and `tests/testthat/test-latent-rows.R`.
-#' @noRd
+# Bind the primitive shape coordinate for the latent update, leaving fixed shapes alone.
 .sampler_shape <- function(model, shape, group) {
   law <- model$priors[[shape]]
   gated <- shape %in% names(model$nulls)
@@ -537,31 +490,7 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
   isTRUE(model$priors[[sd]]$distribution %in% c("invgamma", "invchi")) || any(vapply(model$sites, function(s) identical(s$id, sd), NA))
 }
 
-# The positions of rows of the covariance factors in the vector that stacks
-# the lower triangles of all factors by column. 'rows' is a list by random
-# term.
-# MODEL AND ESTIMAND: ask the maintainer before changing them.
-# Record the decision in BayesToolsVerse (.agents/decisions/).
-#' Covariance loading indices
-#'
-#' @section Model and estimand of covariance loading indices:
-#' In each random block the marginal SD of an axis scales one row of a lower triangular
-#' loading factor.
-#'
-#' @section Derivation:
-#' 1. A block of size \eqn{k} occupies \eqn{k(k+1)/2} entries. Offset into the stacked
-#'    triangles and select each requested row across columns of decreasing length.
-#'
-#' @section What must not change:
-#' Use the same order as `bt_gaussian()`, including both entries of the second row of a
-#' slope factor.
-#'
-#' @section Decisions:
-#' None recorded
-#'
-#' @section Checks:
-#' `tests/testthat/test-gaussian-sampler.R` and `tests/testthat/test-r2-sampler.R`.
-#' @noRd
+# Locate the requested rows in the lower triangles stacked by column.
 .sampler_rows <- function(model, rows, fail) {
   size <- model$reduced$size
   if (is.null(rows)) return(integer())
@@ -628,28 +557,7 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
   is.numeric(law) || law$distribution %in% c("invgamma", "invchi", "betaprime") || (.direct_site(law) && law$lower >= 0)
 }
 
-# Columns outside the budget with their multipliers
-# MODEL AND ESTIMAND: ask the maintainer before changing them.
-# Record the decision in BayesToolsVerse (.agents/decisions/).
-#' Coefficient multipliers outside the budget
-#'
-#' @section Model and estimand of coefficient multipliers outside the budget:
-#' A physical design coefficient can equal its primitive times a constant or the
-#' residual SD, or the declared link of a scalar.
-#'
-#' @section Derivation:
-#' 1. Resolve the free IDs against the declared modifiers. Retain numeric multipliers,
-#'    links and the residual SD for the appropriate coefficient updates.
-#'
-#' @section What must not change:
-#' A distinct varying parameter cannot be treated as a constant factor.
-#'
-#' @section Decisions:
-#' None recorded
-#'
-#' @section Checks:
-#' `tests/testthat/test-gaussian-sampler.R` and `tests/testthat/test-r2-sampler.R`.
-#' @noRd
+# Select the declared multipliers and links for columns outside the budget.
 .sampler_multipliers <- function(model, coefficients, free, fail) {
   ids <- model$design$ids[free]
   if (is.null(coefficients)) {
@@ -856,28 +764,7 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
   Filter(Negate(is.null), out)
 }
 
-# MODEL AND ESTIMAND: ask the maintainer before changing them.
-# Record the decision in BayesToolsVerse (.agents/decisions/).
-#' Normalized design columns
-#'
-#' @section Model and estimand of normalized design columns:
-#' For coefficients outside the budget, the reduced likelihood uses physical
-#' coefficients divided by the residual SD.
-#'
-#' @section Derivation:
-#' 1. Record each design index and graph position. A numeric multiplier acts in
-#'    physical units. A multiplier equal to the residual SD cancels in standardized
-#'    coordinates.
-#'
-#' @section What must not change:
-#' Retain the sign of a numeric multiplier.
-#'
-#' @section Decisions:
-#' None recorded
-#'
-#' @section Checks:
-#' `tests/testthat/test-gaussian-sampler.R` and `tests/testthat/test-r2-sampler.R`.
-#' @noRd
+# Record the graph position, design column and physical or residual SD units.
 .sampler_columns <- function(model, multipliers, at) {
   number <- vapply(multipliers, is.numeric, NA)
   factor <- rep(1, length(multipliers))
@@ -1048,28 +935,7 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
                                gram = if (any(gram[upper.tri(gram)] != 0) || any(diag(gram) != 1)) as.numeric(gram) else numeric()))
 }
 
-# Ungated coefficients with any other prior of one coordinate
-# MODEL AND ESTIMAND: ask the maintainer before changing them.
-# Record the decision in BayesToolsVerse (.agents/decisions/).
-#' Other direct coefficient priors
-#'
-#' @section Model and estimand of other direct coefficient priors:
-#' For an ungated coefficient with a single direct prior site, the conditional density
-#' is its own prior times the Gaussian likelihood with other coefficients fixed.
-#'
-#' @section Derivation:
-#' 1. Remove aliases and unsupported sites, then record the primitive and multiplier
-#'    via `.sampler_columns()` for `ReducedSampler::coefficient()`.
-#'
-#' @section What must not change:
-#' Do not claim a shared node or a gated alternative in isolation.
-#'
-#' @section Decisions:
-#' None recorded
-#'
-#' @section Checks:
-#' `tests/testthat/test-gaussian-sampler.R` and `tests/testthat/test-r2-sampler.R`.
-#' @noRd
+# Claim only direct, ungated coefficients with no shared node.
 .sampler_direct <- function(model, multipliers, group) {
   shared <- c(unlist(model$aliases, use.names = FALSE), names(model$aliases))
   own <- vapply(names(multipliers), function(id) {

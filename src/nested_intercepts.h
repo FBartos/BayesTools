@@ -85,7 +85,7 @@ public:
     //'
     //' @section Checks:
     //' `maths/checks/variance-components.py` and
-    //' `tests/testthat/test-variance-components.R`.
+    //' `glmmBMA/tests/testthat/test-component-anchors.R`.
     //' @noRd
     double eliminate(std::size_t first, std::size_t end, bool trial) {
       double score = 0.;
@@ -173,7 +173,7 @@ class RowTransport {
   //'
   //' @section Checks:
   //' `maths/checks/variance-components.py` and
-  //' `tests/testthat/test-variance-components.R`.
+  //' `glmmBMA/tests/testthat/test-component-anchors.R`.
   //' @noRd
   double warp(double a) const {
     const double b = std::max(-3., std::min(3., a));
@@ -219,7 +219,7 @@ public:
   //'
   //' @section Checks:
   //' `maths/checks/variance-components.py` and
-  //' `tests/testthat/test-variance-components.R`.
+  //' `glmmBMA/tests/testthat/test-component-anchors.R`.
   //' @noRd
   double invert(double x) const {
     const double z = (x - mode_)/scale_;

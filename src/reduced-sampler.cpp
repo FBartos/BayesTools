@@ -555,28 +555,7 @@ struct ReducedSampler final : jags::Sampler {
     return true;
   }
 
-  // MODEL AND ESTIMAND: ask the maintainer before changing them.
-  // Record the decision in BayesToolsVerse (.agents/decisions/).
-  //' Reduced likelihood coefficients
-  //'
-  //' @section Model and estimand of reduced likelihood coefficients:
-  //' With the group innovations integrated out, the Gaussian log likelihood depends on
-  //' physical coefficients \eqn{\beta} through \eqn{-(\beta^\top P\beta-2\beta^\top
-  //' h+C)/(2s^2)}.
-  //'
-  //' @section Derivation:
-  //' 1. Use `quadratic()` to unpack `P`, `h` and `C` in design coordinates. Retain the
-  //'    log determinant in the final entry.
-  //'
-  //' @section What must not change:
-  //' A change of loadings requires a fresh reduction.
-  //'
-  //' @section Decisions:
-  //' None recorded
-  //'
-  //' @section Checks:
-  //' `tests/testthat/test-gaussian-sampler.R` and `tests/testthat/test-r2-sampler.R`.
-  //' @noRd
+  // Unpack the reduced quadratic and the final log determinant for these loadings.
   static void bind(const reduced::Plan& d, const Vec& state, Likelihood& lik) {
     lik.scaled.p = d.p;
     lik.C = reduced::quadratic(d, state.data(), lik.scaled.P, lik.h);
@@ -648,27 +627,6 @@ struct ReducedSampler final : jags::Sampler {
   bool cells() const { return !budget.normal_refs.scales.empty() && budget.normal_refs.scales.back().common; }
   // The common multiplier of the cells takes the place of a rescaled budget
   // unless other coefficients have squared lengths in it.
-  // MODEL AND ESTIMAND: ask the maintainer before changing them.
-  // Record the decision in BayesToolsVerse (.agents/decisions/).
-  //' Common budget rescaling
-  //'
-  //' @section Model and estimand of common budget rescaling:
-  //' The scale of all cell variances is a single coordinate of the normal block when all
-  //' fixed allocations are cell scales.
-  //'
-  //' @section Derivation:
-  //' 1. Use the common cell scale alone in that case. If directional coordinates also
-  //'    exist or there are no cells, retain the budget rescaling step.
-  //'
-  //' @section What must not change:
-  //' Cell scales and lengths of directional coefficients use different coordinates.
-  //'
-  //' @section Decisions:
-  //' None recorded
-  //'
-  //' @section Checks:
-  //' `tests/testthat/test-gaussian-sampler.R` and `tests/testthat/test-r2-sampler.R`.
-  //' @noRd
   bool rescales() const {
     return !cells() || std::any_of(budget.units.begin(), budget.units.end(), [](const BudgetUnitRefs& unit) { return !unit.coordinates.empty(); });
   }
@@ -1243,35 +1201,14 @@ struct ReducedSampler final : jags::Sampler {
   }
 
   // The predictor of a state given the innovations 'z'
-  // MODEL AND ESTIMAND: ask the maintainer before changing them.
-  // Record the decision in BayesToolsVerse (.agents/decisions/).
-  //' Predictor from innovations
-  //'
-  //' @section Model and estimand of predictor from innovations:
-  //' For the separate predictor with unit reference scale, group innovations `z` are
-  //' independent standard normals before observing the data.
-  //'
-  //' @section Derivation:
-  //' 1. `linear_predictor()` adds the offset, the fixed design times `e` and the grouped
-  //'    design times the loaded innovations.
-  //'
-  //' @section What must not change:
-  //' Use the actual factor, including zero rows.
-  //'
-  //' @section Decisions:
-  //' None recorded
-  //'
-  //' @section Checks:
-  //' `tests/testthat/test-rows.R` and `tests/testthat/test-maths-row-gates.R`.
-  //' @noRd
+  // Use the predictor's unit scale and the current loading rows, including zeros.
   void predict(const reduced::Rows& d, const Position& now, const Vec& z, Vec& eta) const {
     reduced::linear_predictor(d, now.lik.scaled.e.data(), 1., now.loading.data(), z.data(), eta);
   }
-  // See predict() for the innovations stored at the end of the group.
+  // The innovations occupy the end of the group.
   Vec innovations(const Vec& x) const {
     return budget.effects < 0 ? Vec() : Vec(x.begin() + budget.effects, x.end());
   }
-  // See predict() for the order of the innovations.
   void keep_innovations(const Vec& z, Vec& x) const {
     if (budget.effects >= 0) std::copy(z.begin(), z.end(), x.begin() + budget.effects);
   }
@@ -1371,7 +1308,6 @@ struct ReducedSampler final : jags::Sampler {
     keep_innovations(z, x);
   }
 
-  // The prior density of all coordinates of the graph but the innovations
   // MODEL AND ESTIMAND: ask the maintainer before changing them.
   // Record the decision in BayesToolsVerse (.agents/decisions/).
   //' Prior score of a group state
@@ -1381,8 +1317,9 @@ struct ReducedSampler final : jags::Sampler {
   //' group innovations and all attached prior constraints.
   //'
   //' @section Derivation:
-  //' 1. Sum node log priors except `budget.effects`. Add stochastic child log factors
-  //'    other than the observed row likelihood.
+  //' 1. Sum node log priors except `budget.effects`. Add the prior constraints
+  //'    among the stochastic children. Exclude both the row likelihood (`dbtrows`)
+  //'    and the integrated likelihood (`dbtreduced`).
   //'
   //' @section What must not change:
   //' The gate move supplies the likelihood and any innovation contribution separately.
@@ -1391,7 +1328,8 @@ struct ReducedSampler final : jags::Sampler {
   //' None recorded
   //'
   //' @section Checks:
-  //' `tests/testthat/test-rows.R` and `tests/testthat/test-maths-row-gates.R`.
+  //' `tests/testthat/test-rows.R`, `tests/testthat/test-maths-row-gates.R` and
+  //' `tests/testthat/test-variance-components.R`.
   //' @noRd
   double log_prior(unsigned int chain) const {
     double sum = 0.;
@@ -1399,7 +1337,8 @@ struct ReducedSampler final : jags::Sampler {
       if (static_cast<int>(i) != budget.effects) sum += group.entries[i].node->logDensity(chain, jags::PDF_PRIOR);
     }
     for (const jags::StochasticNode* child : view->stochasticChildren()) {
-      if (child->distribution()->name() != "dbtrows") sum += child->logDensity(chain, jags::PDF_PRIOR);
+      const std::string& law = child->distribution()->name();
+      if (law != "dbtrows" && law != "dbtreduced") sum += child->logDensity(chain, jags::PDF_PRIOR);
     }
     return sum;
   }
@@ -1426,7 +1365,8 @@ struct ReducedSampler final : jags::Sampler {
   //' None recorded
   //'
   //' @section Checks:
-  //' `tests/testthat/test-rows.R` and `tests/testthat/test-maths-row-gates.R`.
+  //' `tests/testthat/test-rows.R`, `tests/testthat/test-maths-row-gates.R` and
+  //' `tests/testthat/test-variance-components.R`.
   //' @noRd
   void gate_steps(unsigned int chain, jags::RNG& rng, Vec& x, const std::vector<int>& gates,
                   const std::function<double()>& likelihood) {
@@ -1880,8 +1820,8 @@ struct ReducedSampler final : jags::Sampler {
   //' None recorded
   //'
   //' @section Checks:
-  //' `maths/checks/variance-components.py` and
-  //' `tests/testthat/test-variance-components.R`.
+  //' `tests/testthat/test-variance-components.R` and
+  //' `glmmBMA/tests/testthat/test-variance-components.R`.
   //' @noRd
   void adapt_partition(unsigned int chain, jags::RNG& rng, Vec& x) {
     for (int at : budget.components.sticks) {
@@ -1898,32 +1838,6 @@ struct ReducedSampler final : jags::Sampler {
 
   // Use the ordinary scale slice at fixed shares and gates while fitting
   // the Poisson approximation. Switch before burn-in, even with zero adaptation.
-  // MODEL AND ESTIMAND: ask the maintainer before changing them.
-  // Record the decision in BayesToolsVerse (.agents/decisions/).
-  //' Schedule for the random variance
-  //'
-  //' @section Model and estimand of schedule for the random variance:
-  //' Condition on the sampler declaration and the phase of a run of
-  //' `bt_gaussian_sampler()`. For nested Poisson intercepts both updates target the same
-  //' allocation given the augmented rows.
-  //'
-  //' @section Derivation:
-  //' 1. During adaptation `random_steps()` moves the shared amount and
-  //'    `adapt_partition()` moves the relative shares and gates.
-  //' 2. After `adaptOff()`, including when adaptation has length zero, `component_step()`
-  //'    moves the separate amounts. Use it throughout for other component declarations.
-  //'
-  //' @section What must not change:
-  //' The same choice must govern the forward and backward proposals. Do not select a
-  //' kernel from the observed counts or current variances.
-  //'
-  //' @section Decisions:
-  //' None recorded
-  //'
-  //' @section Checks:
-  //' `maths/checks/variance-components.py` and
-  //' `tests/testthat/test-variance-components.R`.
-  //' @noRd
   bool update_components() const {
     return budget.components.unit >= 0 && !(adapt && nested_poisson);
   }
@@ -1965,7 +1879,7 @@ struct ReducedSampler final : jags::Sampler {
   //'
   //' @section Checks:
   //' `maths/checks/variance-components.py` and
-  //' `tests/testthat/test-variance-components.R`.
+  //' `glmmBMA/tests/testthat/test-component-anchors.R`.
   //' @noRd
   template<class Score>
   bool component_slice(jags::RNG& rng, Position& now, Vec& amounts, std::size_t j, const Score& score) const {
@@ -2038,7 +1952,7 @@ struct ReducedSampler final : jags::Sampler {
   //'
   //' @section Checks:
   //' `maths/checks/variance-components.py` and
-  //' `tests/testthat/test-variance-components.R`.
+  //' `glmmBMA/tests/testthat/test-component-anchors.R`.
   //' @noRd
   void component_step(jags::RNG& rng, const reduced::Rows& rows, const reduced::Plan& plan,
                       const double* k, const double* w, Position& now, bool backward) const {
@@ -2131,8 +2045,8 @@ struct ReducedSampler final : jags::Sampler {
   //' None recorded
   //'
   //' @section Checks:
-  //' `maths/checks/variance-components.py` and
-  //' `tests/testthat/test-variance-components.R`.
+  //' `tests/testthat/test-latent-sampler.R` and
+  //' `glmmBMA/tests/testthat/test-component-anchors.R`.
   //' @noRd
   void latent_update(unsigned int chain, jags::RNG& rng, reduced::Plan& plan, Vec& plan_values, Position& now,
                      const std::vector<char>& owned, int index, Latent& latent, budget::Counts& counts) {
@@ -2243,7 +2157,7 @@ struct ReducedSampler final : jags::Sampler {
   //'
   //' @section Checks:
   //' `maths/checks/variance-components.py` and
-  //' `tests/testthat/test-variance-components.R`.
+  //' `glmmBMA/tests/testthat/test-component-anchors.R`.
   //' @noRd
   void joint_coefficients(unsigned int chain, jags::RNG& rng, const reduced::Plan& plan, Position& now, Vec& state) const {
     reduced::reduce(plan, now.loading.data(), state.data());
@@ -2334,7 +2248,7 @@ struct ReducedSampler final : jags::Sampler {
   //'
   //' @section Checks:
   //' `maths/checks/variance-components.py` and
-  //' `tests/testthat/test-variance-components.R`.
+  //' `glmmBMA/tests/testthat/test-component-anchors.R`.
   //' @noRd
   void dispersion(unsigned int chain, jags::RNG& rng, const reduced::Rows& rows, Position& now,
                   Vec& effects, Vec& eta, ShapeStep::Value& shape) const {
@@ -2430,7 +2344,7 @@ struct ReducedSampler final : jags::Sampler {
   //'
   //' @section Checks:
   //' `maths/checks/variance-components.py` and
-  //' `tests/testthat/test-variance-components.R`.
+  //' `glmmBMA/tests/testthat/test-component-anchors.R`.
   //' @noRd
   void stretch(unsigned int chain, jags::RNG& rng, const reduced::Rows& rows, const reduced::Shape& shape, Position& now,
                const Vec& effects, Vec& eta) {
@@ -3363,29 +3277,7 @@ struct ReducedSampler final : jags::Sampler {
     rescale(lik, sd);
   }
 
-  // The variance of each random half in the likelihood. It scales rows of
-  // the covariance factors, so a step costs one factorization.
-  // MODEL AND ESTIMAND: ask the maintainer before changing them.
-  // Record the decision in BayesToolsVerse (.agents/decisions/).
-  //' Integrated random scale update
-  //'
-  //' @section Model and estimand of integrated random scale update:
-  //' Given coefficients, gates and correlations, the posterior of each active random
-  //' variance uses the likelihood marginalized over the group effects.
-  //'
-  //' @section Derivation:
-  //' 1. Pass `integrated()` with its scale trial resolution check to `random_steps()` in
-  //'    the requested sweep order.
-  //'
-  //' @section What must not change:
-  //' Defer the refresh of the quadratic until the last scale change.
-  //'
-  //' @section Decisions:
-  //' None recorded
-  //'
-  //' @section Checks:
-  //' `tests/testthat/test-gaussian-sampler.R` and `tests/testthat/test-r2-sampler.R`.
-  //' @noRd
+  // Pass the integrated likelihood to the scale slices in the current sweep order.
   void random_parts(unsigned int chain, jags::RNG& rng, const reduced::Plan& plan, Position& now, bool backward) {
     random_steps(chain, rng, now, backward, integrated(plan, now, true));
   }

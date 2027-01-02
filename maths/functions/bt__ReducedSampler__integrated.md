@@ -5,7 +5,7 @@
 | --- | --- |
 | Function | `bt::ReducedSampler::integrated()` in [src/reduced-sampler.cpp](../../src/reduced-sampler.cpp) |
 | Refers to | [`bt::reduced::resolved()`](bt__reduced__resolved.md) |
-| Referred to by | [`bt::ReducedSampler::component_step()`](bt__ReducedSampler__component_step.md), [`bt::ReducedSampler::random_parts()`](bt__ReducedSampler__random_parts.md), [`bt::reduced::resolved()`](bt__reduced__resolved.md) |
+| Referred to by | [`bt::ReducedSampler::component_step()`](bt__ReducedSampler__component_step.md), [`bt::reduced::resolved()`](bt__reduced__resolved.md) |
 | Name also occurs in | `src/budget_sweep.h`, `src/effect-moves.cpp`, `src/gaussian-nodes.cpp`, `src/gaussian_reduced.h`, `src/group_quadrature.h`, `src/latent_rows.h`, `src/latent_shape.h`, `src/nested_intercepts.h`, `src/normal_sweep.h`, `src/reduced-sampler.cpp`, `src/row_updates.h` |
 
 ## Model and estimand of integrated loading likelihood

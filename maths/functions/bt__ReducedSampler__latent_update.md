@@ -47,5 +47,5 @@ None recorded
 
 ## Checks
 
-`maths/checks/variance-components.py` and
-`tests/testthat/test-variance-components.R`.
+`tests/testthat/test-latent-sampler.R` and
+`glmmBMA/tests/testthat/test-component-anchors.R`.

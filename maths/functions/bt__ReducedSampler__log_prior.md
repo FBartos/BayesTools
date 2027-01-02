@@ -15,8 +15,9 @@ group innovations and all attached prior constraints.
 
 ## Derivation
 
-1. Sum node log priors except `budget.effects`. Add stochastic child log factors
-   other than the observed row likelihood.
+1. Sum node log priors except `budget.effects`. Add the prior constraints
+   among the stochastic children. Exclude both the row likelihood (`dbtrows`)
+   and the integrated likelihood (`dbtreduced`).
 
 ## What must not change
 
@@ -28,4 +29,5 @@ None recorded
 
 ## Checks
 
-`tests/testthat/test-rows.R` and `tests/testthat/test-maths-row-gates.R`.
+`tests/testthat/test-rows.R`, `tests/testthat/test-maths-row-gates.R` and
+`tests/testthat/test-variance-components.R`.

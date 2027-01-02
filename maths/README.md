@@ -183,19 +183,13 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | [`bt_gaussian_sampler()`](functions/bt_gaussian_sampler.md) | Posterior updates for a reduced regression |
 | [`.sampler_components()`](functions/dot-sampler_components.md) | Ownership of a random variance |
 | [`.sampler_intercept()`](functions/dot-sampler_intercept.md) | Direct normal intercept |
-| [`.sampler_positive()`](functions/dot-sampler_positive.md) | Scalar likelihood coordinates |
-| [`.sampler_shape()`](functions/dot-sampler_shape.md) | Primitive of a shape prior |
-| [`.sampler_rows()`](functions/dot-sampler_rows.md) | Covariance loading indices |
 | [`.sampler_power()`](functions/dot-sampler_power.md) | Exponent of a scale primitive |
 | [`.sampler_unit()`](functions/dot-sampler_unit.md) | Unit of a scale primitive |
-| [`.sampler_multipliers()`](functions/dot-sampler_multipliers.md) | Coefficient multipliers outside the budget |
 | [`.sampler_link()`](functions/dot-sampler_link.md) | Links of scalar coefficients |
 | [`.sampler_linked()`](functions/dot-sampler_linked.md) | Graph coordinates of linked coefficients |
 | [`.sampler_spreads()`](functions/dot-sampler_spreads.md) | Random SDs outside the budget |
 | [`.sampler_correlations()`](functions/dot-sampler_correlations.md) | Declared random correlations |
-| [`.sampler_columns()`](functions/dot-sampler_columns.md) | Normalized design columns |
 | [`.sampler_normal()`](functions/dot-sampler_normal.md) | Conditional normal declarations |
-| [`.sampler_direct()`](functions/dot-sampler_direct.md) | Other direct coefficient priors |
 | [`.sampler_budget()`](functions/dot-sampler_budget.md) | Variance budget in sampler coordinates |
 
 ## R/gaussian.R
@@ -735,10 +729,8 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | [`bt::ReducedSampler::halves()`](functions/bt__ReducedSampler__halves.md) | Fixed and random halves |
 | [`bt::ReducedSampler::decode()`](functions/bt__ReducedSampler__decode.md) | Reading an allocated variance |
 | [`bt::ReducedSampler::encode()`](functions/bt__ReducedSampler__encode.md) | Restoring graph coordinates |
-| [`bt::ReducedSampler::bind()`](functions/bt__ReducedSampler__bind.md) | Reduced likelihood coefficients |
 | [`bt::ReducedSampler::rescale()`](functions/bt__ReducedSampler__rescale.md) | Standardized Gaussian score |
 | [`bt::ReducedSampler::log_odds()`](functions/bt__ReducedSampler__log_odds.md) | Conditional gate odds |
-| [`bt::ReducedSampler::rescales()`](functions/bt__ReducedSampler__rescales.md) | Common budget rescaling |
 | [`bt::ReducedSampler::read_cells()`](functions/bt__ReducedSampler__read_cells.md) | Allocations as normal scales |
 | [`bt::ReducedSampler::read()`](functions/bt__ReducedSampler__read.md) | Initial state of a Gaussian sweep |
 | [`bt::ReducedSampler::write()`](functions/bt__ReducedSampler__write.md) | Committing the Gaussian state |
@@ -746,7 +738,6 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | [`bt::ReducedSampler::predictor_update()`](functions/bt__ReducedSampler__predictor_update.md) | One distributional predictor |
 | [`bt::ReducedSampler::positive_steps()`](functions/bt__ReducedSampler__positive_steps.md) | Positive scalar conditional |
 | [`bt::ReducedSampler::threshold_steps()`](functions/bt__ReducedSampler__threshold_steps.md) | Ordered threshold conditionals |
-| [`bt::ReducedSampler::predict()`](functions/bt__ReducedSampler__predict.md) | Predictor from innovations |
 | [`bt::ReducedSampler::condition()`](functions/bt__ReducedSampler__condition.md) | Working Gaussian reduction |
 | [`bt::ReducedSampler::gaussian_update()`](functions/bt__ReducedSampler__gaussian_update.md) | Gaussian conditional predictor |
 | [`bt::ReducedSampler::log_prior()`](functions/bt__ReducedSampler__log_prior.md) | Prior score of a group state |
@@ -757,7 +748,6 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | [`bt::ReducedSampler::gate_proposals()`](functions/bt__ReducedSampler__gate_proposals.md) | Random term gate proposals |
 | [`bt::ReducedSampler::sweep()`](functions/bt__ReducedSampler__sweep.md) | Forward and backward Gaussian sweeps |
 | [`bt::ReducedSampler::adapt_partition()`](functions/bt__ReducedSampler__adapt_partition.md) | Poisson shares during adaptation |
-| [`bt::ReducedSampler::update_components()`](functions/bt__ReducedSampler__update_components.md) | Schedule for the random variance |
 | [`bt::ReducedSampler::component_slice()`](functions/bt__ReducedSampler__component_slice.md) | Log variance and optional indicator |
 | [`bt::ReducedSampler::component_step()`](functions/bt__ReducedSampler__component_step.md) | Integrated intercept and slope moves |
 | [`bt::ReducedSampler::latent_update()`](functions/bt__ReducedSampler__latent_update.md) | Latent rows and a corrected Gaussian proposal |
@@ -782,7 +772,6 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | [`bt::ReducedSampler::correlation_with_sd()`](functions/bt__ReducedSampler__correlation_with_sd.md) | Joint correlation and SD curve |
 | [`bt::ReducedSampler::integrated()`](functions/bt__ReducedSampler__integrated.md) | Integrated loading likelihood |
 | [`bt::ReducedSampler::scale()`](functions/bt__ReducedSampler__scale.md) | Residual scale conditionals |
-| [`bt::ReducedSampler::random_parts()`](functions/bt__ReducedSampler__random_parts.md) | Integrated random scale update |
 | [`bt::ReducedSampler::random_steps()`](functions/bt__ReducedSampler__random_steps.md) | Random variance slices |
 
 ## src/row-families.cpp

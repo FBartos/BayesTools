@@ -32,4 +32,4 @@ None recorded
 
 ## Checks
 
-`tests/testthat/test-latent-sampler.R` and `tests/testthat/test-latent-rows.R`.
+`glmmBMA/tests/testthat/test-component-anchors.R`.

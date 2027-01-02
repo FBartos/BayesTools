@@ -5,7 +5,7 @@
 | --- | --- |
 | Function | `bt::ReducedSampler::random_steps()` in [src/reduced-sampler.cpp](../../src/reduced-sampler.cpp) |
 | Refers to | [`bt::budget::conditional()`](bt__budget__conditional.md) |
-| Referred to by | [`bt::ReducedSampler::adapt_partition()`](bt__ReducedSampler__adapt_partition.md), [`bt::ReducedSampler::random_parts()`](bt__ReducedSampler__random_parts.md), [`bt::ReducedSampler::update_components()`](bt__ReducedSampler__update_components.md) |
+| Referred to by | [`bt::ReducedSampler::adapt_partition()`](bt__ReducedSampler__adapt_partition.md) |
 | Name also occurs in | `src/reduced-sampler.cpp`, `src/row_updates.h` |
 
 ## Model and estimand of random variance slices

@@ -5,7 +5,7 @@
 | --- | --- |
 | Function | `bt::ReducedSampler::adapt_partition()` in [src/reduced-sampler.cpp](../../src/reduced-sampler.cpp) |
 | Refers to | [`bt::ReducedSampler::gate_steps()`](bt__ReducedSampler__gate_steps.md), [`bt::ReducedSampler::random_steps()`](bt__ReducedSampler__random_steps.md) |
-| Referred to by | [`bt::ReducedSampler::update_components()`](bt__ReducedSampler__update_components.md) |
+| Referred to by | none |
 | Name also occurs in | `src/reduced-sampler.cpp` |
 
 ## Model and estimand of Poisson shares during adaptation
@@ -39,5 +39,5 @@ None recorded
 
 ## Checks
 
-`maths/checks/variance-components.py` and
-`tests/testthat/test-variance-components.R`.
+`tests/testthat/test-variance-components.R` and
+`glmmBMA/tests/testthat/test-variance-components.R`.

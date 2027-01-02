@@ -30,5 +30,4 @@ None recorded
 
 ## Checks
 
-`maths/checks/variance-components.py` and
-`tests/testthat/test-variance-components.R`.
+`glmmBMA/tests/testthat/test-variance-components.R`.
