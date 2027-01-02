@@ -19,8 +19,8 @@ innovations and fixed values. Only active parameters can affect it.
 ## Derivation
 
 1. `sources()` follows deterministic parents to the first nonfixed stochastic
-   nodes. Allow only switches as sampled parents of the switches and
-   coordinate priors.
+   nodes. Every switch needs a fixed prior, so that its levels are the same in
+   all chains. Allow only switches as sampled parents of coordinate priors.
 2. Add the coordinates and declared unit normals. Check every stochastic
    child is fixed with all sources in this set.
 3. Construction separately checks that one-sided priors have fixed parents and

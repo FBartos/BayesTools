@@ -218,8 +218,8 @@ class ModeJumps {
   }
 
   // The proposals and the draws of parameters out of the model are valid only
-  // if priors depend on switches alone, and the same in every chain only if
-  // nothing else that is sampled enters the likelihood
+  // if priors of parameters depend on switches alone, and the same in every
+  // chain only if nothing else that is sampled enters the likelihood
   // MODEL AND ESTIMAND: ask the maintainer before changing them.
   // Record the decision in BayesToolsVerse (.agents/decisions/).
   //' Closure of a jump proposal
@@ -233,8 +233,8 @@ class ModeJumps {
   //'
   //' @section Derivation:
   //' 1. `sources()` follows deterministic parents to the first nonfixed stochastic
-  //'    nodes. Allow only switches as sampled parents of the switches and
-  //'    coordinate priors.
+  //'    nodes. Every switch needs a fixed prior, so that its levels are the same in
+  //'    all chains. Allow only switches as sampled parents of coordinate priors.
   //' 2. Add the coordinates and declared unit normals. Check every stochastic
   //'    child is fixed with all sources in this set.
   //' 3. Construction separately checks that one-sided priors have fixed parents and
@@ -260,7 +260,7 @@ class ModeJumps {
       const std::set<const jags::Node*> parents = sources(node);
       return std::includes(own.begin(), own.end(), parents.begin(), parents.end());
     };
-    if (!std::all_of(switches_.begin(), switches_.end(), within)) return false;
+    for (const StochasticNode* node : switches_) for (const jags::Node* parent : node->parents()) if (!parent->isFixed()) return false;
     for (const Coordinate& each : coordinates_) if (!within(each.node)) return false;
     for (const Coordinate& each : coordinates_) own.insert(each.node);
     if (clusters_) own.insert(clusters_->innovations.begin(), clusters_->innovations.end());
@@ -1004,8 +1004,9 @@ private:
   //' to \eqn{\exp(0.9(\ell_c-\max_k\ell_k))}.
   //'
   //' @section Derivation:
-  //' 1. Count all cells. For unclustered binary gates controlling only real slabs,
-  //'    start with the gate open. Count every clustered state separately.
+  //' 1. Count all cells. For unclustered binary gates that control only real slabs
+  //'    and enter no prior of a parameter, start with the gate open. Count every
+  //'    clustered state separately.
   //'    Exceeding `max_cells` or `max_fits` leaves the jump idle.
   //' 2. Start a real coordinate at its fixed prior location when the prior declares
   //'    one, otherwise at zero, and an interval at its midpoint. Fit each full cell with
@@ -1042,6 +1043,8 @@ private:
         owns = true;
         plain = plain && own.chart == Chart::kReal && own.levels == std::vector<int>{1};
       }
+      // The open state does not describe a state with another prior of a parameter
+      for (const Coordinate& own : coordinates_) plain = plain && !sources(own.node).count(switches_[s]);
       (owns && plain ? linear : other).push_back(s);
       if (!(owns && plain)) fits *= static_cast<std::size_t>(levels_[s]);
       cells *= static_cast<std::size_t>(levels_[s]);
@@ -1146,6 +1149,8 @@ public:
         usable_ = usable_ && jags::isSupportFixed(own.node);
         own.node->support(&own.lower, &own.upper, 1, 0);
         const bool lower = std::isfinite(own.lower), upper = std::isfinite(own.upper);
+        const bool located = law == "dnorm" || law == "dt" || law == "dlogis" || law == "ddexp";
+        if (located) usable_ = usable_ && own.node->parents()[0]->isFixed();
         if (lower && upper) {
           own.chart = Chart::kInterval;
           own.start = 0.5*(own.lower + own.upper);
@@ -1154,11 +1159,7 @@ public:
           own.start = lower ? own.lower + 0.5*declared.scale : own.upper - 0.5*declared.scale;
         } else {
           own.scale = declared.scale;
-          if (law == "dnorm" || law == "dt" || law == "dlogis" || law == "ddexp") {
-            const jags::Node* location = own.node->parents()[0];
-            usable_ = usable_ && location->isFixed();
-            own.start = location->value(0)[0];
-          }
+          if (located) own.start = own.node->parents()[0]->value(0)[0];
         }
         // Draws from the prior of the proposal must not depend on the state
         if (own.half()) for (const jags::Node* parent : own.node->parents()) usable_ = usable_ && parent->isFixed();
