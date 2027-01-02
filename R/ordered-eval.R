@@ -1445,12 +1445,56 @@
               "BayesTools_linear_target_unavailable")
 }
 
+# The values at which the density of a sum over allocations is infinite, has a narrow peak or jumps.
+# Each part of the sum has ends near which the probability of values within e is of the order e^a. An allocation has one
+# where all shares but those with the concentrations a go to levels of one fixed amount, or where its only total is zero.
+# In the sum these orders add up at the sum of the ends, and the density is of the order e^(a - 1), or log(e) if
+# a = 1 and the parts have both directions. Apart from the ends of all parts the sum is smooth.
+# The result has the values 'at', if the density there is 'infinite', and otherwise the 'side' of the values where it jumps.
+.sum_ends <- function(groups, scalars, weights, offset) {
+  end <- function(at, order, up, down) if (is.finite(order)) list(list(at = at, order = order, up = up, down = down))
+  parts <- c(lapply(groups, function(group) {
+    still <- Reduce(`&`, lapply(group$cont, function(total) total$c_vec == 0), rep(TRUE, length(group$alpha)))
+    amounts <- unique(c(group$c_fixed[still], if (all(group$c_fixed == 0)) 0))
+    unlist(lapply(amounts, function(amount) {
+      moving <- !(still & group$c_fixed == amount)
+      low <- high <- group$c_fixed - amount
+      for (total in group$cont) {
+        bounds <- outer(total$c_vec, c(total$law$lower, total$law$upper))
+        bounds[total$c_vec == 0, ] <- 0
+        low <- low + pmin(bounds[, 1L], bounds[, 2L])
+        high <- high + pmax(bounds[, 1L], bounds[, 2L])
+      }
+      order <- if (all(moving)) Inf else sum(group$alpha[moving])
+      if (length(group$cont) == 1L && all(group$c_fixed[moving] == amount)) order <- min(order, bt_zero_order(group$cont[[1L]]$law))
+      end(amount, order, any(high[moving] > 0), any(low[moving] < 0))
+    }), recursive = FALSE)
+  }), lapply(seq_along(scalars), function(i) {
+    law <- scalars[[i]]
+    up <- weights[i] > 0
+    c(if (is.finite(law$lower)) end(weights[i] * law$lower, .conv_end_order(law, "lower"), up, !up),
+      if (is.finite(law$upper)) end(weights[i] * law$upper, .conv_end_order(law, "upper"), !up, up))
+  }))
+  sums <- list(list(at = offset, order = 0, up = FALSE, down = FALSE))
+  for (part in parts) {
+    sums <- unlist(lapply(sums, function(sum) lapply(part, function(own) {
+      list(at = sum$at + own$at, order = sum$order + own$order, up = sum$up || own$up, down = sum$down || own$down)
+    })), recursive = FALSE)
+    sums <- Filter(function(sum) sum$order < 2, sums)
+  }
+  order <- vapply(sums, `[[`, 0, "order")
+  up <- vapply(sums, `[[`, NA, "up")
+  down <- vapply(sums, `[[`, NA, "down")
+  one <- abs(order - 1) < 1e-12
+  out <- data.frame(at = vapply(sums, `[[`, 0, "at"), infinite = order < 1 & !one | one & up & down, side = ifelse(one & up != down, up - down, 0))
+  out <- out[order(-out$infinite), ]
+  out[!duplicated(signif(out$at, 12L)), ]
+}
+
 # The law of a sum over independent allocations. Each has shares from a Dirichlet law, as sticks
 # with beta laws, and totals. Repeated calls for one contrast use the last law.
 # See `bt_derived_law()` for the integral and its error.
-# With totals that have a density at zero, the probability of values within e of the offset is of the order of
-# the product of e^a over the allocations, for the summed concentrations a <= 1 of the shares behind them. The density
-# there is infinite if these add up to at most one.
+# See `.sum_ends()` for the values at which its density is infinite or jumps.
 .ordered_sums <- new.env(parent = emptyenv())
 .ordered_sum_law <- function(groups, scalars, weights, offset) {
   key <- list(groups, scalars, weights, offset)
@@ -1480,26 +1524,29 @@
   }
   sized <- function(draws) bt_with_seed(1L, bt_derived_law(value, laws, draws = draws))
   first <- sized(8192L)
-  # The offset is the value without the totals. Near it each allocation is of the order of the shares with
-  # nonzero weights if others have none, and of its total otherwise.
-  orders <- vapply(groups, function(group) {
-    weight <- abs(group$c_fixed) + Reduce(`+`, lapply(group$cont, function(total) abs(total$c_vec)), numeric(length(group$alpha)))
-    if (any(weight == 0)) min(1, sum(group$alpha[weight != 0])) else 1
-  }, 0)
-  infinite <- !length(scalars) && sum(orders) <= 1
-  # A test at the offset needs more points than the smooth density around it.
-  center <- NULL
+  ends <- .sum_ends(groups, scalars, weights, offset)
+  # A test at a peak needs more points than the smooth density around it.
+  peaks <- c(offset, ends$at)
+  refined <- vector("list", length(peaks))
   law <- function(at) {
-    if (length(at) != 1L || at != offset) {
+    peak <- if (length(at) == 1L) which(at == peaks)[1L] else NA
+    end <- match(signif(at, 12L), signif(ends$at, 12L))
+    infinite <- !is.na(end) & ends$infinite[end]
+    if (is.na(peak) || infinite) {
       out <- first(at)
-    } else if (is.null(center)) {
+    } else if (is.null(refined[[peak]])) {
       out <- first(at)
-      for (size in c(32768L, 131072L)) if (!infinite && out$error > .01 * out$density) out <- sized(size)(at)
-      center <<- out
-    } else out <- center
-    if (infinite) {
-      out$density[at == offset] <- Inf
-      out$error[at == offset] <- 0
+      for (size in c(32768L, 131072L)) if (out$error > .01 * out$density) out <- sized(size)(at)
+      refined[[peak]] <<- out
+    } else out <- refined[[peak]]
+    out$density[infinite] <- Inf
+    out$error[infinite] <- 0
+    # The density at the end of the support is its limit from the inside.
+    for (i in which(!is.na(end) & ends$side[end] != 0)) {
+      width <- diff(stats::quantile(attr(first, "nodes")$value, c(.25, .75), names = FALSE))
+      inside <- first(at[i] + ends$side[end[i]] * 1e-3 * width)
+      out$density[i] <- inside$density
+      out$error[i] <- inside$error
     }
     out
   }

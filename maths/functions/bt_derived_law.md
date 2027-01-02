@@ -52,7 +52,8 @@ and enter the error.
 
 **Step 5.** A state in which $`h`$ is constant is a point. This is decided at values all over the support of the
 coordinates, since $`h`$ can hardly vary where the prior is: the correlation $`-k b/\sqrt{a^2+k^2b^2}`$ of an intercept
-and a slope at a distant origin $`k`$ is close to, but not, -1. One in which $`h`$ only jumps, such as
+and a slope at a distant origin $`k`$ is close to, but not, -1. Values of $`h`$ in the rows of the prior that
+differ also show that it is not constant. One in which $`h`$ only jumps, such as
 $`\pm c`$, has several points, whose probabilities are the shares of the rows. States in
 which $`g`$ is undefined are left out, and the others share the
 probability. A state in which $`g`$ is undefined in a part of the cube only is refused,
@@ -60,10 +61,10 @@ and so is one that has a density and a point.
 
 **Step 6.** The means of the 16 sequences are independent and unbiased. Their
 standard error is the error of a state. States have independent shifts, so that
-their errors add up as variances. The error of a probability from $`n`$ rows is at least
-$`1/(10n)`$, as rare rows can be missing from all sequences.
+their errors add up as variances. With several free coordinates the error of a probability from
+$`n`$ rows is at least $`1/(10n)`$, as rare rows can be missing from all sequences.
 The probabilities of the states of up to ten gates are exact. Those of more gates are proportions of $`N`$ draws,
-which add the variance of $`f_s`$ between the states divided by $`N`$.
+which add the variance of $`f_s`$ between the states divided by the number of draws in which $`g`$ is defined.
 
 ## What must not change
 

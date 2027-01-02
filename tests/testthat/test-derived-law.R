@@ -241,3 +241,31 @@ test_that("a quantity with points or gaps inside a state and wrong states are re
   refuse(function(x) ifelse(x[, "a"] > 0, x[, "a"], NaN))
   for (component in c(0, 1.5, 2, NA)) refuse(function(x) x[, "a"], list(component = matrix(component), probability = 1), "bt_error")
 })
+
+test_that("a jump close to an end of a prior leaves two points", {
+  for (law in list(prior("uniform", list(0, 1)), prior("beta", list(.5, .5)), prior("beta", list(1, 100)))) for (seed in 1:2) {
+    for (low in c(TRUE, FALSE)) {
+      u <- if (low) law else prior("beta", if (law$distribution == "uniform") list(1, 1) else list(law$parameters[[2L]], law$parameters[[1L]]))
+      g <- function(x) ifelse(if (low) x[, "u"] < .01 else x[, "u"] > .99, -1, 1)
+      value <- bt_with_seed(seed, bt_derived_law(g, list(u = u)))(c(-1, 0, 1))
+      expect_lt(max(abs(value$atom - c(bt_cdf(law, .01), 0, 1 - bt_cdf(law, .01)))), .002)
+    }
+  }
+})
+
+test_that("states without a value do not count in the simulation error", {
+  ids <- paste0("v", 1:11)
+  data <- as.data.frame(matrix(seq_len(22) %% 5, 2, dimnames = list(NULL, ids)))
+  priors <- function(at, weight) stats::setNames(rep(list(prior("point", list(at), prior_weights = weight)), 11), paste0("mu_", ids))
+  model <- bt_regression(bt_design(stats::reformulate(c("0", ids)), data, scale = FALSE), "y ~ dnorm(eta[1], 1)", list(y = 0), priors(1, 2), priors(0, 98))
+  sum <- list(expressions = list(sum = str2lang(paste0("coefficient", 1:11, collapse = " + "))))
+  # the number of other terms, in models with the first one
+  others <- function(values) ifelse(values$coefficient1 == 1, values$sum - 1, NaN)
+  for (seed in 1:3) {
+    states <- bt_with_seed(seed, .gate_states(model, ids))
+    n <- base::sum(states$probability[states$open[, 1L]]) * states$draws
+    none <- bt_with_seed(seed, bt_node_law(model, sum, c("sum", "coefficient1"), others, draws = 1024))(0)
+    expect_lt(abs(none$atom - .98^10), 4 * none$tail_error)
+    expect_equal(none$tail_error, sqrt(none$atom * (1 - none$atom) / n), tolerance = .05)
+  }
+})

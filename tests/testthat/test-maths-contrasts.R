@@ -77,3 +77,34 @@ test_that("an effect with the shares of two ordered terms has the law of its dra
   expect_identical(bt_linear_density(model, weight, 0)$density, Inf)
   expect_true(is.finite(bt_linear_density(model, weight, .1)$density))
 })
+
+test_that("sums of ordered terms have the singularities of their shares", {
+  data <- expand.grid(q = factor(c("a", "b", "c"), ordered = TRUE), r = factor(c("u", "v", "w"), ordered = TRUE), x = 1:2)
+  law <- function(total, alpha, weights, at) {
+    term <- prior_ordered(total, allocation = list(alpha = alpha))
+    design <- bt_design(~ q + r, data, contrast = "cumulative")
+    model <- bt_regression(design, "for(i in 1:N){ y[i] ~ dnorm(eta[i], 1) }", list(y = rep(0, nrow(data))),
+                           list(intercept = prior("normal", list(0, 1)), q = term, r = term))
+    bt_linear_density(model, stats::setNames(weights, design$ids[match(c("q", "r"), design$terms)]), at)
+  }
+  one <- prior("point", list(1))
+  # The density of U + V for arcsine U and V is an elliptic integral: 1 / pi at the ends, infinite in the middle.
+  arcsine <- function(s) {
+    b <- min(s, 2 - s)
+    stats::integrate(function(angle) 2 / pi^2 / sqrt((1 - b * sin(angle)^2) * (1 - b * cos(angle)^2)), 0, pi / 2, rel.tol = 1e-9)$value
+  }
+  expect_equal(arcsine(1e-9), 1 / pi, tolerance = 1e-6)
+  at <- c(0, .3, .8, 1.5, 2)
+  sums <- law(one, c(.5, .5), c(1, 1), at)
+  expect_lt(max(abs(sums$density / vapply(at, arcsine, 0) - 1)), .03)
+  expect_identical(law(one, c(.5, .5), c(1, 1), 1)$density, Inf)
+  difference <- law(one, c(.5, .5), c(1, -1), c(-1, -.7, 0, .5))$density
+  expect_identical(difference[3L], Inf)
+  expect_lt(max(abs(difference[-3L] / vapply(c(0, .3, .5), arcsine, 0) - 1)), .03)
+  # Orders .3 + .3 at zero and .7 + .3 at one are infinite, .7 + .7 at two is zero.
+  expect_identical(law(one, c(.3, .7), c(1, 1), c(0, 1, 2))$density, c(Inf, Inf, 0))
+  # Triangular densities 2 u: the sum has density 2 s^3 / 3 below one.
+  expect_equal(law(one, c(2, 1), c(1, 1), c(.5, 1))$density, c(2 / 3 * .5^3, 2 / 3), tolerance = .005)
+  # Totals between one and two: at zero the density is E(T^(-1/2))^2 / pi.
+  expect_equal(law(prior("uniform", list(1, 2)), c(.5, .5), c(1, 1), 0)$density, (2 * (sqrt(2) - 1))^2 / pi, tolerance = .04)
+})

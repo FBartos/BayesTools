@@ -36,17 +36,18 @@
 #' 4. The length of \eqn{\{u_i: h(u)<t\}} on each line gives the tails.
 #' 5. A state in which \eqn{h} is constant is a point. This is decided at values all over the support of the
 #'    coordinates, since \eqn{h} can hardly vary where the prior is: the correlation \eqn{-k b/\sqrt{a^2+k^2b^2}} of an intercept
-#'    and a slope at a distant origin \eqn{k} is close to, but not, -1. One in which \eqn{h} only jumps, such as
+#'    and a slope at a distant origin \eqn{k} is close to, but not, -1. Values of \eqn{h} in the rows of the prior that
+#'    differ also show that it is not constant. One in which \eqn{h} only jumps, such as
 #'    \eqn{\pm c}, has several points, whose probabilities are the shares of the rows. States in
 #'    which \eqn{g} is undefined are left out, and the others share the
 #'    probability. A state in which \eqn{g} is undefined in a part of the cube only is refused,
 #'    and so is one that has a density and a point.
 #' 6. The means of the 16 sequences are independent and unbiased. Their
 #'    standard error is the error of a state. States have independent shifts, so that
-#'    their errors add up as variances. The error of a probability from \eqn{n} rows is at least
-#'    \eqn{1/(10n)}, as rare rows can be missing from all sequences.
+#'    their errors add up as variances. With several free coordinates the error of a probability from
+#'    \eqn{n} rows is at least \eqn{1/(10n)}, as rare rows can be missing from all sequences.
 #'    The probabilities of the states of up to ten gates are exact. Those of more gates are proportions of \eqn{N} draws,
-#'    which add the variance of \eqn{f_s} between the states divided by \eqn{N}.
+#'    which add the variance of \eqn{f_s} between the states divided by the number of draws in which \eqn{g} is defined.
 #'
 #' @section What must not change:
 #' Neither smooth the values nor add a bandwidth. The laws are those of the
@@ -142,6 +143,8 @@ bt_derived_law <- function(value, laws, states = NULL, draws = 16384L) {
     c(.derived_state(value, own, max(least, draws * mass[s])), list(mass = mass[s]))
   })
   parts <- Filter(function(part) !is.null(part$values), parts)
+  # Draws of states in which the quantity is undefined do not count.
+  drawn_states <- if (!is.null(states$draws)) states$draws * sum(vapply(parts, `[[`, 0, "mass"))
   if (!length(parts)) .model_stop("The quantity is undefined in every state.", "BayesTools_linear_target_unavailable")
   mass <- vapply(parts, `[[`, 0, "mass")
   mass <- mass / sum(mass)
@@ -151,7 +154,7 @@ bt_derived_law <- function(value, laws, states = NULL, draws = 16384L) {
       own <- vapply(parts, .derived_at, numeric(6L), t = t)
       mean <- drop(own[1:4, , drop = FALSE] %*% mass)
       # Drawn states have proportions instead of their probabilities.
-      drawn <- if (is.null(states$draws)) numeric(4L) else drop((own[1:4, , drop = FALSE] - mean)^2 %*% mass) / states$draws
+      drawn <- if (is.null(drawn_states)) numeric(4L) else drop((own[1:4, , drop = FALSE] - mean)^2 %*% mass) / drawn_states
       c(mean, sqrt(drop(own[5:6, , drop = FALSE]^2 %*% mass^2) + c(drawn[1L], max(drawn[-1L]))))
     }, numeric(6L))
     stats::setNames(lapply(1:6, function(i) unname(out[i, ])), c("density", "below", "above", "atom", "error", "tail_error"))
@@ -193,11 +196,13 @@ bt_derived_law <- function(value, laws, states = NULL, draws = 16384L) {
 }
 
 # The quantity with some coordinates fixed if it does not depend on the others, NA otherwise.
-# It is evaluated all over their support, because it can hardly vary where their prior is.
+# It is evaluated all over their support, because it can hardly vary where their prior is, and
+# where the prior is, as 'values' if these are known.
 # See `bt_derived_law()` for the model and derivation.
-.constant_value <- function(value, laws, fixed) {
+.constant_value <- function(value, laws, fixed, values = NULL) {
   n <- 64L
   x <- matrix(rep(fixed, each = n), n, dimnames = list(NULL, names(laws)))
+  likely <- matrix(rep(fixed, each = 1024L), 1024L, dimnames = list(NULL, names(laws)))
   primes <- Filter(function(k) all(k %% seq_len(floor(sqrt(k)))[-1L] != 0), 2:max(30, 12 * length(laws)))
   for (j in which(is.na(fixed))) {
     free <- Filter(function(law) law$distribution != "point", laws[[j]]$laws)
@@ -207,9 +212,20 @@ bt_derived_law <- function(value, laws, states = NULL, draws = 16384L) {
     size <- 10^(8 * u - 4)
     x[, j] <- if (is.finite(lower) && is.finite(upper)) lower + (upper - lower) * stats::plogis(8 * u - 4) else
       if (is.finite(lower)) lower + size else if (is.finite(upper)) upper - size else size * rep_len(c(-1, 1, 1, -1, 1), n)
+    if (is.null(values)) {
+      k <- rep_len(seq_along(free), nrow(likely))
+      u <- (seq_len(nrow(likely)) * sqrt(primes[j])) %% 1
+      for (i in seq_along(free)) likely[k == i, j] <- bt_quantile(free[[i]], u[k == i])
+    }
   }
   out <- value(x)
-  if (anyNA(out) || any(!is.finite(out)) || diff(range(out)) > 1e-10 * max(abs(out))) NA_real_ else signif(out[1L], 14L)
+  # Far values can exceed the range of numbers in parts of the quantity, such as the exponential of a log SD.
+  out <- out[is.finite(out)]
+  if (length(out) < n / 2) return(NA_real_)
+  varies <- function(out) diff(range(out)) > 1e-10 * max(abs(out))
+  if (varies(out)) return(NA_real_)
+  near <- if (is.null(values)) value(likely) else values
+  if (anyNA(near) || varies(c(out, near))) NA_real_ else signif(out[1L], 14L)
 }
 
 # The lines of one state: the values of the quantity on a grid of each of the
@@ -235,7 +251,7 @@ bt_derived_law <- function(value, laws, states = NULL, draws = 16384L) {
   values <- value(x)
   if (all(is.na(values))) return(NULL)
   if (anyNA(values)) .model_stop("The quantity is undefined for a part of the values of its coordinates.", "BayesTools_linear_target_unavailable")
-  constant <- .constant_value(value, lapply(laws, .law_components), vapply(laws, function(law) if (law$distribution == "point") law$lower else NA_real_, 0))
+  constant <- .constant_value(value, lapply(laws, .law_components), vapply(laws, function(law) if (law$distribution == "point") law$lower else NA_real_, 0), values)
   if (!is.na(constant)) return(list(values = constant, shares = matrix(1, 16L)))
   quantile <- lapply(laws[free], .logit_quantile)
   # The quantity in some rows at other logits of the coordinate j
