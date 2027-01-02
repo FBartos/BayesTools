@@ -21,10 +21,11 @@ to $`\exp(0.9(\ell_c-\max_k\ell_k))`$.
 1. Count all cells. For unclustered binary gates controlling only real slabs,
    start with the gate open. Count every clustered state separately.
    Exceeding `max_cells` or `max_fits` leaves the jump idle.
-2. Start a real coordinate at its fixed prior location when available,
-   otherwise at zero. For switch-dependent intervals install the cell's
-   switches before reading the bounds. Use their midpoint and retain the
-   same interval for both directions of the jump. Fit each full cell with
+2. Start a real coordinate at its prior location when the prior declares one,
+   otherwise at zero, and an interval at its midpoint. If a switch enters a
+   location or the bounds, install the switches of the cell before reading
+   them and retain the same interval for both directions of the jump.
+   These starts do not use the state of a chain. Fit each full cell with
    [`ModeJumps::fit()`](bt__ModeJumps__fit.md). Obtain reduced fits by
    [`ModeJumps::condition()`](bt__ModeJumps__condition.md) and try refitting the most heavily weighted ones.
    Restore the saved graph.
@@ -34,8 +35,9 @@ to $`\exp(0.9(\ell_c-\max_k\ell_k))`$.
 
 ## What must not change
 
-A cell outside the proposal keeps its ordinary updates. A jump there is the
-identity in both directions, so no weight threshold truncates the posterior.
+A cell outside the proposal keeps its ordinary updates, which then have to
+reach it. A jump there is the identity in both directions, so no weight
+threshold truncates the posterior.
 
 ## Decisions
 

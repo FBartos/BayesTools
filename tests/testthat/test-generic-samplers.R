@@ -360,7 +360,7 @@ test_that("GaussianJoint evaluates declared variances and a slope as the model d
   y <- c(.62, .20, .49, -.05, .41, .33, .02, .55)
   model <- bt_model("model {
     label ~ dcat(mass)
-    share ~ dbeta(1, 2)
+    share ~ dunif(0, 2)
     up ~ dt(0, 1, 1) T(0, )
     down ~ dnorm(0, 4) T(, 0)
     part[1:3] ~ ddirch(alpha)
@@ -394,7 +394,7 @@ test_that("GaussianJoint evaluates declared variances and a slope as the model d
 .jump_reference <- function(d) {
   u <- (seq_len(300L) - .5) / 300
   wide <- (seq_len(100L) - .5) / 100
-  added <- list(cbind(0, 0, 0), cbind(u, 0, log(2 * (1 - u))), cbind(u / (1 - u), 0, log(2 / pi) - log((1 - u)^2 + u^2)),
+  added <- list(cbind(0, 0, 0), cbind(2 * u, 0, 0), cbind(u / (1 - u), 0, log(2 / pi) - log((1 - u)^2 + u^2)),
                 cbind(2.5 * u, 0, stats::dnorm(2.5 * u, 0, .5, log = TRUE) + log(5)))
   w <- as.matrix(expand.grid(wide, wide))
   added[[5L]] <- cbind(w[, 1L] * (1 - w[, 2L]), w[, 2L], log(2 * (1 - w[, 2L])))
@@ -454,7 +454,7 @@ test_that("jumps between the models of a mixture preserve every model and its pa
   same(draws[, "b"], R[, "b"])
   same(draws[, "tau"], R[, "tau"])
   # Parameters that are out of the model follow their priors
-  expect_lt(abs(mean(draws[label != 2, "share"]) - 1 / 3), .01)
+  expect_lt(abs(mean(draws[label != 2, "share"]) - 1), .02)
   expect_lt(abs(mean(draws[label != 3, "up"] < 1) - .5), .02)
   expect_lt(abs(mean(draws[label != 5, "part[3]"]) - 1 / 3), .01)
 
