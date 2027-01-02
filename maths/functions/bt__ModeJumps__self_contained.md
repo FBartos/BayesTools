@@ -25,9 +25,9 @@ innovations and fixed values. Only active parameters can affect it.
    child is fixed with all sources in this set.
 3. Construction separately checks that one-sided priors have fixed parents.
    Use the other samplers when one of these conditions fails.
-4. Construction reads the levels of a switch, the bounds of a prior and the
-   location of an unbounded prior once for all chains. Stop if one of them
-   depends on a switch.
+4. The levels of a switch, the bounds of a prior and the location of an
+   unbounded normal, t, logistic or Laplace prior are read once for all chains.
+   `build()` stops if one of them depends on a switch.
 
 ## What must not change
 

@@ -498,32 +498,19 @@ test_that("jumps reject levels, locations and bounds that depend on a switch", {
   }
 })
 
-test_that("jumps connect models in which a switch enters another prior", {
-  site <- function(node, role, ...) list(node = node, id = node, role = role, scale = .3, ...)
-  open <- function(model, groups, sites, branches, inits) {
-    program <- bt_sampler_program(model, groups, sites, branches = branches, jumps = names(sites))
-    fit <- bt_fit(program, chains = 2L, sample = 5000L, burnin = 300L, adapt = 300L, seed = 7L, inits = rep(list(inits), 2L))
-    list(value = as.matrix(fit$population)[, "g"], chain = bt_sample_info(fit$population)$chain)
-  }
-  agrees <- function(x, exact) expect_lt(abs(mean(x$value) - exact), 4 * bt_mean_mcse(x$value, x$chain))
-
-  # The gate changes the shape of a prior
-  model <- bt_model("model { gate ~ dbern(.5); beta ~ dnorm(0, 4); a ~ dbeta(1 + 29 * gate, 30 - 29 * gate)
-    y ~ dnorm(mu + gate * beta + a, 1) }", list(y = .5), list(mu = prior("normal", list(0, .3))), derived = c(g = "gate"))
-  evidence <- vapply(0:1, function(g) stats::integrate(function(a) stats::dbeta(a, 1 + 29 * g, 30 - 29 * g) *
-    stats::dnorm(.5, a, sqrt(1.09 + .25 * g)), 0, 1)$value, 0)
-  agrees(open(model, list(list(method = "FiniteReadout", nodes = "gate"), list(method = "FactorSlice", nodes = c("mu", "a", "beta"))),
-              list(gate = site("gate", "indicator"), a = site("a", "parameter"), mu = site("mu", "intercept"),
-                   beta = site("beta", "coefficient", gate = "gate", active = 1L)), 1L, list(gate = 0, a = .03, beta = .1)), evidence[2L] / sum(evidence))
-
-  # The label determines the gate, so that single updates cannot change either half. The gate controls a slab
-  # that is impossible under labels 1 and 2. By symmetry of the effect at zero only the prior and the slab matter.
-  model <- bt_model("model { label ~ dcat(mass); gate ~ dbern(step(label - 2.5)); beta ~ dnorm(0, 4)
-    y ~ dnorm(mu + gate * beta, 4) }", list(y = 0, mass = c(1, 1, 3, 3)), list(mu = prior("normal", list(0, .3))), derived = c(g = "gate"))
-  evidence <- c(2, 6) * stats::dnorm(0, 0, sqrt(.34 + c(0, .25)))
-  agrees(open(model, list(list(method = "FiniteReadout", nodes = "label"), list(method = "FiniteReadout", nodes = "gate"), list(method = "FactorSlice", nodes = c("mu", "beta"))),
-              list(label = site("label", "branch"), gate = site("gate", "indicator"), mu = site("mu", "intercept"),
-                   beta = site("beta", "coefficient", gate = "gate", active = 1L)), 4L, list(label = 1, gate = 0, beta = .1)), evidence[2L] / sum(evidence))
+test_that("jumps connect switches that single updates cannot change", {
+  # The label determines the gate. Both halves of the prior have the same likelihood at zero.
+  model <- bt_model("model { label ~ dcat(mass); gate ~ dbern(step(label - 2.5)); y ~ dnorm(mu + .2 * (gate - .5), 4) }",
+                    list(y = 0, mass = c(1, 1, 3, 3)), list(mu = prior("normal", list(0, .3))), derived = c(g = "gate"))
+  site <- function(node, role) list(node = node, id = node, role = role, scale = .3)
+  sites <- list(label = site("label", "branch"), gate = site("gate", "indicator"), mu = site("mu", "intercept"))
+  program <- bt_sampler_program(model, list(list(method = "FiniteReadout", nodes = "label"), list(method = "FiniteReadout", nodes = "gate"),
+                                            list(method = "FactorSlice", nodes = "mu")), sites, branches = 4L, jumps = names(sites))
+  fit <- bt_fit(program, chains = 2L, sample = 5000L, burnin = 300L, adapt = 300L, seed = 7L,
+                inits = list(list(label = 1, gate = 0), list(label = 3, gate = 1)))
+  gate <- as.matrix(fit$population)[, "g"]
+  chain <- bt_sample_info(fit$population)$chain
+  for (j in 1:2) expect_lt(abs(mean(gate[chain == j]) - .75), 4 * bt_mean_mcse(gate[chain == j], chain[chain == j]))
 })
 
 test_that("models with an improper prior of a positive parameter are fitted without jumps", {

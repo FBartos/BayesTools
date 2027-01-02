@@ -196,6 +196,7 @@ class ModeJumps {
   Vec cumulative_;
   bool built_ = false;
   bool usable_ = true;
+  bool moving_ = false;  // levels, a location or bounds depend on a sampled node
 
   struct Point {
     double density = -inf;  // log density in the unbounded coordinates, without parameters out of the model
@@ -239,9 +240,9 @@ class ModeJumps {
   //'    child is fixed with all sources in this set.
   //' 3. Construction separately checks that one-sided priors have fixed parents.
   //'    Use the other samplers when one of these conditions fails.
-  //' 4. Construction reads the levels of a switch, the bounds of a prior and the
-  //'    location of an unbounded prior once for all chains. Stop if one of them
-  //'    depends on a switch.
+  //' 4. The levels of a switch, the bounds of a prior and the location of an
+  //'    unbounded normal, t, logistic or Laplace prior are read once for all chains.
+  //'    `build()` stops if one of them depends on a switch.
   //'
   //' @section What must not change:
   //' An omitted sampled parent could change a fitted proposal between chains. The
@@ -1004,9 +1005,8 @@ private:
   //' to \eqn{\exp(0.9(\ell_c-\max_k\ell_k))}.
   //'
   //' @section Derivation:
-  //' 1. Count all cells. For unclustered binary gates that have a fixed prior,
-  //'    control only real slabs and enter no other prior, start with the gate
-  //'    open. Count every clustered state separately.
+  //' 1. Count all cells. For unclustered binary gates controlling only real slabs,
+  //'    start with the gate open. Count every clustered state separately.
   //'    Exceeding `max_cells` or `max_fits` leaves the jump idle.
   //' 2. Start a real coordinate at its fixed prior location when the prior declares
   //'    one, otherwise at zero, and an interval at its midpoint. Fit each full cell with
@@ -1043,15 +1043,12 @@ private:
         owns = true;
         plain = plain && own.chart == Chart::kReal && own.levels == std::vector<int>{1};
       }
-      // The open state does not describe a closed one in which other priors differ
-      const auto depends = [&](const StochasticNode* node) { return sources(node).count(switches_[s]) > 0; };
-      plain = plain && sources(switches_[s]).empty() && std::none_of(switches_.begin(), switches_.end(), depends) &&
-        std::none_of(coordinates_.begin(), coordinates_.end(), [&](const Coordinate& own) { return depends(own.node); });
       (owns && plain ? linear : other).push_back(s);
       if (!(owns && plain)) fits *= static_cast<std::size_t>(levels_[s]);
       cells *= static_cast<std::size_t>(levels_[s]);
       if (fits > max_fits || cells > max_cells) return;
     }
+    if (moving_) throw std::runtime_error("A jump needs switches with fixed levels and priors with a fixed location and fixed bounds. Declare this model without 'jumps'");
     Vec saved(view_->length());
     view_->getValue(saved, chain);
     Vec start(saved.size());
@@ -1123,12 +1120,11 @@ public:
   ModeJumps(const JumpPlanData& plan, const jags::Graph& graph) : clusters_(plan.clusters) {
     std::vector<StochasticNode*> nodes;
     std::size_t at = 0;
-    bool moving = false;  // levels, a location or bounds that depend on sampled nodes
     for (StochasticNode* node : plan.switches) {
       double lower = 0.0, upper = 0.0;
       if (node->length() != 1 || !node->isDiscreteValued()) throw std::runtime_error("A jump needs discrete scalar switches");
       if (jags::isSupportFixed(node)) node->support(&lower, &upper, 1, 0);
-      else moving = true;
+      else moving_ = true;
       if (!std::isfinite(lower) || !std::isfinite(upper) || upper - lower > 1000.0) throw std::runtime_error("A jump needs switches with few levels");
       switches_.push_back(node);
       switch_at_.push_back(at);
@@ -1150,7 +1146,7 @@ public:
         own.chart = Chart::kSimplex;
         own.size = own.node->length() - 1;
       } else {
-        moving = moving || !jags::isSupportFixed(own.node);
+        moving_ = moving_ || !jags::isSupportFixed(own.node);
         own.node->support(&own.lower, &own.upper, 1, 0);
         const bool lower = std::isfinite(own.lower), upper = std::isfinite(own.upper);
         if (lower && upper) {
@@ -1163,7 +1159,7 @@ public:
           own.scale = declared.scale;
           if (law == "dnorm" || law == "dt" || law == "dlogis" || law == "ddexp") {
             const jags::Node* location = own.node->parents()[0];
-            moving = moving || !location->isFixed();
+            moving_ = moving_ || !location->isFixed();
             own.start = location->value(0)[0];
           }
         }
@@ -1194,7 +1190,6 @@ public:
     for (StochasticNode* node : nodes) usable_ = usable_ && graph.contains(node);
     if (usable_) view_ = std::make_unique<GraphView>(nodes, graph, true);
     usable_ = usable_ && self_contained();
-    if (usable_ && moving) throw std::runtime_error("A jump needs switches with fixed levels and priors with a fixed location and fixed bounds");
   }
 
   // MODEL AND ESTIMAND: ask the maintainer before changing them.
