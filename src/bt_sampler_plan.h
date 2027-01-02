@@ -612,10 +612,38 @@ struct JumpPlanData {
   std::vector<Coordinate> coordinates;
 };
 
+// An average over Gaussian branches, some with a positive slope. The
+// coefficients of each sampled block are stored by group, then by column.
+struct AveragePlan {
+  enum Type { FixedCorrelation, FreeCorrelation, Nested, Cluster, SplitCluster, Diagonal };
+  Type type;
+  std::vector<jags::StochasticNode*> nodes;
+  std::vector<int> gates, group, second;
+  std::vector<double> design, variance, diagonal;
+  std::vector<NodeRef> sticks;
+  // Optional proposal for switching the sampled component under selection.
+  std::vector<double> observed;
+  std::vector<NodeRef> weight;
+  NodeRef mean, precision;
+};
+
+// Gated coefficients, their Bernoulli switches and standard-normal
+// innovations. Only the rows of the surrogate likelihood are independent.
+struct JointGatePlan {
+  std::vector<jags::StochasticNode*> nodes;
+  std::vector<int> sizes, membership, labels;
+  std::vector<double> X, y, se, cuts;
+  double sign = 1.0;
+  NodeRef mean, precision, branch;
+  std::vector<NodeRef> weights, loadings;
+};
+
 struct ResolvedPlan {
   std::vector<ResolvedGroup> groups;
   std::shared_ptr<EffectPlanData> effects;
   std::shared_ptr<JumpPlanData> jumps;
+  std::shared_ptr<AveragePlan> average;
+  std::shared_ptr<JointGatePlan> joint_gates;
 };
 
 }  // namespace bt

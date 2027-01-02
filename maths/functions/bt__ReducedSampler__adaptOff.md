@@ -6,7 +6,7 @@
 | Function | `bt::ReducedSampler::adaptOff()` in [src/reduced-sampler.cpp](../../src/reduced-sampler.cpp) |
 | Refers to | [`bt::ReducedSampler::latent_update()`](bt__ReducedSampler__latent_update.md) |
 | Referred to by | none |
-| Name also occurs in | `src/effect-moves.cpp`, `src/gaussian-nodes.cpp`, `src/jags-console.cpp`, `src/mode-jumps.cpp`, `src/reduced-sampler.cpp`, `src/samplers.cpp` |
+| Name also occurs in | `src/effect-moves.cpp`, `src/gaussian-average.cpp`, `src/gaussian-nodes.cpp`, `src/jags-console.cpp`, `src/joint_gates.h`, `src/mode-jumps.cpp`, `src/reduced-sampler.cpp`, `src/samplers.cpp` |
 
 ## Model and estimand of freezing the working proposals
 

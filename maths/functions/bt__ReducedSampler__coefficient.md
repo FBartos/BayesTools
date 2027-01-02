@@ -6,7 +6,7 @@
 | Function | `bt::ReducedSampler::coefficient()` in [src/reduced-sampler.cpp](../../src/reduced-sampler.cpp) |
 | Refers to | [`bt::ReducedSampler::coefficient_density()`](bt__ReducedSampler__coefficient_density.md), [`bt::budget::independent()`](bt__budget__independent.md) |
 | Referred to by | none |
-| Name also occurs in | `.bind_samplers()`, `.check_gaussian_parts()`, `bt_program_values()`, `bt_r2_atoms()`, `bt_r2_budget()`, `bt_r2_law()`, `bt_r2_probability()`, `bt_regression()`, `bt_sampler_program()`, `src/bt_covariance_factors.h`, `src/bt_sampler_plan.h`, `src/budget-sweep.cpp`, `src/budget_sweep.h`, `src/gaussian-nodes.cpp`, `src/gaussian_joint.h`, `src/gaussian_reduced.h`, `src/jags-console.cpp`, `src/nested_intercepts.h`, `src/normal_sweep.h`, `src/reduced-sampler.cpp`, `src/row_updates.h`, `src/samplers.cpp` |
+| Name also occurs in | `.bind_samplers()`, `.check_gaussian_parts()`, `.gaussian_average_plan()`, `bt_program_values()`, `bt_r2_atoms()`, `bt_r2_budget()`, `bt_r2_law()`, `bt_r2_probability()`, `bt_regression()`, `bt_sampler_program()`, `src/bt_covariance_factors.h`, `src/bt_sampler_plan.h`, `src/budget-sweep.cpp`, `src/budget_sweep.h`, `src/gaussian-average.cpp`, `src/gaussian-nodes.cpp`, `src/gaussian_joint.h`, `src/gaussian_reduced.h`, `src/jags-console.cpp`, `src/joint_gates.h`, `src/nested_intercepts.h`, `src/normal_sweep.h`, `src/reduced-sampler.cpp`, `src/row_updates.h`, `src/samplers.cpp` |
 
 ## Model and estimand of direct coefficient update
 
