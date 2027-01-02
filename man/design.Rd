@@ -111,6 +111,8 @@ Keep all input columns in \code{newdata} even for averaged factors.}
 \item{term}{A term label from \code{design$terms}, such as \code{"g"},
 \code{"x:g"} or \code{"intercept"}.}
 
+\item{designs}{A list of such records, of effects that add up.}
+
 \item{columns}{Names of the data columns, if known. A call that reads
 another name is refused.}
 

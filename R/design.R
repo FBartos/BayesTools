@@ -653,6 +653,7 @@ NULL
 #'   `"independent"`, or ordered `"cumulative"` and
 #'   `"cumulative_levels"`. See \code{\link{prior_ordered}}.
 #' @param design A design record returned by `bt_design()`.
+#' @param designs A list of such records, of effects that add up.
 #' @param newdata A data frame with the data columns in `design$inputs`. Extra
 #'   columns are ignored. Categorical labels must belong to the recorded levels.
 #'   A predictor-free design needs only the requested number of rows.

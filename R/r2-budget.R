@@ -693,7 +693,7 @@ bt_explained_variance <- function(design, coefficients, weights = NULL) {
   if (kernel != "exact") return(list(moment = moment))
   size <- sqrt(diag(moment))
   if (qr(sweep(moment, 2L, size, "/") / size, tol = 1e-12)$rank < ncol(X)) {
-    .r2_stop("The columns of ", term, " and the intercept are linearly dependent, so that they have no variance of their own.")
+    .r2_stop("The columns of ", term, " and the intercept are linearly dependent, so that they have no variance of their own. Use other contrasts or state a prior of this term.")
   }
   list(moment = moment, map = solve(chol(moment)))
 }
