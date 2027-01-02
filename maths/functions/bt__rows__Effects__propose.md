@@ -8,7 +8,7 @@
 | Function | `bt::rows::Effects::propose()` in [src/row_updates.h](../../src/row_updates.h) |
 | Refers to | [`.rows_code()`](dot-rows_code.md), [`bt::rows::Conditional::gaussian_rows()`](bt__rows__Conditional__gaussian_rows.md), [`bt::rows::Conditional::sum()`](bt__rows__Conditional__sum.md), [`bt::rows::Effects::approximate()`](bt__rows__Effects__approximate.md) |
 | Referred to by | [`bt::rows::Effects::approximate()`](bt__rows__Effects__approximate.md) |
-| Name also occurs in | `src/budget_sweep.h`, `src/gaussian-average.cpp`, `src/latent_rows.h`, `src/orbit.h`, `src/reduced-sampler.cpp`, `src/row_updates.h` |
+| Name also occurs in | `src/budget_sweep.h`, `src/gaussian-average.cpp`, `src/joint_gates.h`, `src/latent_rows.h`, `src/orbit.h`, `src/reduced-sampler.cpp`, `src/row_updates.h` |
 
 ## Model and estimand of a row gate outside the exact Gaussian block
 

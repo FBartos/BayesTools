@@ -8,7 +8,7 @@ Moves the sampled gate, fraction and innovations at a fixed label.
 | Function | `bt::GaussianAverage::propose()` in [src/gaussian-average.cpp](../../src/gaussian-average.cpp) |
 | Refers to | [`bt::GaussianAverage::evaluate()`](bt__GaussianAverage__evaluate.md), [`bt::GaussianAverage::scale()`](bt__GaussianAverage__scale.md) |
 | Referred to by | [`bt::GaussianAverage::evaluate()`](bt__GaussianAverage__evaluate.md), [`bt::GaussianAverage::scale()`](bt__GaussianAverage__scale.md), [`bt::GaussianAverage::update()`](bt__GaussianAverage__update.md) |
-| Name also occurs in | `src/budget_sweep.h`, `src/gaussian-average.cpp`, `src/latent_rows.h`, `src/orbit.h`, `src/reduced-sampler.cpp`, `src/row_updates.h` |
+| Name also occurs in | `src/budget_sweep.h`, `src/gaussian-average.cpp`, `src/joint_gates.h`, `src/latent_rows.h`, `src/orbit.h`, `src/reduced-sampler.cpp`, `src/row_updates.h` |
 
 ## Model and estimand of the component acceptance ratio
 

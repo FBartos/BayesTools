@@ -8,7 +8,7 @@ Supplies the regression or the scale likelihood.
 | Function | `bt::GaussianAverage::integrate()` in [src/gaussian-average.cpp](../../src/gaussian-average.cpp) |
 | Refers to | [`bt::GaussianClusters::integrate()`](bt__GaussianClusters__integrate.md) |
 | Referred to by | [`bt::GaussianAverage::cells()`](bt__GaussianAverage__cells.md), [`bt::GaussianAverage::full()`](bt__GaussianAverage__full.md), [`bt::GaussianAverage::loading()`](bt__GaussianAverage__loading.md), [`bt::GaussianAverage::scales()`](bt__GaussianAverage__scales.md) |
-| Name also occurs in | `.convolve_pair()`, `bt_gate_mean()`, `selection_model()`, `src/bt_allocation_conv.h`, `src/bt_bridge_core.h`, `src/gaussian-average.cpp`, `src/gaussian-nodes.cpp`, `src/gaussian_joint.h`, `src/group_quadrature.h`, `src/latent_rows.h`, `src/normal_sweep.h`, `src/reduced-sampler.cpp`, `src/row_families.h`, `src/samplers.cpp` |
+| Name also occurs in | `.convolve_pair()`, `bt_gate_mean()`, `selection_model()`, `src/bt_allocation_conv.h`, `src/bt_bridge_core.h`, `src/gaussian-average.cpp`, `src/gaussian-nodes.cpp`, `src/gaussian_joint.h`, `src/group_quadrature.h`, `src/joint_gates.h`, `src/latent_rows.h`, `src/normal_sweep.h`, `src/reduced-sampler.cpp`, `src/row_families.h`, `src/samplers.cpp` |
 
 ## Model and estimand of the partially integrated data
 

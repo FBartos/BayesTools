@@ -17,6 +17,7 @@
 #include "mode_jumps.h"
 #include "gaussian_average.h"
 #include "gaussian_joint.h"
+#include "joint_gates.h"
 #include "orbit.h"
 
 #include <algorithm>
@@ -1950,6 +1951,10 @@ std::vector<jags::Sampler*> ScopedPlanFactory::makeSamplers(
   if (plan_.effects) built.back().reset(follow_with_effect_moves(std::move(built.back()), *plan_.effects, graph));
   if (plan_.jumps) built.back().reset(follow_with_mode_jumps(std::move(built.back()), *plan_.jumps, graph));
   if (plan_.average) built.back().reset(follow_with_gaussian_average(std::move(built.back()), *plan_.average, graph));
+  if (plan_.joint_gates) {
+    if (built.empty()) throw std::runtime_error("Joint gates need a sampler in the data graph");
+    built.back() = std::make_unique<JointGates>(std::move(built.back()), *plan_.joint_gates, graph, nchain_);
+  }
   self->consumed_ = true;
   std::vector<jags::Sampler*> out;
   out.reserve(built.size());
