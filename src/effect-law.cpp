@@ -1,10 +1,11 @@
 // Normal approximations to the law of shared effects given their likelihood
-#include <R.h>
-#include <Rinternals.h>
-#include <BayesTools_cpp20.hpp>
 #include <algorithm>
 #include <cmath>
 #include <vector>
+#include <BayesTools_cpp20.hpp>
+#define R_NO_REMAP
+#include <R.h>
+#include <Rinternals.h>
 
 namespace {
 
