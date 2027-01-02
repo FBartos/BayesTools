@@ -1,4 +1,4 @@
-test_that("a switch in the location or the bounds of a prior prevents clustered jumps", {
+test_that("clustered jumps reject a switch in the location or the bounds of a prior", {
   y <- c(1.04, .81)
   sites <- list(branch = list(node = "branch", role = "branch", scale = 1),
                 delta = list(node = "delta", role = "coefficient", scale = 1),
@@ -21,12 +21,8 @@ test_that("a switch in the location or the bounds of a prior prevents clustered 
       }
     }", law), list(m = c(-1, .9), prob = c(.45, .55), y = y),
     list(mu = prior("normal", list(0, .1))), derived = c(label = "branch", d = "delta", e = "z"))
-    draws <- function(jumps) {
-      program <- bt_sampler_program(model, groups, sites, branches = 2L, jumps = jumps)
-      fit <- bt_fit(program, chains = 1L, adapt = 200L, burnin = 100L, sample = 60L, seed = 521783L, cores = 1L)
-      as.matrix(fit$execution$chains[[1L]])
-    }
-    expect_identical(draws(list(nodes = c("branch", "delta", "mu"), cluster = cluster)), draws(NULL), label = law)
+    program <- bt_sampler_program(model, groups, sites, branches = 2L, jumps = list(nodes = c("branch", "delta", "mu"), cluster = cluster))
+    expect_error(bt_fit(program, chains = 1L, adapt = 10L, burnin = 0L, sample = 10L, seed = 1L), "fixed location and fixed bounds", label = law)
   }
 })
 

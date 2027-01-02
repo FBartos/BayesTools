@@ -18,9 +18,9 @@ to $`\exp(0.9(\ell_c-\max_k\ell_k))`$.
 
 ## Derivation
 
-1. Count all cells. For unclustered binary gates that control only real slabs
-   and enter no prior of a parameter, start with the gate open. Count every
-   clustered state separately.
+1. Count all cells. For unclustered binary gates that have a fixed prior,
+   control only real slabs and enter no other prior, start with the gate
+   open. Count every clustered state separately.
    Exceeding `max_cells` or `max_fits` leaves the jump idle.
 2. Start a real coordinate at its fixed prior location when the prior declares
    one, otherwise at zero, and an interval at its midpoint. Fit each full cell with
