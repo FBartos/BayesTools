@@ -196,7 +196,7 @@ class ModeJumps {
   Vec cumulative_;
   bool built_ = false;
   bool usable_ = true;
-  bool moving_ = false;  // levels, a location or bounds depend on a sampled node
+  bool moving_ = false;  // levels, a location or bounds depend on a sampled node, or a switch beside clusters
 
   struct Point {
     double density = -inf;  // log density in the unbounded coordinates, without parameters out of the model
@@ -242,7 +242,8 @@ class ModeJumps {
   //'    Use the other samplers when one of these conditions fails.
   //' 4. The levels of a switch, the bounds of a prior and the location of an
   //'    unbounded normal, t, logistic or Laplace prior are read once for all chains.
-  //'    `build()` stops if one of them depends on a switch.
+  //'    `build()` stops if one of them depends on a switch. Beside clusters it also
+  //'    stops if the probabilities of a switch do.
   //'
   //' @section What must not change:
   //' An omitted sampled parent could change a fitted proposal between chains. The
@@ -1048,7 +1049,7 @@ private:
       cells *= static_cast<std::size_t>(levels_[s]);
       if (fits > max_fits || cells > max_cells) return;
     }
-    if (moving_) throw std::runtime_error("A jump needs switches with fixed levels and priors with a fixed location and fixed bounds. Declare this model without 'jumps'");
+    if (moving_) throw std::runtime_error("A jump needs switches with fixed levels (fixed probabilities beside clusters) and priors with a fixed location and fixed bounds. Declare this model without 'jumps'");
     Vec saved(view_->length());
     view_->getValue(saved, chain);
     Vec start(saved.size());
@@ -1125,6 +1126,8 @@ public:
       if (node->length() != 1 || !node->isDiscreteValued()) throw std::runtime_error("A jump needs discrete scalar switches");
       if (jags::isSupportFixed(node)) node->support(&lower, &upper, 1, 0);
       else moving_ = true;
+      // Beside clusters a state can lose its approximation. Single updates reach it if the switches are independent.
+      if (clusters_) for (const jags::Node* parent : node->parents()) moving_ = moving_ || !parent->isFixed();
       if (!std::isfinite(lower) || !std::isfinite(upper) || upper - lower > 1000.0) throw std::runtime_error("A jump needs switches with few levels");
       switches_.push_back(node);
       switch_at_.push_back(at);

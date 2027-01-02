@@ -27,7 +27,8 @@ innovations and fixed values. Only active parameters can affect it.
    Use the other samplers when one of these conditions fails.
 4. The levels of a switch, the bounds of a prior and the location of an
    unbounded normal, t, logistic or Laplace prior are read once for all chains.
-   `build()` stops if one of them depends on a switch.
+   `build()` stops if one of them depends on a switch. Beside clusters it also
+   stops if the probabilities of a switch do.
 
 ## What must not change
 

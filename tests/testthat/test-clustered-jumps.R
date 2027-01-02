@@ -1,6 +1,7 @@
-test_that("clustered jumps reject a switch in the location or the bounds of a prior", {
+test_that("clustered jumps reject dependent switches and a switch in the location or the bounds of a prior", {
   y <- c(1.04, .81)
   sites <- list(branch = list(node = "branch", role = "branch", scale = 1),
+                open = list(node = "open", role = "indicator", scale = 1),
                 delta = list(node = "delta", role = "coefficient", scale = 1),
                 z = list(node = "z", role = "innovation", scale = 1),
                 mu = list(node = "mu", role = "coefficient", scale = 1))
@@ -8,21 +9,23 @@ test_that("clustered jumps reject a switch in the location or the bounds of a pr
                  list(method = "FactorSlice", nodes = c("mu", "delta", "z")))
   cluster <- list(innovations = "z", group = c(1L, 1L), y = y, se = c(.2, .2), sign = 1,
                   branch = "branch", loading = "a", mean = "loc[]", precision = "prec[]")
-  for (law in c("dnorm(m[branch], 1)", "dunif(m[branch], 2)")) {
+  cases <- list(c("dnorm(m[branch], 1)", ".5"), c("dunif(m[branch], 2)", ".5"), c("dnorm(m[1], 1)", "step(branch - 1.5)"))
+  for (case in cases) {
     model <- bt_model(sprintf("model {
       branch ~ dcat(prob[])
       delta ~ %s
+      open ~ dbern(%s)
       z ~ dnorm(0, 1)
       a <- 0.15
       for (i in 1:2) {
-        loc[i] <- mu + pow(delta, 2) + a * z
+        loc[i] <- mu + open * pow(delta, 2) + a * z
         prec[i] <- 25
         y[i] ~ dnorm(loc[i], prec[i])
       }
-    }", law), list(m = c(-1, .9), prob = c(.45, .55), y = y),
+    }", case[1L], case[2L]), list(m = c(-1, .9), prob = c(.45, .55), y = y),
     list(mu = prior("normal", list(0, .1))), derived = c(label = "branch", d = "delta", e = "z"))
-    program <- bt_sampler_program(model, groups, sites, branches = 2L, jumps = list(nodes = c("branch", "delta", "mu"), cluster = cluster))
-    expect_error(bt_fit(program, chains = 1L, adapt = 10L, burnin = 0L, sample = 10L, seed = 1L), "fixed location and fixed bounds", label = law)
+    program <- bt_sampler_program(model, groups, sites, branches = 2L, jumps = list(nodes = c("branch", "open", "delta", "mu"), cluster = cluster))
+    expect_error(bt_fit(program, chains = 1L, adapt = 10L, burnin = 0L, sample = 10L, seed = 1L), "fixed probabilities beside clusters", label = paste(case, collapse = ", "))
   }
 })
 
