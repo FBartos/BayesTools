@@ -8,7 +8,7 @@ Tasks zero, one and two find modes, draw innovations and score them.
 | Function | `bt::rows::Effects::approximate()` in [src/row_updates.h](../../src/row_updates.h) |
 | Refers to | [`bt::rows::Effects::propose()`](bt__rows__Effects__propose.md), [`bt::rows::Effects::update()`](bt__rows__Effects__update.md) |
 | Referred to by | [`bt::rows::Effects::propose()`](bt__rows__Effects__propose.md) |
-| Name also occurs in | `src/gaussian_joint.h`, `src/latent_rows.h`, `src/log_gamma_mixture.h`, `src/polya_gamma.h`, `src/reduced-sampler.cpp`, `src/row_updates.h` |
+| Name also occurs in | `src/gaussian_joint.h`, `src/joint_gates.h`, `src/latent_rows.h`, `src/log_gamma_mixture.h`, `src/polya_gamma.h`, `src/reduced-sampler.cpp`, `src/row_updates.h` |
 
 ## Model and estimand of the innovation proposal ratio
 

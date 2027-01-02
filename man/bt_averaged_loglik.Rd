@@ -22,7 +22,8 @@ because the first nodes follow these powers.}
 \value{
 A list with \code{values}, a matrix of log averages with one row per draw and one column per
 likelihood, and \code{error}, a matrix of their standard errors, or zeros for one effect. A likelihood that is zero at all
-nodes has the log average \code{-Inf}, as the positive part of a mean that is always negative.
+nodes has the log average \code{-Inf}, as the positive part of a mean that is always negative. The approximation has to
+place nodes where the likelihood is positive.
 }
 \description{
 Integrate shared standard normal effects out of a likelihood at each posterior draw.

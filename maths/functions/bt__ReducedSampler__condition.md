@@ -6,7 +6,7 @@
 | Function | `bt::ReducedSampler::condition()` in [src/reduced-sampler.cpp](../../src/reduced-sampler.cpp) |
 | Refers to | [`bt::reduced::reduce()`](bt__reduced__reduce.md), [`bt::reduced::weigh()`](bt__reduced__weigh.md) |
 | Referred to by | none |
-| Name also occurs in | `bt_gate_sum()`, `selection_model()`, `src/gaussian-average.cpp`, `src/gaussian-nodes.cpp`, `src/gaussian_joint.h`, `src/mode-jumps.cpp`, `src/reduced-sampler.cpp`, `src/row_updates.h`, `src/samplers.cpp` |
+| Name also occurs in | `bt_gate_sum()`, `selection_model()`, `src/gaussian-average.cpp`, `src/gaussian-nodes.cpp`, `src/gaussian_joint.h`, `src/joint_gates.h`, `src/mode-jumps.cpp`, `src/reduced-sampler.cpp`, `src/row_updates.h`, `src/samplers.cpp` |
 
 ## Model and estimand of working Gaussian reduction
 

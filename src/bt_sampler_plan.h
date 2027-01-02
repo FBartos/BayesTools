@@ -627,11 +627,23 @@ struct AveragePlan {
   NodeRef mean, precision;
 };
 
+// Gated coefficients, their Bernoulli switches and standard-normal
+// innovations. Only the rows of the surrogate likelihood are independent.
+struct JointGatePlan {
+  std::vector<jags::StochasticNode*> nodes;
+  std::vector<int> sizes, membership, labels;
+  std::vector<double> X, y, se, cuts;
+  double sign = 1.0;
+  NodeRef mean, precision, branch;
+  std::vector<NodeRef> weights, loadings;
+};
+
 struct ResolvedPlan {
   std::vector<ResolvedGroup> groups;
   std::shared_ptr<EffectPlanData> effects;
   std::shared_ptr<JumpPlanData> jumps;
   std::shared_ptr<AveragePlan> average;
+  std::shared_ptr<JointGatePlan> joint_gates;
 };
 
 }  // namespace bt

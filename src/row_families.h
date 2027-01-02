@@ -198,8 +198,9 @@ inline double inflated(double y, double zero, double own, const Probability& ext
   return top + std::log1p(std::exp(std::min(extra.yes, other) - top));
 }
 // See bt::rows::log_density() for the likelihood and constants.
-inline double hurdle(double y, double zero, double own, const Probability& none) {
-  return y > 0. ? none.no + own - log_complement(-zero) : none.yes;
+inline double hurdle(double y, double zero, double own, double m, const Probability& none) {
+  // The probability of a count is the mean if the mean is tiny, also below the smallest double.
+  return y > 0. ? none.no + own - (zero < -1e-290 ? log_complement(-zero) : m) : none.yes;
 }
 
 // log(F(high) - F(low)) of the logistic or normal distribution function
@@ -342,12 +343,12 @@ inline double log_density(const Data& d, std::size_t i, const double* x) {
       log_rising(phi.value, d.size[i]);
   }
   case Law::kZeroInflatedPoisson: return inflated(y, log_poisson(0., x[0]), log_poisson(y, x[0]), Probability(x[1], d.link_of(1)));
-  case Law::kHurdlePoisson: return hurdle(y, log_poisson(0., x[0]), log_poisson(y, x[0]), Probability(x[1], d.link_of(1)));
+  case Law::kHurdlePoisson: return hurdle(y, log_poisson(0., x[0]), log_poisson(y, x[0]), x[0], Probability(x[1], d.link_of(1)));
   case Law::kZeroInflatedNegBinomial: case Law::kHurdleNegBinomial: {
     const Positive shape(x[1], d.link_of(1));
     const Probability extra(x[2], d.link_of(2));
     const double zero = log_negbinomial(0., x[0], shape), own = y > 0. ? log_negbinomial(y, x[0], shape) : zero;
-    return d.law == Law::kHurdleNegBinomial ? hurdle(y, zero, own, extra) : inflated(y, zero, own, extra);
+    return d.law == Law::kHurdleNegBinomial ? hurdle(y, zero, own, x[0], extra) : inflated(y, zero, own, extra);
   }
   case Law::kCloglog: {
     const double rate = std::exp(x[0]);
