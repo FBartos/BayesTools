@@ -41,6 +41,8 @@ test_that("points and undefined values have their probabilities", {
   expect_error(bt_derived_law(function(x) rep(NaN, nrow(x)), laws), class = "BayesTools_linear_target_unavailable")
   nodes <- attr(law, "nodes")
   expect_equal(sum(nodes$mass), 1)
+  expect_equal(nodes$value[nodes$atom], -1)
+  expect_equal(sum(nodes$mass[nodes$atom]), .5)
 })
 
 test_that("a quantity that turns along every coordinate has the density of its draws", {

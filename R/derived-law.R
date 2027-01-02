@@ -84,7 +84,8 @@ NULL
 #' @returns A function of thresholds. It returns a list with the `density` of the
 #'   continuous part, the probabilities `below` and `above`, the probability `atom` of
 #'   the threshold itself and the `error` of the density. Its attribute
-#'   `nodes` has representative values of the quantity with their `mass`.
+#'   `nodes` has representative values of the quantity with their `mass`, where `atom`
+#'   marks the points of the prior.
 #' @seealso [bt_random_coefficients()], [bt_program_law()]
 #' @examples
 #' sd <- prior("normal", list(0, 1), list(0, Inf))
@@ -127,7 +128,8 @@ bt_derived_law <- function(value, laws, states = NULL, draws = 16384L) {
     }, numeric(5L))
     stats::setNames(lapply(1:5, function(i) out[i, ]), c("density", "below", "above", "atom", "error"))
   }, nodes = data.frame(value = unlist(lapply(parts, `[[`, "values")),
-                        mass = rep(mass, lengths(lapply(parts, `[[`, "values"))) / rep(lengths(lapply(parts, `[[`, "values")), lengths(lapply(parts, `[[`, "values")))))
+                        mass = rep(mass / lengths(lapply(parts, `[[`, "values")), lengths(lapply(parts, `[[`, "values"))),
+                        atom = rep(vapply(parts, function(part) is.null(part$lines), NA), lengths(lapply(parts, `[[`, "values")))))
 }
 
 # The components of a prior with their probabilities

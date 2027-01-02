@@ -460,15 +460,17 @@ bt_term_label <- function(id) {
 .design_moments <- function(x, weights = NULL) {
 
   columns <- stats::setNames(seq_len(ncol(x)), colnames(x))
+  # A mean that only rounding moves from zero would make the original units of a centered predictor differ
+  exact <- function(mean, x) if (isTRUE(abs(mean) <= 4 * .Machine$double.eps * max(abs(x)))) 0 else mean
   if (is.null(weights)) {
-    return(list(means = vapply(columns, function(j) mean(x[, j]), numeric(1)),
+    return(list(means = vapply(columns, function(j) exact(mean(x[, j]), x[, j]), numeric(1)),
                 sds = vapply(columns, function(j) stats::sd(x[, j]), numeric(1))))
   }
   n <- sum(weights)
   keep <- weights > 0
   means <- vapply(columns, function(j) {
     if (all(x[keep, j] == x[keep, j][1L])) return(as.numeric(x[keep, j][1L]))
-    stats::weighted.mean(x[, j], weights)
+    exact(stats::weighted.mean(x[, j], weights), x[keep, j])
   }, numeric(1))
   sds <- vapply(columns, function(j) {
     if (n <= 1) return(NA_real_)

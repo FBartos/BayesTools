@@ -367,3 +367,12 @@ test_that("the added terms of original units name their sources", {
   expect_null(added(~ x:z, rows = rows))
   expect_identical(unname(bt_design(~ x, rows)$center), 0)
 })
+
+test_that("a predictor with the mean zero up to rounding has the same original units", {
+  data <- data.frame(x = seq(-1, 1, length.out = 12L))
+  for (weights in list(NULL, rep(1, 12L))) {
+    design <- bt_design(~ x, data, prefix = "mu", weights = weights)
+    expect_identical(unname(design$means), 0)
+    expect_identical(unname(bt_original_design(design, data)$basis[1L, 2L]), 0)
+  }
+})

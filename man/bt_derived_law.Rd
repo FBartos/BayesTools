@@ -34,7 +34,7 @@ in its columns that selects the rows to condition on.}
 A function of thresholds. It returns a list with the \code{density} of the
 continuous part, the probabilities \code{below} and \code{above}, the probability \code{atom} of
 the threshold itself and the \code{error} of the density. Its attribute
-\code{nodes} has representative values of the quantity with their \code{mass}.
+\code{nodes} has representative values of the quantity with their \code{mass}, where \code{atom} marks the points of the prior.
 }
 \description{
 Compute the prior density and probabilities of a function of independent
