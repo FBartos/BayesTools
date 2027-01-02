@@ -1,4 +1,4 @@
-# BayesTools 1.0.0.9027
+# BayesTools 1.0.0.9028
 
 - Refit analyses with the matching BayesTools and RoBMA releases.
 - Run parallel chains in threads instead of new R processes.
@@ -67,6 +67,7 @@
 - Estimate the density of posterior draws at a point with `bt_draws_log_density()` and its ratio to the exact prior density with `bt_density_ratio()`.
 - Add the `betaprime` prior distribution.
 - Select gated, factor, indicator and R-squared budget samplers when fitting a declared model.
+- Propose a model and its cluster effects together with `bt_sampler_program()`.
 - Add `bt_model_add_monitors()`, `bt_reflect_kde()`, `bt_beta_product_log_pdf()`, `bt_ordinate_plan()`, and shared quadrature/boundary helpers, and expose a versioned C++20 native API (`BayesTools_api.h`) for downstream packages.
 
 - Evaluate bridge evidence directly from continuous posterior draws with a full log density.

@@ -6,7 +6,7 @@
 | Function | `bt::ReducedSampler::Factor::norms()` in [src/reduced-sampler.cpp](../../src/reduced-sampler.cpp) |
 | Refers to | none |
 | Referred to by | none |
-| Name also occurs in | `src/reduced-sampler.cpp` |
+| Name also occurs in | `src/effect-moves.cpp`, `src/reduced-sampler.cpp` |
 
 ## Model and estimand of marginal relative standard deviations
 

@@ -6,7 +6,7 @@
 | Function | `bt::ReducedSampler::read()` in [src/reduced-sampler.cpp](../../src/reduced-sampler.cpp) |
 | Refers to | [`bt::ReducedSampler::decode()`](bt__ReducedSampler__decode.md), [`bt_gaussian_sampler()`](bt_gaussian_sampler.md) |
 | Referred to by | [`bt::ReducedSampler::write()`](bt__ReducedSampler__write.md) |
-| Name also occurs in | `bt_structured_draws()`, `inst/include/BayesTools_cpp20.hpp`, `src/bt_sampler_plan.h`, `src/effect-moves.cpp`, `src/gaussian-average.cpp`, `src/gaussian_reduced.h`, `src/joint_gates.h`, `src/orbit.h`, `src/reduced-sampler.cpp`, `src/row_families.h`, `src/samplers.cpp` |
+| Name also occurs in | `bt_structured_draws()`, `inst/include/BayesTools_cpp20.hpp`, `src/bt_sampler_plan.h`, `src/effect-moves.cpp`, `src/gaussian-average.cpp`, `src/gaussian_reduced.h`, `src/joint_gates.h`, `src/mode-jumps.cpp`, `src/orbit.h`, `src/reduced-sampler.cpp`, `src/row_families.h`, `src/samplers.cpp` |
 
 ## Model and estimand of initial state of a Gaussian sweep
 
