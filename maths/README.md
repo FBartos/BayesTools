@@ -163,12 +163,6 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | [`bt_model_inclusion()`](functions/bt_model_inclusion.md) | Prior inclusion of the gates of a model |
 | [`bt_gate_dilution()`](functions/bt_gate_dilution.md) | Determinant dilution by predictor group |
 
-## R/gaussian-average.R
-
-| Name | Computes |
-| --- | --- |
-| [`.gaussian_average_plan()`](functions/dot-gaussian_average_plan.md) | Binding the Gaussian part of a mixture |
-
 ## R/gaussian-ordinate.R
 
 | Name | Computes |

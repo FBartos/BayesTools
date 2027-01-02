@@ -55,4 +55,5 @@ None recorded
 
 ## Checks
 
-`tests/testthat/test-gaussian-average.R` and `maths/checks/gaussian-average.py`.
+`maths/checks/gaussian-average.py` checks the determinant and quadratic.
+RoBMA's `tests/testthat/test-gaussian-average.R` checks a shared factor in a six-switch draw.

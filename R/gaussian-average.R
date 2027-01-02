@@ -1,35 +1,5 @@
-# The caller supplies the whitened likelihood and binds it to a fixed
-# layout of scalar sites. Check the layout before compiling the graph.
-# The sampler also checks the actual priors and compares changes in the
-# declared Gaussian likelihood with changes on the graph.
-# MODEL AND ESTIMAND: ask the maintainer before changing them.
-# Record the decision in BayesToolsVerse (.agents/decisions/).
-#' Binding the Gaussian part of a mixture
-#'
-#' Validates the row basis and the ordering of scalar graph sites.
-#'
-#' @section Model and estimand of the Gaussian declaration:
-#' Conditional on the Gaussian labels of a nine-branch mixture, rows
-#' have a gated linear predictor, optional positive slope and Gaussian group
-#' innovations. The plan describes the same observations as the fitted graph.
-#'
-#' @section Derivation:
-#' 1. Read the response, `p` fixed columns and two slope columns of
-#'    `design`. Its remaining columns give one or two sets of loadings.
-#' 2. With `q` coefficients per group, count `q` innovations for each
-#'    group and each parent. A nested group must have one parent.
-#' 3. Align `nodes` with the branch, slope, slab, gate, SD, shape and
-#'    innovation sites. Check zero spikes and the switches of split scales.
-#'
-#' @section What must not change:
-#' The caller owns the transformed likelihood and prior families. Dormant slabs are still graph nodes.
-#'
-#' @section Decisions:
-#' None recorded
-#'
-#' @section Checks:
-#' `tests/testthat/test-gaussian-average.R` and `maths/checks/gaussian-average.py`.
-#' @noRd
+# Check the row layout and scalar site order before compilation.
+# The sampler checks the graph priors and the change in log likelihood.
 .gaussian_average_plan <- function(x, model, sites, branches) {
   types <- c("fixed", "correlation", "nested", "cluster", "split", "diagonal")
   if (!is.list(x) || !is.character(x$type) || length(x$type) != 1L || !x$type %in% types ||

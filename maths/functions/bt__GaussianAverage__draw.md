@@ -30,4 +30,4 @@ None recorded
 
 ## Checks
 
-`tests/testthat/test-gaussian-average.R` and `maths/checks/gaussian-average.py`.
+RoBMA's `tests/testthat/test-gaussian-average.R` checks the branch and inclusion probabilities.

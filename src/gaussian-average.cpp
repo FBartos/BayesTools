@@ -56,7 +56,7 @@ double dot(const V& x, const V& y) {
 //' None recorded
 //'
 //' @section Checks:
-//' `tests/testthat/test-gaussian-average.R` and `maths/checks/gaussian-average.py`.
+//' `tests/testthat/test-gaussian-average.R`.
 //' @noRd
 double tail(double t) {
   return budget::log_half_moment(0, t) + std::log(std::sqrt(2. / 3.14159265358979323846));
@@ -87,7 +87,7 @@ double tail(double t) {
 //' None recorded
 //'
 //' @section Checks:
-//' `tests/testthat/test-gaussian-average.R` and `maths/checks/gaussian-average.py`.
+//' RoBMA's `tests/testthat/test-gaussian-average.R` checks the slope means.
 //' @noRd
 double positive(double t, RNG& r) {
   if (t >= 0.) {
@@ -130,7 +130,7 @@ struct Cell {
   //' None recorded
   //'
   //' @section Checks:
-  //' `tests/testthat/test-gaussian-average.R` and `maths/checks/gaussian-average.py`.
+  //' `tests/testthat/test-gaussian-average.R`.
   //' @noRd
   V backsolve(V rhs) const {
     int k = active.size();
@@ -195,7 +195,7 @@ class GaussianAverage : public jags::Sampler {
   //' None recorded
   //'
   //' @section Checks:
-  //' `tests/testthat/test-gaussian-average.R` and `maths/checks/gaussian-average.py`.
+  //' RoBMA's `tests/testthat/test-gaussian-average.R` fits a diagonal model with the graph likelihood check.
   //' @noRd
   void refresh(unsigned chain) {
     if (type != AveragePlan::Diagonal) return;
@@ -229,7 +229,7 @@ class GaussianAverage : public jags::Sampler {
   //' None recorded
   //'
   //' @section Checks:
-  //' `tests/testthat/test-gaussian-average.R` and `maths/checks/gaussian-average.py`.
+  //' RoBMA's `tests/testthat/test-gaussian-average.R` checks split variance inclusion.
   //' @noRd
   double share(double value) const { return type == AveragePlan::SplitCluster ? 1. - value : value; }
   // Likelihood at x with innovations 0..last-1 integrated. Whitening within the
@@ -262,7 +262,7 @@ class GaussianAverage : public jags::Sampler {
   //' None recorded
   //'
   //' @section Checks:
-  //' `tests/testthat/test-gaussian-average.R` and `maths/checks/gaussian-average.py`.
+  //' `maths/checks/gaussian-average.py` and RoBMA's `tests/testthat/test-gaussian-average.R`.
   //' @noRd
   GaussianJointData integrate(const V& x, int on, const V* beta, int last, const V* extra = nullptr) {
     double b = 0.;
@@ -320,7 +320,7 @@ class GaussianAverage : public jags::Sampler {
   //' None recorded
   //'
   //' @section Checks:
-  //' `tests/testthat/test-gaussian-average.R` and `maths/checks/gaussian-average.py`.
+  //' RoBMA's `tests/testthat/test-gaussian-average.R` checks the integrated Gaussian mixture.
   //' @noRd
   V row_quadratic(const GaussianJointData& d) const {
     int off = D * (D + 1) / 2;
@@ -365,7 +365,7 @@ class GaussianAverage : public jags::Sampler {
   //' None recorded
   //'
   //' @section Checks:
-  //' `tests/testthat/test-gaussian-average.R` and `maths/checks/gaussian-average.py`.
+  //' `maths/checks/gaussian-average.py` and RoBMA's `tests/testthat/test-gaussian-average.R`.
   //' @noRd
   V loading(const V& x, int on) const {
     if (type == AveragePlan::Nested) {
@@ -417,7 +417,8 @@ class GaussianAverage : public jags::Sampler {
   //' None recorded
   //'
   //' @section Checks:
-  //' `tests/testthat/test-gaussian-average.R` and `maths/checks/gaussian-average.py`.
+  //' `maths/checks/gaussian-average.py` checks the determinant and quadratic.
+  //' RoBMA's `tests/testthat/test-gaussian-average.R` checks a shared factor in a six-switch draw.
   //' @noRd
   void cells(std::vector<Cell>& all, const V& x, int on, int vary, int fixed, const double* lambda) {
     auto d = integrate(x, on, nullptr, Q);
@@ -519,7 +520,7 @@ class GaussianAverage : public jags::Sampler {
   //' None recorded
   //'
   //' @section Checks:
-  //' `tests/testthat/test-gaussian-average.R` and `maths/checks/gaussian-average.py`.
+  //' `tests/testthat/test-gaussian-average.R` and RoBMA's `tests/testthat/test-gaussian-average.R`.
   //' @noRd
   double choose(const std::vector<Cell>& all, const double* lambda, std::vector<Pick>& out) const {
     double mx = neg;
@@ -561,7 +562,7 @@ class GaussianAverage : public jags::Sampler {
   //' None recorded
   //'
   //' @section Checks:
-  //' `tests/testthat/test-gaussian-average.R` and `maths/checks/gaussian-average.py`.
+  //' RoBMA's `tests/testthat/test-gaussian-average.R` checks the branch and inclusion probabilities.
   //' @noRd
   Pick draw(const std::vector<Pick>& out, double logsum, RNG& r) const {
     double u = r.uniform();
@@ -596,7 +597,7 @@ class GaussianAverage : public jags::Sampler {
   //' None recorded
   //'
   //' @section Checks:
-  //' `tests/testthat/test-gaussian-average.R` and `maths/checks/gaussian-average.py`.
+  //' RoBMA's `tests/testthat/test-gaussian-average.R` checks the posterior coefficient means.
   //' @noRd
   V coefficients(V& x, const Cell& c, int b, RNG& r) const {
     V beta(D);
@@ -653,7 +654,7 @@ class GaussianAverage : public jags::Sampler {
   //' None recorded
   //'
   //' @section Checks:
-  //' `tests/testthat/test-gaussian-average.R` and `maths/checks/gaussian-average.py`.
+  //' RoBMA's `tests/testthat/test-gaussian-average.R` checks the two-arm model.
   //' @noRd
   void scales(V& x, const V& beta, RNG& r) {
     // When all variance gates are closed the unobserved values have
@@ -732,7 +733,7 @@ class GaussianAverage : public jags::Sampler {
   //' None recorded
   //'
   //' @section Checks:
-  //' `tests/testthat/test-gaussian-average.R` and `maths/checks/gaussian-average.py`.
+  //' RoBMA's `tests/testthat/test-gaussian-average.R` checks the difference between two restored innovations.
   //' @noRd
   void restore(V& x, const V& beta, RNG& r) {
     V drawn(n), zero(n), z(std::max(groups, parents));
@@ -768,7 +769,7 @@ class GaussianAverage : public jags::Sampler {
   //' None recorded
   //'
   //' @section Checks:
-  //' `tests/testthat/test-gaussian-average.R` and `maths/checks/gaussian-average.py`.
+  //' `tests/testthat/test-gaussian-average.R`.
   //' @noRd
   double full(const V& x) {
     V beta(D);
@@ -819,7 +820,7 @@ class GaussianAverage : public jags::Sampler {
   //' None recorded
   //'
   //' @section Checks:
-  //' `tests/testthat/test-gaussian-average.R` and `maths/checks/gaussian-average.py`.
+  //' `maths/checks/gaussian-average.py` and RoBMA's `tests/testthat/test-gaussian-average.R`.
   //' @noRd
   double evaluate(V& x, unsigned chain, RNG& rng, bool draw, const V& w) {
     double r = share(x[1]);
@@ -900,7 +901,7 @@ class GaussianAverage : public jags::Sampler {
   //' None recorded
   //'
   //' @section Checks:
-  //' `tests/testthat/test-gaussian-average.R` and `maths/checks/gaussian-average.py`.
+  //' `maths/checks/gaussian-average.py` and RoBMA's `tests/testthat/test-gaussian-average.R`.
   //' @noRd
   double scale(const V& x) const {
     double r = share(x[1]);
@@ -935,7 +936,7 @@ class GaussianAverage : public jags::Sampler {
   //' None recorded
   //'
   //' @section Checks:
-  //' `tests/testthat/test-gaussian-average.R` and `maths/checks/gaussian-average.py`.
+  //' `maths/checks/gaussian-average.py` and RoBMA's `tests/testthat/test-gaussian-average.R`.
   //' @noRd
   void propose(unsigned chain, RNG& rng, int label) {
     V old(groups + 3), w;
@@ -1122,7 +1123,7 @@ class GaussianAverage : public jags::Sampler {
   //' None recorded
   //'
   //' @section Checks:
-  //' `tests/testthat/test-gaussian-average.R` and `maths/checks/gaussian-average.py`.
+  //' RoBMA's `tests/testthat/test-gaussian-average.R` checks a shared factor in a six-switch draw.
   //' @noRd
   void update(unsigned int chain, RNG* rng) override try {
     base->update(chain, rng);

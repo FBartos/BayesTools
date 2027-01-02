@@ -36,4 +36,4 @@ None recorded
 
 ## Checks
 
-`tests/testthat/test-gaussian-average.R` and `maths/checks/gaussian-average.py`.
+`maths/checks/gaussian-average.py` and RoBMA's `tests/testthat/test-gaussian-average.R`.
