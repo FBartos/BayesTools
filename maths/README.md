@@ -96,6 +96,7 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | Name | Computes |
 | --- | --- |
 | [`bt_deleted_loglik()`](functions/bt_deleted_loglik.md) | Density of an observation given the others with the same effect |
+| [`bt_effect_loglik()`](functions/bt_effect_loglik.md) | Likelihood of rows as a function of effects |
 
 ## R/density-ratio.R
 
@@ -131,10 +132,18 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | [`.design_matrix()`](functions/dot-design_matrix.md) | Product columns and averages over factor levels |
 | [`.design_moments()`](functions/dot-design_moments.md) | Training means and sample standard deviations |
 | [`bt_design()`](functions/bt_design.md) | Training basis for a regression predictor |
+| [`bt_design_rounding()`](functions/bt_design_rounding.md) | Rounding error of a design matrix |
 | [`bt_grid()`](functions/bt_grid.md) | Reference rows for a term |
 | [`bt_basis()`](functions/bt_basis.md) | Coefficients in original predictor units |
 | [`bt_reference_zero()`](functions/bt_reference_zero.md) | Reference effects fixed by missing terms |
 | [`bt_original_design()`](functions/bt_original_design.md) | Completion of the original predictor basis |
+
+## R/effect-law.R
+
+| Name | Computes |
+| --- | --- |
+| [`bt_effect_law()`](functions/bt_effect_law.md) | Normal law of shared effects given a likelihood |
+| [`bt_normal_effects()`](functions/bt_normal_effects.md) | Likelihood of normal rows and the law of their effects |
 
 ## R/evidence.R
 

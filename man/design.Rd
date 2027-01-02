@@ -6,6 +6,7 @@
 \alias{design}
 \alias{bt_design_at}
 \alias{bt_design_levels}
+\alias{bt_design_rounding}
 \alias{bt_grid}
 \alias{bt_basis}
 \alias{bt_original_design}
@@ -34,6 +35,8 @@ bt_design(
 bt_design_at(design, newdata, average = character())
 
 bt_design_levels(design, newdata)
+
+bt_design_rounding(design, newdata)
 
 bt_grid(design, term)
 
@@ -148,6 +151,7 @@ basis for each categorical axis of each term. R-coded designs retain
 \code{raw_column_names} and the promoted indicator axes in \code{promoted}.
 
 \code{bt_design_at()} returns a numeric matrix in the same column order.
+\code{bt_design_rounding()} returns a matrix of bounds of the rounding error of these entries.
 \code{bt_design_levels()} returns a data frame with the levels of the categorical
 predictors at each row of \code{newdata}, including those that are calls. A value
 without a level in the training data is missing, but an unknown label of a
@@ -298,4 +302,5 @@ bt_design_at(curve, data.frame(x = 4))
 groups <- bt_design(~ cut(x, c(0, 4, 8)), d)
 bt_design_levels(groups, data.frame(x = c(2, 6, 10)))
 all.equal(raw$matrix \%*\% bt_basis(design), design$matrix)
+max(bt_design_rounding(design, d))
 }

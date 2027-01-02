@@ -7,7 +7,7 @@ Freezes the axes used in prediction and the coefficient map [`bt_basis()`](bt_ba
 | --- | --- |
 | Function | `bt_design()` in [R/design.R](../../R/design.R) |
 | Refers to | [`.design_codes()`](dot-design_codes.md), [`.design_matrix()`](dot-design_matrix.md), [`.design_moments()`](dot-design_moments.md), [`.r_coding()`](dot-r_coding.md), [`.smooth_basis()`](dot-smooth_basis.md), [`bt_basis()`](bt_basis.md) |
-| Referred to by | [`.design_codes()`](dot-design_codes.md), [`.design_matrix()`](dot-design_matrix.md), [`.design_moments()`](dot-design_moments.md), [`.r_coding()`](dot-r_coding.md), [`.transform_bind()`](dot-transform_bind.md), [`bt_explained_variance()`](bt_explained_variance.md), [`bt_term_cells()`](bt_term_cells.md), [`bt_total_budget()`](bt_total_budget.md) |
+| Referred to by | [`.design_codes()`](dot-design_codes.md), [`.design_matrix()`](dot-design_matrix.md), [`.design_moments()`](dot-design_moments.md), [`.r_coding()`](dot-r_coding.md), [`.transform_bind()`](dot-transform_bind.md), [`bt_design_rounding()`](bt_design_rounding.md), [`bt_explained_variance()`](bt_explained_variance.md), [`bt_term_cells()`](bt_term_cells.md), [`bt_total_budget()`](bt_total_budget.md) |
 | Name also occurs in | `.design_build()`, `.design_check()`, `.join_designs()` |
 
 ## Model and estimand of the fitted design

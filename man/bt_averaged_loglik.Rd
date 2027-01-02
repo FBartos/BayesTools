@@ -4,11 +4,11 @@
 \alias{bt_averaged_loglik}
 \title{Average a likelihood over normal effects}
 \usage{
-bt_averaged_loglik(log_lik, residual, loadings, weights = NULL)
+bt_averaged_loglik(log_lik, residual, loadings, weights = NULL, search = TRUE)
 }
 \arguments{
 \item{log_lik}{A function of \code{z} and \code{draw} that returns log-likelihoods: a vector, or a matrix with
-one column per likelihood. Row \code{k} has the likelihood of draw \code{draw[k]} if its effects are \code{z[k, ]}.}
+one column per likelihood. Row \code{k} has the likelihood of draw \code{draw[k]} if its effects are \code{z[k, ]}. It is called with any number of rows, also with one.}
 
 \item{residual}{Draws by rows: outcomes minus their means without the effects, divided by their SDs.}
 
@@ -17,11 +17,15 @@ of a row with an effect, divided by the SD of the row.}
 
 \item{weights}{Likelihood powers of the rows, one by default. A matrix has one column of powers per likelihood, for example
 with zeros for the rows that a likelihood lacks. Supply it if the likelihoods have different rows and there are several effects,
-because the first nodes follow these powers.}
+because the first nodes follow these powers. Columns after the ones of the likelihoods describe further regions in which a likelihood can be large.
+Likelihoods without a column use the first one.}
+
+\item{search}{Whether to look for separate peaks of the likelihood, for all draws or each of them. \code{FALSE} saves time if it has one peak, for example because it is log-concave.}
 }
 \value{
 A list with \code{values}, a matrix of log averages with one row per draw and one column per
-likelihood, and \code{error}, a matrix of their standard errors, or zeros for one effect. A likelihood that is zero at all
+likelihood, and \code{error}, a matrix of their standard errors, or for one effect half of the difference between
+the averages over the even and the odd nodes. A likelihood that is zero at all
 nodes has the log average \code{-Inf}, as the positive part of a mean that is always negative. The approximation has to
 place nodes where the likelihood is positive.
 }
@@ -31,20 +35,31 @@ Leave-one-out scores of models with random effects use these averages.
 }
 \details{
 \code{residual}, \code{loadings} and \code{weights} describe a normal approximation to the likelihood. They only place the nodes of the
-numerical integration, so the likelihood can have any form. The approximation should have the location and width of the
+numerical integration, so the likelihood can have any form. The rows must include every effect that the likelihood depends on, if needed
+with the weight zero. The approximation should have the location and width of the
 likelihood as a function of the effects. Multiply correlated rows by the inverse of a Cholesky factor of their covariance first.
 Likelihoods in several columns share the nodes, for example with and without some of the rows.
 
 One effect uses the trapezoidal rule. Its step resolves normal densities and probabilities of every row, and the nodes
-extend until the integrand is negligible. Several effects use a lattice of up to 4096 points,
-and \code{error} is the standard error of each log average. Only effects that change the mean of a row are integrated.
+extend until the integrand is negligible. Rows with the weight zero count for the step. The step is halved, up to 12 times, while the even and the odd nodes
+give averages that differ by more than one percent. The result is accurate if the step at first is not much wider than the peaks of the likelihood.
+Supply rows with the scale of the narrowest observations, with the weight zero if they are not normal.
+
+A likelihood that is not log-concave, such as the one of Student-t observations, can have several separate peaks. Nodes around one of them
+miss the others, and \code{error} does not show it. With \code{search} a grid over one effect, or lines through the first peak and each new one for several effects, find the others. The grid
+resolves the rows, so supply the scale of the narrowest observations here as well. Peaks that no line meets are not found.
+
+Any number of effects is possible. Several effects use a lattice of points, more of them
+while the error is above .03, or .015 with further regions, and \code{error} is the standard error of each log average. It cannot show a region that all nodes miss.
+\code{\link[=bt_effect_law]{bt_effect_law()}} improves the approximation for likelihoods that are not normal, and adds the regions that it is told about. Use it for publication probabilities of several results.
 }
 \examples{
 # Three outcomes share a normal effect with an SD of .5 or 1.
 y <- c(.2, .8, .5)
 sd <- c(.5, 1)
 log_lik <- function(z, draw) {
-  rowSums(sapply(y, function(value) dnorm(value, sd[draw] * z[, 1], .3, log = TRUE)))
+  residual <- outer(-sd[draw] * z[, 1], y, `+`)
+  rowSums(dnorm(residual, 0, .3, log = TRUE))
 }
 bt_averaged_loglik(log_lik, matrix(y / .3, 2, 3, byrow = TRUE), matrix(sd / .3, 2, 3))$values
 }

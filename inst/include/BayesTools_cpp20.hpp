@@ -387,6 +387,83 @@ inline void reflect_kde(std::span<const double> x, double lo, double hi, double 
   }
 }
 
+// Row echelon form of `a` (d x k, by row) with the same row span, in place, and its rank. `error` bounds the rounding error of each entry,
+// and an entry within its bound is zero. Entries without an error thus keep every contrast that they have, whatever its size. The largest
+// entry is the pivot, so that the rows are far from dependent.
+inline int echelon_rows(std::vector<double>& a, std::vector<double>& error, const int d, const int k) {
+  constexpr double eps = std::numeric_limits<double>::epsilon();
+  const auto width = static_cast<std::size_t>(k);
+  std::vector<char> used(width, 0);
+  // The pivots are then larger than their bounds.
+  for (std::size_t cell = 0; cell < static_cast<std::size_t>(d) * width; ++cell) if (std::fabs(a[cell]) <= error[cell]) {
+    error[cell] += std::fabs(a[cell]);
+    a[cell] = 0.;
+  }
+  int rank = 0;
+  for (; rank < std::min(d, k); ++rank) {
+    int row = -1, column = -1;
+    double best = 0.;
+    for (int i = rank; i < d; ++i) for (int q = 0; q < k; ++q) if (!used[q]) {
+      const double x = std::fabs(a[i * width + q]);
+      if (x > best) {
+        best = x;
+        row = i;
+        column = q;
+      }
+    }
+    if (row < 0) break;
+    used[column] = 1;
+    double *p = &a[rank * width], *pe = &error[rank * width];
+    if (row != rank) {
+      std::swap_ranges(p, p + k, &a[row * width]);
+      std::swap_ranges(pe, pe + k, &error[row * width]);
+    }
+    for (int i = rank + 1; i < d; ++i) {
+      double *x = &a[i * width], *xe = &error[i * width];
+      if (x[column] == 0. && xe[column] == 0.) continue;
+      const double f = x[column] / p[column];
+      const double fe = (std::fabs(std::fma(f, p[column], -x[column])) + xe[column] + std::fabs(f) * pe[column]) /
+        (std::fabs(p[column]) - pe[column]);
+      for (int q = 0; q < k; ++q) if (!used[q]) {
+        const double product = f * p[q], sum = x[q] - product, moved = sum - x[q];
+        // the errors of the product and the sum, which are zero for equal rows
+        const double lost = std::fabs(std::fma(f, p[q], -product)) + std::fabs((x[q] - (sum - moved)) - (product + moved));
+        xe[q] = (xe[q] + lost + fe * std::fabs(p[q]) + std::fabs(f) * pe[q] + fe * pe[q]) * (1. + 4. * eps);
+        if (std::fabs(sum) <= xe[q]) {
+          // The entry is zero, or nearly so within twice its bound.
+          xe[q] += std::fabs(sum);
+          x[q] = 0.;
+        } else x[q] = sum;
+      }
+      x[column] = 0.;
+    }
+  }
+  return rank;
+}
+
+// Append `v` (length k) to the `kept` orthonormal rows of `basis`, unless it is zero or depends on them.
+inline bool append_orthonormal(std::vector<double>& basis, const int kept, std::vector<double>& v, const int k) {
+  double full = 0.;
+  for (const double x : v) full = std::max(full, std::fabs(x));
+  if (!(full > 0.)) return false;
+  double size = 0.;
+  for (double& x : v) {
+    x /= full;
+    size += x * x;
+  }
+  for (int pass = 0; pass < 2; ++pass) for (int o = 0; o < kept; ++o) {
+    const double* b = &basis[o * static_cast<std::size_t>(k)];
+    double shared = 0.;
+    for (int q = 0; q < k; ++q) shared += v[q] * b[q];
+    for (int q = 0; q < k; ++q) v[q] -= shared * b[q];
+  }
+  double left = 0.;
+  for (const double x : v) left += x * x;
+  if (left <= 1e-26 * size) return false;
+  for (int q = 0; q < k; ++q) basis[kept * static_cast<std::size_t>(k) + q] = v[q] / std::sqrt(left);
+  return true;
+}
+
 }  // namespace bt
 
 #endif  // BAYESTOOLS_CPP20_HPP

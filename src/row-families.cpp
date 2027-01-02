@@ -297,3 +297,103 @@ extern "C" SEXP bt_row_draws(SEXP data_, SEXP linear, SEXP scalar, SEXP paramete
   UNPROTECT(1);
   return out;
 }
+
+// Log likelihoods of rows whose locations move with effects, summed by 'part'.
+// 'effects' has one row per element of 'draw', or is NULL for the terms of each draw without the location.
+// See `bt_effect_loglik()` in R.
+extern "C" SEXP bt_effect_rows(SEXP law_, SEXP y, SEXP size, SEXP center, SEXP design, SEXP parameters, SEXP part_, SEXP parts, SEXP effects, SEXP draw) {
+  using bt::vec::Real;
+  using bt::reduced::Family;
+  const std::size_t n = Rf_nrows(center), m = Rf_length(parameters), count = Rf_asInteger(parts), q = Rf_ncols(design);
+  const bool rest = Rf_isNull(effects);
+  const std::size_t size_ = Rf_length(draw);
+  const int* part = INTEGER(part_);
+  SEXP out = PROTECT(Rf_allocMatrix(REALSXP, static_cast<int>(size_), static_cast<int>(count)));
+  std::fill(REAL(out), REAL(out) + size_*count, 0.);
+  guarded([&] {
+    const int law = Rf_asInteger(law_), first = static_cast<int>(bt::rows::kLaws);
+    bt::deleted::Rows rows(law, REAL(y), REAL(size), n, m);
+    const bool latent = law > first;
+    const Family family = latent ? static_cast<Family>(law - first) : Family::kProbit;
+    bool common = true;
+    for (std::size_t j = 0; j < m; ++j) common = common && !Rf_isMatrix(VECTOR_ELT(parameters, static_cast<int>(j)));
+    // the nonzero elements of the design by row
+    std::vector<std::size_t> start(n + 1, 0), column;
+    std::vector<double> element;
+    for (std::size_t i = 0; i < n && !rest; ++i) {
+      for (std::size_t j = 0; j < q; ++j) {
+        const double x = REAL(design)[i + n*j];
+        if (x == 0.) continue;
+        column.push_back(j);
+        element.push_back(x);
+      }
+      start[i + 1] = column.size();
+    }
+    std::vector<double> eta(n + 1), value(n + 1), b(q), total(count), y_(REAL(y), REAL(y) + n), trials(REAL(size), REAL(size) + n), power(n + 1), scale(n + 1), degrees(n + 1);
+    for (std::vector<double>* x : {&y_, &trials}) x->push_back(1.);
+    int last = -1;
+    for (std::size_t k = 0; k < size_; ++k) {
+      const int s = INTEGER(draw)[k] - 1;
+      if (s != last) {
+        for (std::size_t j = 0; j < m; ++j) {
+          SEXP own = VECTOR_ELT(parameters, static_cast<int>(j));
+          const bool by_row = Rf_isMatrix(own);
+          for (std::size_t i = 0; i < n; ++i) rows.x[i*(m + 1) + j + 1] = REAL(own)[by_row ? i + n*s : s];
+        }
+        rows.update(common);
+        if (latent && (family == Family::kNegBinomial || family == Family::kStudent)) for (std::size_t i = 0; i < n; ++i) {
+          const double* own = &rows.x[i*(m + 1)];
+          const bool copy = common && i;
+          scale[i] = copy ? scale[0] : family == Family::kStudent ? std::exp(-own[1] - .5*own[2]) : own[1];
+          degrees[i] = copy ? degrees[0] : std::exp(own[m]);
+          power[i] = family == Family::kStudent ? .5*(degrees[i] + 1.) : y_[i] + degrees[i];
+        }
+        last = s;
+      }
+      std::fill(total.begin(), total.end(), 0.);
+      if (rest) {
+        for (std::size_t i = 0; i < n; ++i) total[part[i] - 1] += rows.rest(i);
+      } else {
+        for (std::size_t j = 0; j < q; ++j) b[j] = REAL(effects)[k + size_*j];
+        double largest = 0.;
+        for (std::size_t i = 0; i < n; ++i) {
+          double x = REAL(center)[i + n*s];
+          for (std::size_t e = start[i]; e < start[i + 1]; ++e) x += element[e]*b[column[e]];
+          eta[i] = x;
+          largest = std::max(largest, std::abs(x));
+        }
+        // the kernels of bt::reduced::row_log_likelihood() two rows at a time
+        const auto apply = [&](auto f) {
+          for (std::size_t i = 0; i < n; i += bt::vec::kLanes) bt::vec::store(f(i, bt::vec::load(&eta[i])), &value[i]);
+        };
+        const auto at = [](const std::vector<double>& x, std::size_t i) { return bt::vec::load(&x[i]); };
+        const auto softplus = [](Real x) {
+          const Real size = bt::vec::select(reinterpret_cast<bt::vec::Whole>(x > 0.), x, -x);
+          return .5*(x + size) + bt::vec::log1p(bt::vec::exp(-size));
+        };
+        eta[n] = value[n] = 0.;
+        if (latent && family == Family::kPoisson && largest < 650.) {
+          apply([&](std::size_t i, Real x) { return at(y_, i)*x - bt::vec::exp(x); });
+        } else if (latent && family == Family::kLogit && largest < 650.) {
+          apply([&](std::size_t i, Real x) { return at(y_, i)*x - at(trials, i)*softplus(x); });
+        } else if (latent && family == Family::kNegBinomial && largest < 300.) {
+          apply([&](std::size_t i, Real x) {
+            const Real z = x - at(scale, i);
+            return at(y_, i)*z - at(power, i)*softplus(z);
+          });
+        } else if (latent && family == Family::kStudent && largest < 1e100) {
+          apply([&](std::size_t i, Real x) {
+            const Real z = (at(y_, i) - x)*at(scale, i);
+            return -at(power, i)*bt::vec::log1p(z*z);
+          });
+        } else {
+          for (std::size_t i = 0; i < n; ++i) value[i] = rows.value(i, eta[i]);
+        }
+        for (std::size_t i = 0; i < n; ++i) total[part[i] - 1] += value[i];
+      }
+      for (std::size_t j = 0; j < count; ++j) REAL(out)[k + size_*j] = total[j];
+    }
+  });
+  UNPROTECT(1);
+  return out;
+}

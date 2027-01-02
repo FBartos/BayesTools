@@ -1,4 +1,4 @@
-# BayesTools 1.0.0.9029
+# BayesTools 1.0.0.9030
 
 - Refit analyses with the matching BayesTools and RoBMA releases.
 - Allow domain packages to correct sampler proposals with auxiliary draws.
@@ -12,9 +12,12 @@
 - Export `contr.orthonormal()`, `contr.meandif()`, `contr.independent()`, `contr.cumulative()`, and `contr.monotonic()` contrast helpers.
 - Declare the improper Jeffreys priors of a location, a scale and the shape of a gamma variable using `prior_jeffreys()`.
 - Match the groups of new data to the fitted groups using `bt_match_groups()`, which warns about labels that the fitted data do not have.
-- Average likelihoods over normal random effects using `bt_averaged_loglik()`.
+- Average likelihoods over any number of normal random effects using `bt_averaged_loglik()` and `bt_effect_law()`.
+- Evaluate the likelihood of observations as a function of several effects using `bt_effect_loglik()`.
+- Integrate normal effects out of normal observations with SDs that depend on other effects using `bt_normal_effects()`.
 - Score observations given the others that share a normal effect using `bt_deleted_loglik()`.
 - Return the factor levels of a design at new data using `bt_design_levels()`.
+- Bound the rounding errors of a design using `bt_design_rounding()`.
 - `random_new_levels()` and the argument `new_levels` of `prior_random()` and `random_block()` are removed.
 - Evaluate exact prior densities and probabilities for random-share ordered-level contrasts.
 - Fit Gaussian mixed models with integrated group effects using `bt_gaussian()`.
