@@ -43,6 +43,24 @@ typedef struct bt_matrix_mut_v1 {
   int64_t col_stride;
 } bt_matrix_mut_v1;
 
+/* An optional paired evaluation at the end of a proposal. The usual
+   arguments and result still describe the current endpoint. Also return
+   the log likelihood ratio less the log proposal-density ratio for this
+   child. All children of one proposal use the same direction. Do not retain
+   pointers or use the chain RNG outside this call. */
+typedef struct bt_exchange_request_v1 {
+  uint32_t struct_size;
+  const double* const* previous;
+  double previous_log_density;
+  int32_t previous_used_surrogate;
+  int32_t reverse;
+  void* rng;
+  double (*uniform)(void*);
+  double (*normal)(void*);
+  double correction;
+  int32_t simulated;  /* -1 unhandled, 0 exact, 1 auxiliary draws attempted */
+} bt_exchange_request_v1;
+
 typedef struct bt_proposal_grid_v1 {
   uint32_t struct_size;
   double mean_step;
@@ -50,6 +68,9 @@ typedef struct bt_proposal_grid_v1 {
   double log_weight_step;
   int32_t max_rules;
   int32_t used_surrogate;
+  /* Set pair only for the final evaluation of an exchange move. */
+  int32_t exchange;
+  bt_exchange_request_v1* pair;
 } bt_proposal_grid_v1;
 
 typedef struct bt_proposal_hook_v2 {

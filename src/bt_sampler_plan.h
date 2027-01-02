@@ -520,6 +520,7 @@ struct ResolvedGroup {
   SamplerMethod method = SamplerMethod::kGated;
   std::string ns_prefix;
   bool coarse = false;
+  bool exchange = false;
   bool readout = false;
   double min_acceptance = 0.0;
   double grid_mean = 0.0;

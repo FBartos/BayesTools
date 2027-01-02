@@ -8,7 +8,7 @@ Evaluate the same endpoint function for the current and proposed states.
 | Function | `bt::ModeJumps::endpoint()` in [src/mode-jumps.cpp](../../src/mode-jumps.cpp) |
 | Refers to | [`bt::ModeJumps::evaluate()`](bt__ModeJumps__evaluate.md), [`bt::ModeJumps::innovation_proposal()`](bt__ModeJumps__innovation_proposal.md) |
 | Referred to by | [`bt::ModeJumps::evaluate()`](bt__ModeJumps__evaluate.md), [`bt::ModeJumps::update()`](bt__ModeJumps__update.md) |
-| Name also occurs in | `bt_column_spec()`, `src/bt_allocation_conv.h`, `src/budget_sweep.h`, `src/mode-jumps.cpp` |
+| Name also occurs in | `bt_column_spec()`, `inst/include/BayesTools_api.h`, `src/bt_allocation_conv.h`, `src/budget_sweep.h`, `src/mode-jumps.cpp`, `src/samplers.cpp` |
 
 ## Model and estimand of target corrected for a conditional proposal
 

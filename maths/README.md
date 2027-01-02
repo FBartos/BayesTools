@@ -890,6 +890,30 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | [`bt::rows::Effects::approximate()`](functions/bt__rows__Effects__approximate.md) | Density correction for the gate proposal |
 | [`bt::rows::Effects::log_prior()`](functions/bt__rows__Effects__log_prior.md) | Scale and correlation updates in two coordinate systems |
 
+## src/samplers.cpp
+
+| Name | Computes |
+| --- | --- |
+| [`bt::ExchangeStep::finish()`](functions/bt__ExchangeStep__finish.md) | Direction of the auxiliary correction |
+| [`bt::eval_likelihood()`](functions/bt__eval_likelihood.md) | Child likelihoods and the domain correction |
+| [`bt::eval_full_conditional()`](functions/bt__eval_full_conditional.md) | Full conditional used in a proposal |
+| [`bt::Kernel::state_to_tangent()`](functions/bt__Kernel__state_to_tangent.md) | Tangent coordinates for adapting a block |
+| [`bt::Kernel::tangent_dir_to_step()`](functions/bt__Kernel__tangent_dir_to_step.md) | Lift a direction to a simplex |
+| [`bt::Kernel::fit_pca()`](functions/bt__Kernel__fit_pca.md) | Learning slice directions during adaptation |
+| [`bt::Kernel::line()`](functions/bt__Kernel__line.md) | Stepping out and shrinking on a line |
+| [`bt::Kernel::gaussian()`](functions/bt__Kernel__gaussian.md) | Collapsed Gaussian sweep and conditional restoration |
+| [`bt::Kernel::finite()`](functions/bt__Kernel__finite.md) | Finite conditional with optional location transport |
+| [`bt::Kernel::fit_working_chart()`](functions/bt__Kernel__fit_working_chart.md) | Gaussian coordinates for transporting location coefficients |
+| [`bt::Kernel::joint_branch_gate()`](functions/bt__Kernel__joint_branch_gate.md) | Joint branch and gate update |
+| [`bt::Kernel::sweep()`](functions/bt__Kernel__sweep.md) | Reversible sweep over a declared group |
+| [`bt::Kernel::exchange_move()`](functions/bt__Kernel__exchange_move.md) | Paired correction for an additional Metropolis move |
+| [`bt::Kernel::likelihood_move()`](functions/bt__Kernel__likelihood_move.md) | Likelihood check for a prior-reversible move |
+| [`bt::Kernel::shift_intercept()`](functions/bt__Kernel__shift_intercept.md) | Moving the intercept and innovations together |
+| [`bt::Kernel::rescale()`](functions/bt__Kernel__rescale.md) | Scale and innovation moves |
+| [`bt::Kernel::orbit()`](functions/bt__Kernel__orbit.md) | Likelihood correction for a variance budget |
+| [`bt::Kernel::elliptical()`](functions/bt__Kernel__elliptical.md) | Elliptical slice for Gaussian innovations |
+| [`bt::Kernel::update()`](functions/bt__Kernel__update.md) | Full-target correction of a surrogate sweep |
+
 ## inst/include/BayesTools_cpp20.hpp
 
 | Name | Computes |

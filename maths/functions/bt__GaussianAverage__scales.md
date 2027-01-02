@@ -8,7 +8,7 @@ Updates the variance coordinates before restoring innovations.
 | Function | `bt::GaussianAverage::scales()` in [src/gaussian-average.cpp](../../src/gaussian-average.cpp) |
 | Refers to | [`bt::GaussianAverage::integrate()`](bt__GaussianAverage__integrate.md) |
 | Referred to by | [`bt::GaussianAverage::update()`](bt__GaussianAverage__update.md) |
-| Name also occurs in | `.configuration_laws()`, `.sampler_normal()`, `bt_continuous_support()`, `inst/include/BayesTools_cpp20.hpp`, `src/bt_covariance_factors.h`, `src/bt_sampler_plan.h`, `src/budget_sweep.h`, `src/gaussian-average.cpp`, `src/gaussian-nodes.cpp`, `src/gaussian_joint.h`, `src/group_quadrature.h`, `src/jags-console.cpp`, `src/normal-sweep.cpp`, `src/normal_sweep.h`, `src/reduced-sampler.cpp`, `src/row_families.h`, `src/row_updates.h` |
+| Name also occurs in | `.configuration_laws()`, `.sampler_normal()`, `bt_continuous_support()`, `inst/include/BayesTools_cpp20.hpp`, `src/bt_covariance_factors.h`, `src/bt_sampler_plan.h`, `src/budget_sweep.h`, `src/gaussian-average.cpp`, `src/gaussian-nodes.cpp`, `src/gaussian_joint.h`, `src/group_quadrature.h`, `src/jags-console.cpp`, `src/normal-sweep.cpp`, `src/normal_sweep.h`, `src/reduced-sampler.cpp`, `src/row_families.h`, `src/row_updates.h`, `src/samplers.cpp` |
 
 ## Model and estimand of the variance slice
 

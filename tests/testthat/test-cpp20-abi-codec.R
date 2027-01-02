@@ -37,9 +37,22 @@ test_that("bt_sampler_program encodes custom namespace and validates arguments",
   )
   groups <- list(list(method = "GatedSlice", nodes = "bton1", coarse = FALSE))
 
+  groups[[1L]]$exchange <- TRUE
+  expect_error(bt_sampler_program(m, groups, sites), class = "bt_invalid_model")
+  groups[[1L]]$coarse <- TRUE
+  plan <- bt_sampler_program(m, groups, sites)
+  expect_true(plan$sampler_plan_spec$groups[[1L]]$exchange)
+  groups[[1L]]$exchange <- NA
+  expect_error(bt_sampler_program(m, groups, sites), class = "bt_invalid_model")
+  groups[[1L]]$coarse <- FALSE
+  groups[[1L]]$exchange <- NULL
+
   m_custom <- bt_sampler_program(m, groups, sites, namespace = "CustomPkg")
   fit <- bt_fit(m_custom, chains = 1L, sample = 30L, adapt = 30L, burnin = 10L, seed = 2L, silent = TRUE)
   expect_true("CustomPkg::GatedSlice" %in% names(fit$execution$samplers))
+  counts <- fit$execution$reports[[1L]]$workers[[1L]][[1L]][[1L]]
+  expect_length(counts, 13L)
+  expect_equal(counts[12:13], c(0, 0))
 
   m_default <- bt_sampler_program(m, groups, sites)
   fit_def <- bt_fit(m_default, chains = 1L, sample = 30L, adapt = 30L, burnin = 10L, seed = 3L, silent = TRUE)

@@ -157,7 +157,7 @@ innovation, so evidence calculations integrate its standard normal law.}
 \item{data}{Named list of numeric arrays. In a regression the predictor supplies X and N.}
 \item{priors}{Named list of prior laws, one per coordinate. In a regression the name can also be a term of the design. The law of a term must fit its contrasts, as in \code{\link{bt_expand_priors}()}. A \code{prior()} under the ID of a coefficient, such as \code{mu_b} or \code{mu_f[1]}, is not checked. A contrast stated by \code{prior_factor()} has to agree with the design there too.}
 \item{nodes}{Distinct scalar JAGS names in prior order.}
-\item{groups}{One inclusion group per coordinate.}
+\item{groups}{One inclusion group per coordinate. For \code{bt_sampler_program}, a list of sampler declarations. A domain package can request \code{exchange = TRUE} in a group with \code{coarse = TRUE} if its proposal hook supports an exchange correction. The hook corrects the surrogate with auxiliary samples or the exact likelihood ratio.}
 \item{nulls}{Named list of null laws. A gate applies to every coordinate in its group.}
 \item{derived}{Additional scalar monitors named by their public coordinate IDs.}
 \item{design}{Training design from \code{bt_design()}.}

@@ -8,7 +8,7 @@ Builds `mult` at fixed stick fractions.
 | Function | `bt::GaussianAverage::refresh()` in [src/gaussian-average.cpp](../../src/gaussian-average.cpp) |
 | Refers to | none |
 | Referred to by | none |
-| Name also occurs in | `src/budget_sweep.h`, `src/gaussian-average.cpp`, `src/mode-jumps.cpp`, `src/reduced-sampler.cpp`, `src/row_updates.h` |
+| Name also occurs in | `src/budget_sweep.h`, `src/gaussian-average.cpp`, `src/mode-jumps.cpp`, `src/reduced-sampler.cpp`, `src/row_updates.h`, `src/samplers.cpp` |
 
 ## Model and estimand of the diagonal multiplier
 
