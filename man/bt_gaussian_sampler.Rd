@@ -152,8 +152,8 @@ when the variance and gate change.
 
 For a negative binomial model with one of the nested intercepts per
 observation, \code{components} can include \code{observation = TRUE}.
-With an inverse gamma shape prior and an ungated, untruncated normal
-intercept on the predictor scale, a Metropolis step exchanges variance between the observation effect
+With an inverse gamma shape prior, a \code{scale} of one and an ungated,
+untruncated normal intercept on the predictor scale, a Metropolis step exchanges variance between the observation effect
 and the reciprocal shape, allowing its indicator to change. The likelihood
 includes the proposed intercept and observation effects.
 
