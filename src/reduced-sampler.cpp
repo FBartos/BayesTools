@@ -3277,7 +3277,8 @@ struct ReducedSampler final : jags::Sampler {
     rescale(lik, sd);
   }
 
-  // Pass the integrated likelihood to the scale slices in the current sweep order.
+  // The variance of each random half in the likelihood. It scales rows of
+  // the covariance factors, so a step costs one factorization.
   void random_parts(unsigned int chain, jags::RNG& rng, const reduced::Plan& plan, Position& now, bool backward) {
     random_steps(chain, rng, now, backward, integrated(plan, now, true));
   }
