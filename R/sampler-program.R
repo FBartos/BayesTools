@@ -357,9 +357,11 @@
        gates = as.character(gates), scale = scale, blocks = blocks[moving])
 }
 
-# Keep study innovations separate from global sites. Match each active
-# level to its switch and leave unclaimed vectors and improper one-sided
-# priors to their ordinary samplers.
+# The switches and parameters of a mixture of models among the declared sites.
+# A switch is an indicator or a branch label. A parameter without a switch, or
+# without the levels that keep it in the model, belongs to all models. A positive
+# parameter is sometimes drawn from its prior, so an improper one prevents jumps.
+# Innovations of clusters have their own proposal and are kept apart.
 .jump_plan <- function(jumps, sites, claimed, model) {
   nodes <- if (is.list(jumps)) jumps[["nodes"]] else jumps
   if (!.valid_ids(nodes) || !all(nodes %in% names(sites))) {
