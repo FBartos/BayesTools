@@ -6,13 +6,13 @@ Supplies the coefficient term of the residual SD update.
 | | |
 | --- | --- |
 | Function | `bt::normal::Rescaled::operator()` in [src/normal_sweep.h](../../src/normal_sweep.h) |
-| Refers to | [`bt::normal::Scale::log_density()`](bt__normal__Scale__log_density.md), [`prior()`](prior.md) |
+| Refers to | [`bt::normal::Scale::log_density()`](bt__normal__Scale__log_density.md), [`bt_gaussian_sampler()`](bt_gaussian_sampler.md), [`prior()`](prior.md) |
 | Referred to by | none |
-| Name also occurs in | `.transform_double()`, `bt_affine()`, `inst/include/BayesTools_cpp20.hpp`, `src/bt_sampler_runtime.h`, `src/budget_sweep.h`, `src/jags-console.cpp`, `src/latent_rows.h`, `src/normal_sweep.h`, `src/row_updates.h` |
+| Name also occurs in | `.transform_double()`, `bt_affine()`, `inst/include/BayesTools_cpp20.hpp`, `src/bt_sampler_runtime.h`, `src/budget_sweep.h`, `src/jags-console.cpp`, `src/latent_rows.h`, `src/nested_intercepts.h`, `src/normal_sweep.h`, `src/row_updates.h` |
 
 ## Model and estimand of the rescaling move
 
-In `bt_gaussian_sampler()` hold physical coefficients $`\beta`$,
+In [`bt_gaussian_sampler()`](bt_gaussian_sampler.md) hold physical coefficients $`\beta`$,
 gates and explicit prior scales fixed. Change the residual SD from
 $`\sigma`$ to $`\sigma'`$ with `at` $`t=\log(\sigma/\sigma')`$.
 For the `count_` $`d`$ open columns with priors in residual SD units,

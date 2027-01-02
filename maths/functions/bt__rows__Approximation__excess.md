@@ -6,7 +6,7 @@
 | | |
 | --- | --- |
 | Function | `bt::rows::Approximation::excess()` in [src/row_updates.h](../../src/row_updates.h) |
-| Refers to | [`bt::rows::Approximation::fit()`](bt__rows__Approximation__fit.md), [`bt::rows::Conditional::sum()`](bt__rows__Conditional__sum.md) |
+| Refers to | [`bt::rows::Conditional::sum()`](bt__rows__Conditional__sum.md) |
 | Referred to by | [`bt::rows::Approximation::fit()`](bt__rows__Approximation__fit.md), [`bt::rows::Effects::center()`](bt__rows__Effects__center.md), [`bt::rows::Effects::update()`](bt__rows__Effects__update.md) |
 | Name also occurs in | `src/latent_rows.h`, `src/reduced-sampler.cpp`, `src/row_updates.h` |
 
@@ -15,7 +15,7 @@
 Write $`a`$ for the state, $`p(a)`$ for its prior including
 innovations, and $`x`$ for its predictor. Preserve
 $`\pi(a)\propto p(a)e^{\ell(x)}`$ with [`Conditional::sum()`](bt__rows__Conditional__sum.md) giving
-$`\ell`$. [`Approximation::fit()`](bt__rows__Approximation__fit.md) supplies a frozen proposal score
+$`\ell`$. `Approximation::fit()` supplies a frozen proposal score
 $`F(x)=\sum_i(k_i x_i-w_i x_i^2/2)`$.
 
 ## Derivation

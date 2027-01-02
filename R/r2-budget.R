@@ -66,7 +66,10 @@
 #'    `share` (one or zero for a sole fixed or random half). Allocate
 #'    \eqn{\lambda_u} to the fixed leaf and \eqn{(1-\lambda_u)B_{ub}} to block
 #'    \eqn{b}, where \eqn{B_u} is an independent Dirichlet over that term's
-#'    blocks with `block_weights`. A paired spline instead splits one
+#'    blocks with `block_weights`. Only a uniform partition across several
+#'    blocks records `weight_ids` for `.sampler_components()`. Its successive
+#'    ratios have first shape one and second shape the number of blocks left.
+#'    A paired spline instead splits one
 #'    cell uniformly between linear and smooth leaves.
 #' 3. Normal and Laplace kernels give each ordinary fixed coefficient and
 #'    each distinct random SD its own concentration, following the
@@ -417,6 +420,7 @@ bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list()
   # The independent shares of every leaf within its unit, for its prior law
   shares <- vector("list", nrow(leaves))
   splits <- character()
+  weight_ids <- list()
   for (j in seq_along(units)) {
     unit <- units[j]
     keys <- leaves$block[leaves$unit == unit & !is.na(leaves$block)]
@@ -436,7 +440,11 @@ bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list()
     }
     if (!length(keys)) next
     if (any(leaves$empty & leaves$unit == unit & leaves$half == 2L)) lambda <- "1"
-    within <- program$partition(keys, unname(block_weights[keys]), named_by(paste0("weight", j, "x")))
+    stem <- named_by(paste0("weight", j, "x"))
+    within <- program$partition(keys, unname(block_weights[keys]), stem)
+    if (length(keys) > 1L && all(block_weights[keys] == 1)) {
+      weight_ids[[unit]] <- paste0(stem, seq_len(length(keys) - 1L))
+    }
     for (key in keys) {
       i <- which(leaves$unit == unit & leaves$block %in% key)
       shares[i] <- list(c(if (split) list(.complement_law(law)), .share_law(block_weights[[key]], sum(block_weights[setdiff(keys, key)]))))
@@ -491,7 +499,7 @@ bt_r2_budget <- function(program, r2, design, terms = numeric(), blocks = list()
     .r2_basis(design, term, weights, kernels[[term]])
   })
   structure(list(declaration = r2, total = total, units = units, by_term = by_term, alpha = stats::setNames(alpha, units),
-                 leaves = leaves, shares = shares, splits = splits, laws = laws, amounts = if (amounts) named_by(paste0("amount", seq_along(owner))), owner = owner,
+                 leaves = leaves, shares = shares, splits = splits, weight_ids = weight_ids, laws = laws, amounts = if (amounts) named_by(paste0("amount", seq_along(owner))), owner = owner,
                  parts = if (length(owner) > 1L) named_by(paste0("amount", seq_len(length(owner) - !amounts))) else character(),
                  variance = variance, fractions = fractions, weights = block_weights, redistribute = redistribute, kernel = r2$kernel, kernels = kernels, columns = columns,
                  coordinates = coordinates, ids = design$ids, basis = basis, smooths = smooths, absent = absent, prefix = prefix),

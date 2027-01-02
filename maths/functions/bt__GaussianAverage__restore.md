@@ -8,7 +8,7 @@ Completes the partially collapsed update.
 | Function | `bt::GaussianAverage::restore()` in [src/gaussian-average.cpp](../../src/gaussian-average.cpp) |
 | Refers to | [`bt::GaussianClusters::integrate()`](bt__GaussianClusters__integrate.md) |
 | Referred to by | none |
-| Name also occurs in | `src/bt_allocation_conv.h`, `src/effect-moves.cpp`, `src/gaussian-average.cpp`, `src/gaussian_joint.h`, `src/latent_rows.h`, `src/normal_sweep.h`, `src/samplers.cpp` |
+| Name also occurs in | `src/bt_allocation_conv.h`, `src/effect-moves.cpp`, `src/gaussian-average.cpp`, `src/gaussian_joint.h`, `src/latent_rows.h`, `src/normal_sweep.h`, `src/reduced-sampler.cpp`, `src/samplers.cpp` |
 
 ## Model and estimand of the innovation conditional
 

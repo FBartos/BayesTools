@@ -8,7 +8,7 @@ Normalizes the finite conditional law for [`GaussianAverage::draw()`](bt__Gaussi
 | Function | `bt::GaussianAverage::choose()` in [src/gaussian-average.cpp](../../src/gaussian-average.cpp) |
 | Refers to | [`bt::GaussianAverage::draw()`](bt__GaussianAverage__draw.md) |
 | Referred to by | [`bt::GaussianAverage::draw()`](bt__GaussianAverage__draw.md), [`bt::tail()`](bt__tail.md) |
-| Name also occurs in | `.gate_pattern_mass()`, `bt_gate_prior()`, `src/gaussian-average.cpp` |
+| Name also occurs in | `.gate_pattern_mass()`, `bt_gate_prior()`, `src/gaussian-average.cpp`, `src/reduced-sampler.cpp` |
 
 ## Model and estimand of the conditional label probabilities
 
