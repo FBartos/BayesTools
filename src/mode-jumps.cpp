@@ -9,8 +9,8 @@
 // The approximations are fitted with all switches of plain location parameters
 // open. Conditioning on zero gives the other states, and the states with a
 // noticeable weight are then fitted themselves. With cluster innovations
-// every state is fitted separately. A cell without a usable
-// approximation is left out: the other samplers still visit it.
+// every state is fitted separately. A cell without a usable approximation is
+// left out: the other samplers then have to reach it.
 #define R_NO_REMAP
 #include "r_native_rng.h"
 #include "mode_jumps.h"
@@ -178,7 +178,6 @@ struct Cell {
   std::vector<std::size_t> active;    // coordinates of the model
   std::vector<std::size_t> half;      // unbounded coordinates with one finite bound
   std::vector<std::size_t> rest;
-  std::vector<Coordinate> local;      // if a switch enters a location or bounds
   Normal fit;
   Normal others;                      // the law of 'rest' alone
   double log_weight = -inf;
@@ -192,7 +191,6 @@ class ModeJumps {
   std::vector<std::size_t> switch_at_;
   std::vector<int> first_level_, levels_;
   std::vector<Coordinate> coordinates_;
-  std::vector<std::size_t> varying_;  // coordinates with a switch in their location or bounds
   std::map<Vec, std::size_t> index_;  // by state of the switches
   std::vector<Cell> cells_;
   Vec cumulative_;
@@ -239,8 +237,11 @@ class ModeJumps {
   //'    coordinate priors.
   //' 2. Add the coordinates and declared unit normals. Check every stochastic
   //'    child is fixed with all sources in this set.
-  //' 3. Construction separately checks that one-sided prior proposals have fixed
-  //'    parents. Use the other samplers when this factorization fails.
+  //' 3. Construction separately checks that one-sided priors have fixed parents and
+  //'    that no switch enters a location or a bound. The start of a fit is then the
+  //'    same in all states, and every state has the same transformation. A switch
+  //'    may enter the shape of a prior. Use the other samplers when one of these
+  //'    conditions fails.
   //'
   //' @section What must not change:
   //' An omitted sampled parent could change a fitted proposal between chains. The
@@ -286,11 +287,6 @@ class ModeJumps {
     }
   }
 
-  // The same interval must enter both transformations and the Jacobian.
-  const Coordinate& coordinate(const Cell& cell, std::size_t c) const {
-    return cell.local.empty() ? coordinates_[c] : cell.local[c];
-  }
-
   // The unbounded coordinates of a cell from the values x, or false at the
   // edge of the support
   // MODEL AND ESTIMAND: ask the maintainer before changing them.
@@ -326,7 +322,7 @@ class ModeJumps {
   bool to_unbounded(const Cell& cell, const Vec& x, Vec& u) const {
     u.clear();
     for (std::size_t c : cell.active) {
-      const Coordinate& own = coordinate(cell, c);
+      const Coordinate& own = coordinates_[c];
       const double v = x[own.at];
       switch (own.chart) {
         case Chart::kReal: u.push_back(v); break;
@@ -346,7 +342,7 @@ class ModeJumps {
     for (std::size_t s = 0; s < switches_.size(); ++s) x[switch_at_[s]] = cell.state[s];
     std::size_t k = 0;
     for (std::size_t c : cell.active) {
-      const Coordinate& own = coordinate(cell, c);
+      const Coordinate& own = coordinates_[c];
       if (own.chart == Chart::kSimplex) {
         double top = 0.0, total = 0.0;
         for (std::size_t j = 0; j < own.size; ++j) top = std::max(top, u[k + j]);
@@ -692,7 +688,7 @@ private:
     double total = 0.0;
     for (const auto* node : switches_) total += node->logDensity(chain, jags::PDF_FULL);
     for (std::size_t c : cell.active) {
-      const Coordinate& own = coordinate(cell, c);
+      const Coordinate& own = coordinates_[c];
       const double prior = own.node->logDensity(chain, jags::PDF_FULL) + jacobian(own, x);
       if (own.half()) point.prior.push_back(prior);
       total += prior;
@@ -766,7 +762,7 @@ private:
     for (std::size_t j = 0; j < rest.size(); ++j) u[cell.rest[j]] = rest[j];
     std::size_t k = 0;
     for (std::size_t c : cell.active) {
-      const Coordinate& own = coordinate(cell, c);
+      const Coordinate& own = coordinates_[c];
       if (own.half()) {
         own.node->randomSample(&rng, chain);
         const double v = own.node->value(chain)[0];
@@ -1011,11 +1007,8 @@ private:
   //' 1. Count all cells. For unclustered binary gates controlling only real slabs,
   //'    start with the gate open. Count every clustered state separately.
   //'    Exceeding `max_cells` or `max_fits` leaves the jump idle.
-  //' 2. Start a real coordinate at its prior location when the prior declares one,
-  //'    otherwise at zero, and an interval at its midpoint. If a switch enters a
-  //'    location or the bounds, install the switches of the cell before reading
-  //'    them and retain the same interval for both directions of the jump.
-  //'    These starts do not use the state of a chain. Fit each full cell with
+  //' 2. Start a real coordinate at its fixed prior location when the prior declares
+  //'    one, otherwise at zero, and an interval at its midpoint. Fit each full cell with
   //'    `ModeJumps::fit()`. Obtain reduced fits by
   //'    `ModeJumps::condition()` and try refitting the most heavily weighted ones.
   //'    Restore the saved graph.
@@ -1064,25 +1057,6 @@ private:
     auto attempt = [&](const std::function<bool()>& step) {
       try { return step(); } catch (const std::exception&) { return false; }
     };
-    auto prepare_cell = [&](Cell& cell) {
-      activate(cell);
-      if (varying_.empty()) return true;
-      for (std::size_t s = 0; s < S; ++s) start[switch_at_[s]] = cell.state[s];
-      view_->setValue(start, chain);
-      cell.local = coordinates_;
-      for (std::size_t c : varying_) {
-        Coordinate& own = cell.local[c];
-        if (own.chart == Chart::kReal) {
-          start[own.at] = own.node->parents()[0]->value(chain)[0];
-          continue;
-        }
-        own.node->support(&own.lower, &own.upper, 1, chain);
-        // A one-sided proposal requires fixed parents for its prior draw.
-        if (!std::isfinite(own.lower) || !std::isfinite(own.upper)) return false;
-        start[own.at] = 0.5*(own.lower + own.upper);
-      }
-      return true;
-    };
     std::vector<char> refit;
     for (std::size_t f = 0; f < fits; ++f) {
       Cell full;
@@ -1092,15 +1066,14 @@ private:
         full.state[s] = first_level_[s] + static_cast<double>(code % static_cast<std::size_t>(levels_[s]));
         code /= static_cast<std::size_t>(levels_[s]);
       }
-      if (!attempt([&] {
-        Vec u;
-        return prepare_cell(full) && to_unbounded(full, start, u) && fit(full, start, u, 10, chain);
-      })) continue;
+      activate(full);
+      if (!attempt([&] { Vec u; return to_unbounded(full, start, u) && fit(full, start, u, 10, chain); })) continue;
       for (std::size_t closed = 1; closed < (std::size_t{1} << linear.size()); ++closed) {
         Cell cell;
         cell.state = full.state;
         for (std::size_t j = 0; j < linear.size(); ++j) if (closed >> j & 1U) cell.state[linear[j]] = 0.0;
-        if (!attempt([&] { return prepare_cell(cell) && condition(cell, full, start, chain); })) continue;
+        activate(cell);
+        if (!attempt([&] { return condition(cell, full, start, chain); })) continue;
         cells_.push_back(std::move(cell));
         refit.push_back(1);
       }
@@ -1169,10 +1142,8 @@ public:
         if (law != "ddirch") throw std::runtime_error("A jump needs scalar or Dirichlet parameters");
         own.chart = Chart::kSimplex;
         own.size = own.node->length() - 1;
-      } else if (!jags::isSupportFixed(own.node)) {
-        own.chart = Chart::kInterval;
-        varying_.push_back(coordinates_.size());
       } else {
+        usable_ = usable_ && jags::isSupportFixed(own.node);
         own.node->support(&own.lower, &own.upper, 1, 0);
         const bool lower = std::isfinite(own.lower), upper = std::isfinite(own.upper);
         if (lower && upper) {
@@ -1184,9 +1155,9 @@ public:
         } else {
           own.scale = declared.scale;
           if (law == "dnorm" || law == "dt" || law == "dlogis" || law == "ddexp") {
-            const auto* location = own.node->parents()[0];
-            if (location->isFixed()) own.start = location->value(0)[0];
-            else varying_.push_back(coordinates_.size());
+            const jags::Node* location = own.node->parents()[0];
+            usable_ = usable_ && location->isFixed();
+            own.start = location->value(0)[0];
           }
         }
         // Draws from the prior of the proposal must not depend on the state

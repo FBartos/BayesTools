@@ -1,4 +1,4 @@
-test_that("a switch in a prior cannot make jumps depend on the first chain", {
+test_that("a switch in the location or the bounds of a prior prevents clustered jumps", {
   y <- c(1.04, .81)
   sites <- list(branch = list(node = "branch", role = "branch", scale = 1),
                 delta = list(node = "delta", role = "coefficient", scale = 1),
@@ -8,7 +8,6 @@ test_that("a switch in a prior cannot make jumps depend on the first chain", {
                  list(method = "FactorSlice", nodes = c("mu", "delta", "z")))
   cluster <- list(innovations = "z", group = c(1L, 1L), y = y, se = c(.2, .2), sign = 1,
                   branch = "branch", loading = "a", mean = "loc[]", precision = "prec[]")
-  init <- function(branch) list(branch = branch, mu = .12, z = .3, delta = .98)
   for (law in c("dnorm(m[branch], 1)", "dunif(m[branch], 2)")) {
     model <- bt_model(sprintf("model {
       branch ~ dcat(prob[])
@@ -22,49 +21,13 @@ test_that("a switch in a prior cannot make jumps depend on the first chain", {
       }
     }", law), list(m = c(-1, .9), prob = c(.45, .55), y = y),
     list(mu = prior("normal", list(0, .1))), derived = c(label = "branch", d = "delta", e = "z"))
-    program <- bt_sampler_program(model, groups, sites, branches = 2L,
-                                  jumps = list(nodes = c("branch", "delta", "mu"), cluster = cluster))
-    second <- function(first) {
-      fit <- bt_fit(program, chains = 2L, adapt = 200L, burnin = 100L, sample = 60L,
-                    seed = 521783L, cores = 1L, inits = list(init(first), init(1)))
-      as.matrix(fit$execution$chains[[2L]])
+    draws <- function(jumps) {
+      program <- bt_sampler_program(model, groups, sites, branches = 2L, jumps = jumps)
+      fit <- bt_fit(program, chains = 1L, adapt = 200L, burnin = 100L, sample = 60L, seed = 521783L, cores = 1L)
+      as.matrix(fit$execution$chains[[1L]])
     }
-    expect_identical(second(1), second(2), label = law)
+    expect_identical(draws(list(nodes = c("branch", "delta", "mu"), cluster = cluster)), draws(NULL), label = law)
   }
-})
-
-test_that("jumps connect models whose priors have other locations and disjoint intervals", {
-  # Only the first branch uses x. Starting both branches at a = 0 contradicts the
-  # recorded threshold, and no update at fixed x can change the branch.
-  low <- c(-1.5, 1)
-  high <- c(.5, 1.5)
-  model <- bt_model("model {
-    branch ~ dcat(prob[])
-    a ~ dnorm(m[branch], 1)
-    above ~ dbern(step(a - .25))
-    x ~ dunif(low[branch], high[branch])
-    y ~ dnorm(mu + equals(branch, 1) * x, 4)
-  }", list(prob = c(.45, .55), m = c(.5, 1.5), above = 1, y = .35, low = low, high = high),
-  list(mu = prior("normal", list(0, .3))), derived = c(label = "branch", value = "x"))
-  sites <- list(branch = list(node = "branch", role = "branch", scale = 1),
-                x = list(node = "x", role = "coefficient", scale = .5),
-                a = list(node = "a", role = "parameter", scale = 1),
-                mu = list(node = "mu", role = "coefficient", scale = .3))
-  groups <- list(list(method = "FiniteReadout", nodes = "branch"),
-                 list(method = "FactorSlice", nodes = c("a", "mu", "x")))
-  program <- bt_sampler_program(model, groups, sites, branches = 2L, jumps = names(sites))
-  fit <- bt_fit(program, chains = 2L, sample = 5000L, burnin = 300L, adapt = 300L, cores = 1L, seed = 291337L,
-                inits = lapply(1:2, function(j) list(branch = j, mu = .12, x = mean(c(low[j], high[j])), a = .8)))
-  draws <- as.matrix(fit$population)
-  chain <- bt_sample_info(fit$population)$chain
-  second <- draws[, "label"] == 2
-  expect_true(all(tapply(second, chain, function(x) any(x) && !all(x))))
-  expect_true(all(draws[, "value"] > low[second + 1] & draws[, "value"] < high[second + 1]))
-  # Integrate mu and a, and the uniform prior of x with its density 1 / 2
-  s <- sqrt(.3^2 + 1 / 4)
-  weight <- c(.45, .55) * stats::pnorm(c(.5, 1.5) - .25) *
-    c(diff(stats::pnorm(c(low[1L], high[1L]), .35, s)) / 2, stats::dnorm(.35, 0, s))
-  expect_lt(abs(mean(second) - weight[2L] / sum(weight)), 5 * bt_mean_mcse(as.numeric(second), chain))
 })
 
 test_that("one coin selects the study vector and both endpoints score its mixture", {
