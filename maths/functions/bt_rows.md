@@ -7,8 +7,8 @@ Prepares the row laws for [`bt_regression()`](bt_regression.md) and [`bt_row_log
 | --- | --- |
 | Function | `bt_rows()` in [R/rows.R](../../R/rows.R) |
 | Refers to | [`bt::rows::Data::gather()`](bt__rows__Data__gather.md), [`bt::rows::log_density()`](bt__rows__log_density.md), [`bt_regression()`](bt_regression.md), [`bt_row_loglik()`](bt_row_loglik.md) |
-| Referred to by | [`.rows_code()`](dot-rows_code.md), [`bt::reduced::linear_predictor()`](bt__reduced__linear_predictor.md), [`bt::rows::Conditional::sum()`](bt__rows__Conditional__sum.md), [`bt::rows::Predict::evaluate()`](bt__rows__Predict__evaluate.md), [`bt::rows::log_density()`](bt__rows__log_density.md), [`bt_regression()`](bt_regression.md), [`bt_row_draws()`](bt_row_draws.md), [`bt_row_loglik()`](bt_row_loglik.md) |
-| Name also occurs in | `.likelihood_draws()`, `.rows_check()`, `src/deleted_rows.h`, `src/latent_rows.h`, `src/row-families.cpp`, `src/row_families.h`, `src/row_nodes.h`, `src/row_updates.h` |
+| Referred to by | [`.rows_code()`](dot-rows_code.md), [`bt::ReducedSampler::predictor_update()`](bt__ReducedSampler__predictor_update.md), [`bt::reduced::linear_predictor()`](bt__reduced__linear_predictor.md), [`bt::rows::Conditional::sum()`](bt__rows__Conditional__sum.md), [`bt::rows::Predict::evaluate()`](bt__rows__Predict__evaluate.md), [`bt::rows::log_density()`](bt__rows__log_density.md), [`bt_gaussian_sampler()`](bt_gaussian_sampler.md), [`bt_regression()`](bt_regression.md), [`bt_row_draws()`](bt_row_draws.md), [`bt_row_loglik()`](bt_row_loglik.md) |
+| Name also occurs in | `.likelihood_draws()`, `.rows_check()`, `src/deleted_rows.h`, `src/latent_rows.h`, `src/reduced-sampler.cpp`, `src/row-families.cpp`, `src/row_families.h`, `src/row_nodes.h`, `src/row_updates.h` |
 
 ## Model and estimand of the predictors of a row
 

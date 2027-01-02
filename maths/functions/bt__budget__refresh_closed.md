@@ -7,7 +7,7 @@ Refreshes their total, proportions and splits.
 | --- | --- |
 | Function | `bt::budget::refresh_closed()` in [src/budget_sweep.h](../../src/budget_sweep.h) |
 | Refers to | [`bt::budget::Envelope::build()`](bt__budget__Envelope__build.md), [`bt::budget::conditional()`](bt__budget__conditional.md), [`bt::budget::log_parts()`](bt__budget__log_parts.md), [`bt_program()`](bt_program.md) |
-| Referred to by | [`bt_budget_chain()`](bt_budget_chain.md) |
+| Referred to by | [`bt::ReducedSampler::sweep()`](bt__ReducedSampler__sweep.md), [`bt_budget_chain()`](bt_budget_chain.md) |
 | Name also occurs in | `src/budget-sweep.cpp`, `src/budget_sweep.h`, `src/reduced-sampler.cpp` |
 
 ## Model and estimand of the closed units
