@@ -35,4 +35,5 @@ None recorded
 
 ## Checks
 
-`tests/testthat/test-joint-gates.R` and `maths/checks/joint-gates.py`.
+`tests/testthat/test-joint-gates.R` checks the shift for one intercept.
+RoBMA's `tests/testthat/test-joint-gates.R` exercises two grouping terms.

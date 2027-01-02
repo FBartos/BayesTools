@@ -7,7 +7,7 @@ Proposes the full location block at a held selection label.
 | --- | --- |
 | Function | `bt::JointGates::propose()` in [src/joint_gates.h](../../src/joint_gates.h) |
 | Refers to | [`bt::JointGates::condition()`](bt__JointGates__condition.md), [`bt::JointGates::directions()`](bt__JointGates__directions.md), [`bt::JointGates::row()`](bt__JointGates__row.md), [`bt::JointGates::solve()`](bt__JointGates__solve.md) |
-| Referred to by | [`.joint_gate_plan()`](dot-joint_gate_plan.md), [`bt::JointGates::directions()`](bt__JointGates__directions.md), [`bt::JointGates::update()`](bt__JointGates__update.md) |
+| Referred to by | [`bt::JointGates::directions()`](bt__JointGates__directions.md), [`bt::JointGates::update()`](bt__JointGates__update.md) |
 | Name also occurs in | `src/budget_sweep.h`, `src/gaussian-average.cpp`, `src/joint_gates.h`, `src/latent_rows.h`, `src/orbit.h`, `src/reduced-sampler.cpp`, `src/row_updates.h` |
 
 ## Model and estimand of the gate acceptance ratio

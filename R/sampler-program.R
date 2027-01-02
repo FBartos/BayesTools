@@ -447,33 +447,7 @@
 }
 
 # Resolve the location block against the compiled design and sites.
-# The same raw coordinates and independent indicators enter both directions.
-# MODEL AND ESTIMAND: ask the maintainer before changing them.
-# Record the decision in BayesToolsVerse (.agents/decisions/).
-#' Declaration of the joint location proposal
-#'
-#' Resolves gate and innovation coordinates against the compiled graph.
-#'
-#' @section Model and estimand of the joint gate declaration:
-#' Each fitted location column has an independent zero-centred normal
-#' slab and a fair switch to zero. Sampled intercepts have standard normal
-#' innovations. The observation design is the fitted matrix.
-#'
-#' @section Derivation:
-#' 1. Check that the `p` design identifiers and the `p` groups align with
-#'    distinct raw coefficient sites and switches.
-#' 2. Match the retained rows and append the innovation sites after the raw
-#'    coefficients and gates. Store `X` by column for `JointGates::propose()`.
-#'
-#' @section What must not change:
-#' The same raw nodes and fitted design must enter both directions.
-#'
-#' @section Decisions:
-#' None recorded
-#'
-#' @section Checks:
-#' `tests/testthat/test-joint-gates.R` and `maths/checks/joint-gates.py`.
-#' @noRd
+# Match each fitted column to its slab and switch, then append the sampled innovations.
 .joint_gate_plan <- function(plan, model, sites) {
   if (!is.list(plan) || !is.list(plan$location)) .model_stop("Supply a joint gate declaration.")
   g <- plan$location

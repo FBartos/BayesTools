@@ -32,4 +32,4 @@ None recorded
 
 ## Checks
 
-`tests/testthat/test-joint-gates.R` and `maths/checks/joint-gates.py`.
+`tests/testthat/test-joint-gates.R` and RoBMA's `tests/testthat/test-joint-gates.R`.

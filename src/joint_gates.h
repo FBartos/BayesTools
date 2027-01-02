@@ -66,7 +66,8 @@ class JointGates final : public jags::Sampler {
   //' None recorded
   //'
   //' @section Checks:
-  //' `tests/testthat/test-joint-gates.R` and `maths/checks/joint-gates.py`.
+  //' `tests/testthat/test-joint-gates.R` checks the shift for one intercept.
+  //' RoBMA's `tests/testthat/test-joint-gates.R` exercises two grouping terms.
   //' @noRd
   void directions(Vec& H, Vec& W, const Vec& P, unsigned chain) const {
     const int passes = plan_.sizes.size() > 1 ? 4 : 1;
@@ -229,7 +230,7 @@ class JointGates final : public jags::Sampler {
   //' None recorded
   //'
   //' @section Checks:
-  //' `tests/testthat/test-joint-gates.R` and `maths/checks/joint-gates.py`.
+  //' `tests/testthat/test-joint-gates.R`.
   //' @noRd
   Vec solve(const Cell& cell, jags::RNG* rng) const {
     Vec beta(p_), x = cell.fit.mode;
@@ -474,9 +475,9 @@ public:
   //' None recorded
   //'
   //' @section Checks:
-  //' `tests/testthat/test-joint-gates.R` and `maths/checks/joint-gates.py`.
+  //' `tests/testthat/test-joint-gates.R` and RoBMA's `tests/testthat/test-joint-gates.R`.
   //' @noRd
-  void update(unsigned chain, jags::RNG* rng) override {
+  void update(unsigned chain, jags::RNG* rng) override try {
     first_->update(chain, rng);
     const double label = plan_.branch.read_scalar(chain);
     const auto it = std::find(plan_.labels.begin(), plan_.labels.end(), label);
@@ -485,6 +486,9 @@ public:
     plan_.weights[it - plan_.labels.begin()].read(chain, weights);
     plan_.precision.read(chain, precision);
     propose(chain, *rng, precision, weights);
+  } catch (const std::domain_error& e) {
+    // JAGS treats a domain error escaping a sampler as an internal fault.
+    throw std::runtime_error(e.what());
   }
   void adaptOff() override { first_->adaptOff(); }
   bool checkAdaptation() const override { return first_->checkAdaptation(); }
