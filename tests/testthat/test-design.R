@@ -300,11 +300,26 @@ test_that("the rounding of a predictor follows its operations", {
   expect_true(all(cube[2:3] > 0) && all(cube[1:3] < 1e-28))
   # Whole results of whole numbers are exact.
   expect_identical(max(bound(~ 0 + I(n^2 - 3 * n), scale = FALSE, center = FALSE)), 0)
-  for (formula in list(~ log(time + 1), ~ poly(year, 2), ~ I(ifelse(n > 2, year / 3, -time)), ~ exp(-time) + sqrt(time), ~ pmin(time, .5) + scale(year), ~ cut(n, c(0, 2, 5)))) {
-    now <- bound(formula)
+  for (formula in list(~ log(time + 1), ~ poly(year, 2), ~ I(ifelse(n > 2, year / 3, -time)), ~ exp(-time) + sqrt(time), ~ pmin(time, .5) + scale(year), ~ cut(n, c(0, 2, 5)), ~ ns(time, 2), ~ s(n, k = 3))) {
+    expect_no_warning(now <- bound(formula))
     expect_true(all(is.finite(now) & now >= 0) && max(now) < 1e-10)
   }
   expect_true(all(bound(~ g, contrast = "treatment", center = "columns")[, 2] > 0))
+  # Steps, branches that a row does not select and exact rows keep the differences between rows.
+  data <- data.frame(month = c(12, 18, 24, 30), x = c(-1, 0, 1, 4))
+  forms <- list(~ 0 + I((month / 12) %% 1), ~ 0 + I(month %% 12), ~ 0 + I((month / 12) %% .5), ~ 0 + I((month / 7) %% 1), ~ 0 + ifelse(x > 0, sqrt(x), 0), ~ 0 + ifelse(x > 0, log(x + 1), 0),
+                ~ 0 + ifelse(x > 0, 1 / x, 0), ~ 0 + I(ifelse(x > 0, log(x), 0)^2), ~ 0 + ifelse(x == 0, 1, sin(x) / x), ~ 0 + round(month / 7, 1))
+  for (formula in forms) {
+    now <- bound(formula, scale = FALSE, center = FALSE)
+    expect_true(all(is.finite(now) & now >= 0) && max(now) < 1e-14)
+    expect_identical(bt_design_rounding(bt_design(formula, data, scale = FALSE, center = FALSE), data[2L, ])[1L], now[2L])
+  }
+  expect_identical(max(bound(forms[[2L]], scale = FALSE, center = FALSE)), 0)
+  expect_identical(bound(forms[[1L]], scale = FALSE, center = FALSE)[c(1, 3)], c(0, 0))
+  # Two rounded predictors that are proportional
+  twice <- data.frame(x = c(1, 2, 3) / 10)
+  expect_gt(bt_design_rounding(bt_design(~ 0 + ifelse(x > .2, .1 * 3, 0), twice, scale = FALSE, center = FALSE), twice)[3L], 0)
+  data <- data.frame(n = 1:4, g = factor(c("a", "b", "a", "b")))
   design <- bt_design(~ n + g, data, contrast = "treatment")
   expect_error(bt_design_rounding(design, data["n"]), class = "BayesTools_design_input")
   expect_error(bt_design_rounding(design, transform(data, g = "c")), class = "BayesTools_design_level")

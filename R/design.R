@@ -981,14 +981,17 @@ bt_design_levels <- function(design, newdata) {
 #'    without the first part if \eqn{\bar x=0} and \eqn{s=1}.
 #' 2. For a predictor written as a call, `.transform_error()` follows the errors \eqn{d} of the data through its operations. With \eqn{v} the result of values \eqn{a,b} with errors \eqn{d_a,d_b},
 #'    \deqn{a\pm b:\ d_a+d_b,\qquad ab:\ |a|d_b+|b|d_a+d_ad_b,\qquad a/b:\ (d_a+|v|d_b)/(|b|-d_b),}
-#'    each plus \eqn{\epsilon|v|}. Other functions have the change of \eqn{v} if their arguments move by their errors, plus \eqn{2\epsilon|v|}, or \eqn{16\epsilon\max_i|v_i|} for the columns of a polynomial or spline
-#'    basis. Thus `I(year - 2000)` has the error of the year, and `I(time^3)` a small one where the time is small. Whole results of exact values are exact.
+#'    each plus \eqn{\epsilon|v|}. The remainder \eqn{a-b\lfloor a/b\rfloor} has \eqn{d_a+|\lfloor a/b\rfloor|d_b}, because its step is the one of the values. Rounded values and numbers in the call have \eqn{\epsilon|v|}. Other functions have the change of \eqn{v} if their arguments move by their errors, plus \eqn{2\epsilon|v|}, or \eqn{16\epsilon\max_i|v_i|} for the columns of a polynomial or spline
+#'    basis. Thus `I(year - 2000)` has the error of the year, and `I(time^3)` a small one where the time is small. Whole results of exact values are exact, each row on its own. Values that do not exist
+#'    in a branch of `ifelse()` that a row does not select have no error.
 #' 3. Whole numbers in a contrast matrix are exact. Other contrasts have \eqn{e=2\epsilon|a|}.
 #' 4. A product has the bound \eqn{E\leftarrow E|a|+|A|e+Ee+\epsilon|Aa|}, where \eqn{A} is the product so far. The last part is left out if \eqn{A} and \eqn{a} are whole.
+#'    Columns that are centered afterwards have \eqn{\epsilon} times the centered entry in addition.
 #'
 #' @section What must not change:
 #' An entry without an error must have the bound zero, so that no difference between rows is lost because it is small. A predictor that was computed before, such as a column with
 #' `year - 2000` of fractional years, has a larger error than its values show.
+#' The bound of a function with steps, such as `%%`, must not contain the height of a step. A bound of this size would remove a real difference between rows.
 #'
 #' @section Checks:
 #' `tests/testthat/test-design.R`

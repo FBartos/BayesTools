@@ -26,7 +26,7 @@ $`\epsilon_j\sim N(0,s_j^2)`$. The results are $`\log p(e)`$ without $`z`$, and 
 ```
 
 The sums of squares are taken at the mean $`c`$ of $`z`$. Those at $`z=0`$ can be much larger than the result and cancel.
-If a pivot of $`L`$ loses more than six digits, as for two effects with proportional loadings in many precise rows, `rotate()` computes $`L^\top`$ and $`L^{-1}b`$
+If a pivot of $`M`$ loses more than six digits, as for two effects with proportional loadings in many precise rows, `rotate()` computes $`L^\top`$ and $`L^{-1}b`$
 by rotations of the rows $`(m_j,e_j)/s_j`$ into those of $`(I,0)`$, without forming $`M`$. The rotated residuals have the sum of squares $`\sum_j(e_j-m_j^\top c)^2/s_j^2+|c|^2`$.
 
 **Step 3.** $`x_j`$ has the mean $`(L^{-1}m_j)^\top L^{-1}b`$ and the variance $`|L^{-1}m_j|^2`$.

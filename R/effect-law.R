@@ -34,9 +34,10 @@
 #'    it has the length of the largest projection of any \eqn{w_i}, and at least eight without rows with the power zero, which is a step of less than .09 SDs of the effect.
 #' 6. The updates find one region. Further functions in `ratio` replace \eqn{f} by others that are large only in another region, and each gives a law with its own rows and
 #'    column of powers.
-#' 7. The law of \eqn{z} has one peak if \eqn{l(z)-|z|^2/2} is concave. Let \eqn{d_j\ge0} be the largest second derivative of \eqn{f} in \eqn{x_j} that the slopes between neighboring nodes of any update show. With
+#' 7. The law of \eqn{z} has one peak if \eqn{l(z)-|z|^2/2} is concave. Let \eqn{d_j\ge0} be the largest second derivative of \eqn{f} in \eqn{x_j} that the slopes between neighboring nodes of any update show, less a margin of
+#'    \eqn{10^{-6}(1+|f|)} for the rounding of \eqn{f}. With
 #'    the curvature of the normal part this is so if
-#'    \deqn{I+\sum_iv_iw_iw_i^\top-\sum_jd_jm_jm_j^\top}
+#'    \deqn{I+\sum_ip_iw_iw_i^\top-\sum_jd_jm_jm_j^\top}
 #'    is positive definite. If it is not at any draw, or if a draw has a single effect, the result has `search = TRUE` for
 #'    `bt_averaged_loglik()`. A larger second derivative between the nodes, and mixed ones of two rows, are missed.
 #'
@@ -242,7 +243,7 @@ bt_effect_law <- function(ratio, loadings, residual = NULL, rows = NULL, weights
 #' 2. The integral over \eqn{z} is
 #'    \deqn{\log p(e)=\sum_j\log N(e_j;m_j^\top c,s_j^2)-\tfrac12|c|^2-\log|L|,\qquad c=M^{-1}b.}
 #'    The sums of squares are taken at the mean \eqn{c} of \eqn{z}. Those at \eqn{z=0} can be much larger than the result and cancel.
-#'    If a pivot of \eqn{L} loses more than six digits, as for two effects with proportional loadings in many precise rows, `rotate()` computes \eqn{L^\top} and \eqn{L^{-1}b}
+#'    If a pivot of \eqn{M} loses more than six digits, as for two effects with proportional loadings in many precise rows, `rotate()` computes \eqn{L^\top} and \eqn{L^{-1}b}
 #'    by rotations of the rows \eqn{(m_j,e_j)/s_j} into those of \eqn{(I,0)}, without forming \eqn{M}. The rotated residuals have the sum of squares \eqn{\sum_j(e_j-m_j^\top c)^2/s_j^2+|c|^2}.
 #' 3. \eqn{x_j} has the mean \eqn{(L^{-1}m_j)^\top L^{-1}b} and the variance \eqn{|L^{-1}m_j|^2}.
 #'

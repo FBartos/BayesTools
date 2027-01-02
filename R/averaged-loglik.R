@@ -20,7 +20,8 @@
 #'    \deqn{h=\min\{.84P^{-1/2},.7/\max_i|w_i|\}.}
 #'    `.line_sums()` adds nodes on each side until every integrand decreases and is below \eqn{e^{-20}} of its maximum. Further peaks beyond a deeper
 #'    valley would be missed. With `search` `.line_peaks()` first evaluates the integrand over \eqn{\pm6.5} and
-#'    6.5 SDs around each working law at the distance \eqn{1/\max_i|w_i|}, or the smallest SD of a law, and farther while the likelihood increases outward by more than \eqn{|z|/10} per unit of \eqn{z}. It
+#'    6.5 SDs plus one around each working law at the distance \eqn{1/\max_i|w_i|}, or the smallest SD of a law, and farther while the likelihood increases outward by more than \eqn{|z|/10} per unit of \eqn{z}. More than 50,000
+#'    steps beyond this range are an error of class `bt_quadrature_unavailable`. It
 #'    refines every largest value between two others. The nodes extend to all peaks within
 #'    \eqn{e^{-20}} of the largest, and \eqn{h} is at most .84 times the distance at which the narrowest of them is lower by one half.
 #'    The even and the odd nodes are two rules with the step \eqn{2h}. `.line_average()` halves \eqn{h} while the logarithms of the two sums
@@ -29,7 +30,8 @@
 #'    agree for two steps in a row.
 #' 3. Several effects: \eqn{w_i^\top z} depends on the projection of \eqn{z} on the span of the rows. `.effect_basis()` has its
 #'    orthonormal basis \eqn{B} at each draw, and the other directions integrate to one. It eliminates the rows with the largest remaining entry as the pivot and a bound of the
-#'    rounding error of every entry (`bt::echelon_rows()` in C++). Only an entry within its bound is zero, so that no direction is lost because it is small. Draws with one
+#'    rounding error of every entry (`bt::echelon_rows()` in C++). Only an entry within its bound is zero, so that no direction is lost because it is small. A row whose rest is below
+#'    \eqn{10^{-13}} of its length after the rotation to orthonormal directions has no direction of its own (`bt::append_orthonormal()`). Draws with one
 #'    direction use step 2 also if others have more. With nodes \eqn{u_t} of the standard normal and
 #'    \eqn{z=c+Lu}, where \eqn{LL^\top=P^{-1}} at first, `.lattice_average()` averages importance ratios.
 #'    The nodes come from a mixture of normal laws \eqn{q_m=N(c_m,s_m^2L_mL_m^\top)} with shares \eqn{\pi_m} of the nodes, and the ratios use its density,
@@ -53,7 +55,7 @@
 #'    \eqn{e^{-10}} of the largest mass in every column adds no nodes at this draw, which changes the nodes but not the average. Laws of a draw that are nearly equal (`.same_law()`)
 #'    count once. With further laws all components have \eqn{n} nodes and the limit of the error is .015, because the edges between the regions are steep.
 #' 4. With `search` `.further_peaks()` looks along lines through the center of the first law, at the distance of the scale of the rows
-#'    without a power: along the directions of the effects and the principal axes of the covariance of this law. `.climb()` follows each peak to its top with Newton steps, whose slopes and curvatures are differences of the likelihood. The normal law at the top,
+#'    without a power: along the directions of the effects and the principal axes of the covariance of this law. `.climb()` follows each peak that is less than 50 log units below the center to its top with Newton steps, whose slopes and curvatures are differences of the likelihood. The normal law at the top,
 #'    with a precision of at least one in every direction, is a further law \eqn{q_m} of this draw unless another law with nodes covers it (its center is within one SD, and it is less than three times as wide in
 #'    every direction) or its mass is below \eqn{e^{-8}} of the one of the first law.
 #'    Lines through each new peak are searched in the same way until there are no others. More than 64 peaks at a draw are an error of class `bt_quadrature_unavailable`.
@@ -291,7 +293,7 @@ bt_averaged_loglik <- function(log_lik, residual, loadings, weights = NULL, sear
 .row_max <- function(x) do.call(pmax, as.data.frame(x))
 
 # Peaks of `term` along a line by draw, in all columns. It is evaluated from -range to `range` at the distance `gap`, which is at most the scale of its
-# narrowest part, and farther on each side while the likelihood increases there. Every largest value between two others is refined. `width` is the distance
+# narrowest part, and farther on each side while the likelihood increases there, up to 50,000 steps. Every largest value between two others is refined. `width` is the distance
 # at which the peak is lower by at most one half. `term` contains the distribution of the effects, -x^2 / 2.
 .line_peaks <- function(term, range, gap) {
   found <- list()
@@ -305,7 +307,7 @@ bt_averaged_loglik <- function(log_lik, residual, loadings, weights = NULL, sear
     k <- 0
     while (length(draw)) {
       k <- k + 1
-      if (k > 50000) .model_stop("The likelihood is too narrow for its average over an effect.", "bt_quadrature_unavailable")
+      if (k > max(count) + 50000) .model_stop("The likelihood is too narrow for its average over an effect.", "bt_quadrature_unavailable")
       at  <- from[draw] + side * k * gap[draw]
       now <- term(at, draw)
       # The likelihood without the distribution of the effects increases by a part that can outweigh it farther outside.

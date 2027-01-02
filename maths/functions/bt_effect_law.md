@@ -55,11 +55,12 @@ it has the length of the largest projection of any $`w_i`$, and at least eight w
 **Step 6.** The updates find one region. Further functions in `ratio` replace $`f`$ by others that are large only in another region, and each gives a law with its own rows and
 column of powers.
 
-**Step 7.** The law of $`z`$ has one peak if $`l(z)-|z|^2/2`$ is concave. Let $`d_j\ge0`$ be the largest second derivative of $`f`$ in $`x_j`$ that the slopes between neighboring nodes of any update show. With
+**Step 7.** The law of $`z`$ has one peak if $`l(z)-|z|^2/2`$ is concave. Let $`d_j\ge0`$ be the largest second derivative of $`f`$ in $`x_j`$ that the slopes between neighboring nodes of any update show, less a margin of
+$`10^{-6}(1+|f|)`$ for the rounding of $`f`$. With
 the curvature of the normal part this is so if
 
 ```math
-I+\sum_iv_iw_iw_i^\top-\sum_jd_jm_jm_j^\top
+I+\sum_ip_iw_iw_i^\top-\sum_jd_jm_jm_j^\top
 ```
 
 is positive definite. If it is not at any draw, or if a draw has a single effect, the result has `search = TRUE` for

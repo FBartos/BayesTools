@@ -661,3 +661,14 @@ test_that("the curvature of normal rows counts once against several rows that ar
   poisson <- function(x) rep(counts, each = n) * x - exp(x)
   expect_false(bt_effect_law(function(mean, step) poisson(mean + step) - poisson(mean), loadings, residual, rows, c(1, 1, 0, 0))$search)
 })
+
+test_that("the search resolves a slope of daily observations over a year", {
+  # Its range has more steps than the limit of the search outside of it.
+  x <- 1:365
+  y <- .25 * x + rep_len(c(.3, -1.2, .8, .1, -.4, 1.5, -.9), 365)
+  likelihood <- function(z, draw) rowSums(stats::dnorm(outer(z[, 1], x) - rep(y, each = length(draw)), log = TRUE))
+  out <- bt_averaged_loglik(likelihood, matrix(y, 1), matrix(x, 1))
+  precision <- 1 + sum(x^2)
+  mean <- sum(x * y) / precision
+  expect_lt(abs(out$values - sum(stats::dnorm(y, mean * x, log = TRUE)) + mean^2 / 2 + log(precision) / 2), 1e-6)
+})

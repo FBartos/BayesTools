@@ -53,27 +53,29 @@
 }
 
 # Values of a bound call with bounds of their rounding errors. Sums, products and powers have the usual bounds, and other functions change by as much
-# as they do if their arguments move by their own errors. Numbers in the call are exact.
+# as they do if their arguments move by their own errors. Functions with steps stay on the step of the value.
 # See `bt_design_rounding()` for the model and derivation.
 .transform_error <- function(call, data) {
   eps <- .Machine$double.eps
   value <- .transform_eval(call, data)
-  none  <- list(value = value, error = 0 * (if (is.numeric(value)) value else seq_along(value)))
-  if (is.symbol(call)) {
-    if (is.double(value)) none$error <- 4 * eps * abs(value) * (value != round(value))
-    return(none)
-  }
+  # Whole numbers are exact up to 2^53. Values that do not exist, as in a branch of ifelse() that a row does not select, have no error.
+  whole <- if (is.numeric(value)) !is.finite(value) | value == round(value) & abs(value) < 2^53
+  size  <- if (is.numeric(value)) ifelse(is.finite(value), abs(value), 0)
+  none  <- function(steps) list(value = value, error = if (is.numeric(value)) steps * eps * size * !whole else 0 * seq_along(value))
+  if (is.symbol(call)) return(none(4))
   name <- if (is.call(call)) as.character(call[[1L]]) else ""
   # These functions are constant next to almost every value.
   steps <- c("<", "<=", ">", ">=", "==", "!=", "sign", "round", "floor", "ceiling", "%/%", "cut", "factor", "as.factor")
-  if (!is.numeric(value) || name %in% c("", steps)) return(none)
+  if (!is.numeric(value) || name %in% c("", steps)) return(none(1))
   parts <- lapply(as.list(call)[-1L], function(x) if (is.numeric(x) || is.symbol(x) || is.call(x)) .transform_error(x, data) else list(value = x, error = 0))
   if (name %in% c("(", "I", "typed")) return(list(value = value, error = parts[[1L]]$error))
-  if (name == "ifelse") return(list(value = value, error = ifelse(parts[[1L]]$value, parts[[2L]]$error, parts[[3L]]$error)))
-  if (all(vapply(parts, function(x) all(x$error == 0), TRUE)) && all(value == round(value))) return(none)
+  if (name == "ifelse") return(list(value = value, error = ifelse(is.finite(value), ifelse(parts[[1L]]$value, parts[[2L]]$error, parts[[3L]]$error), 0)))
+  basis <- name %in% c(.transform_bound, "polym", "smooth_part")
+  exact <- lapply(parts, function(x) x$error == 0)
+  exact <- if (basis) all(unlist(exact), whole) else Reduce(`&`, exact) & whole
   a <- parts[[1L]]
   b <- if (length(parts) > 1L) parts[[2L]] else list(value = 0, error = 0)
-  error <- if (name %in% c("+", "-")) a$error + b$error else if (name == "*") {
+  error <- if (name == "%%") a$error + abs(a$value %/% b$value) * b$error else if (name %in% c("+", "-")) a$error + b$error else if (name == "*") {
     abs(a$value) * b$error + abs(b$value) * a$error + a$error * b$error
   } else if (name == "/") (a$error + abs(value) * b$error) / pmax(abs(b$value) - b$error, .Machine$double.xmin) else {
     # Each argument with an error moves to both sides.
@@ -91,9 +93,8 @@
     }), 0)
   }
   # the error of the operation, which for the basis of a polynomial or spline has the size of its columns
-  size <- if (name %in% c(.transform_bound, "polym", "smooth_part")) 16 * rep(apply(abs(as.matrix(value)), 2L, max), each = NROW(value)) else
-    (if (name %in% c("+", "-", "*", "/")) 1 else 2) * abs(value)
-  list(value = value, error = error + eps * size)
+  size <- if (basis) 16 * rep(apply(as.matrix(size), 2L, max), each = NROW(value)) else (if (name %in% c("+", "-", "*", "/", "%%")) 1 else 2) * size
+  list(value = value, error = ifelse(exact | !is.finite(value), 0, error + eps * size))
 }
 
 .transform_stop <- function(label, ...) .design_stop(paste0("Cannot use '", label, "' as a predictor. ", ...))
