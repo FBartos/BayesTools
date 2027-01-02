@@ -266,22 +266,7 @@ public:
     }
   }
 
-  // The location at which the density of row i peaks, for families whose
-  // products can have several modes. NaN without a peak.
-  double peak(std::size_t i) const {
-    const double none = std::numeric_limits<double>::quiet_NaN();
-    if (latent_) return family_ == reduced::Family::kStudent ? y_[i] : none;
-    switch (law_) {
-    case rows::Law::kStudent: return y_[i];
-    case rows::Law::kInverseGaussian: return std::log(y_[i]);
-    case rows::Law::kBeta: return y_[i] - size_[i];
-    case rows::Law::kBetaBinomial: return y_[i] > 0. && y_[i] < size_[i] ? std::log(y_[i]/(size_[i] - y_[i])) : none;
-    case rows::Law::kZeroInflatedPoisson: case rows::Law::kZeroInflatedNegBinomial: case rows::Law::kHurdleNegBinomial:
-      return y_[i] > 0. ? std::log(y_[i]) : none;
-    default: return none;
-    }
-  }
-
+  // Without a concave log density, products can have several modes.
   bool several_modes() const {
     if (latent_) return family_ == reduced::Family::kStudent;
     return law_ == rows::Law::kStudent || law_ == rows::Law::kInverseGaussian || law_ == rows::Law::kBeta || law_ == rows::Law::kBetaBinomial ||
@@ -348,7 +333,7 @@ public:
     M_ = M;
     fast_ = !term_.empty();
     if (!fast_) return;
-    double largest = 0.;
+    double largest = 0., heaviest = 0.;
     linear_ = across_ = 0.;
     for (std::size_t i = 0; i < n_; ++i) {
       slope_[i] = rows_.linear(i);
@@ -361,10 +346,11 @@ public:
       rows_.term(term_[j], w_[j], p_[j], q_[j]);
       start_[j] = p_[j] + q_[j]*c[i];
       step_[j] = q_[j]*M[i];
+      heaviest = std::max(heaviest, w_[j]);
       largest = std::max(largest, std::abs(start_[j]) + far*std::abs(step_[j]));
     }
-    // Other exponentials are not representable.
-    fast_ = student_ ? largest < 1e100 : largest < (last_ < term_.size() ? 200. : 650.);
+    // Other exponentials are not representable, and larger weights need more digits of the logarithms.
+    fast_ = student_ ? largest < 1e100 : largest < (last_ < term_.size() ? 200. : 650.) && heaviest < 1e9;
     const std::size_t size = term_.size() - last_;
     for (std::size_t j = 0; j < size; ++j) {
       double own[3] = {0., 0., 0.};
@@ -472,18 +458,19 @@ public:
     for (std::size_t k = 0; k <= count_; ++k) out[k] -= .5*z*z;
   }
 
-  // The number of nodes after z in a direction at which no integrand can rise by 'room', for families with several modes.
-  // 'extra' bounds the slope of other terms.
-  std::size_t skip(double z, int direction, double h, double room, double extra) const {
-    if (room <= 0. || !rows_.several_modes() || (student_ && !fast_)) return 0;
-    double slope = extra + (direction*z < 0. ? std::abs(z) : 0.);
+  // A bound of the slope of the integrands in a direction at all locations from z on, without the kernel of the effect
+  double rise(double z, int direction) const {
+    double out = 0.;
     if (student_) {
       // The slope of log(1 + r^2) is at most one. The density only rises while the distance decreases.
-      for (std::size_t j = 0; j < term_.size(); ++j) if ((start_[j] + step_[j]*z)*step_[j]*direction < 0.) slope += w_[j]*std::abs(step_[j]);
+      for (std::size_t j = 0; j < term_.size(); ++j) {
+        const double r = start_[j] + step_[j]*z;
+        if (step_[j]*direction > 0. ? r < 0. : r > 0.) out += w_[j]*std::abs(step_[j]);
+      }
     } else {
-      for (std::size_t i = 0; i < n_; ++i) if (M_[i] != 0.) slope += std::abs(M_[i])*rows_.rise(i, c_[i] + M_[i]*z, direction*M_[i] > 0. ? 1. : -1.);
+      for (std::size_t i = 0; i < n_; ++i) if (M_[i] != 0.) out += std::abs(M_[i])*rows_.rise(i, c_[i] + M_[i]*z, direction*M_[i] > 0. ? 1. : -1.);
     }
-    return slope > 0. ? static_cast<std::size_t>(std::min(1e4, room/(slope*h))) : 10000;
+    return out;
   }
 
 private:

@@ -30,10 +30,11 @@ $`f_j`$ of the rows given their locations, the score of row $`i`$ is
    $`1/\mathrm{disc}`$ of ordered categories, $`\sqrt{y/\mathrm{shape}}`$ of an inverse Gaussian response if it is below
    one, and one for most log or logit links. With $`N`$ trials in total, $`\{1-\exp(-e^x)\}^N`$ changes within
    $`1/\log N`$, and $`\Phi(x)^N`$ within $`1/\sqrt{2\log N}`$.
-3. A product of densities without a concave logarithm can have several modes. Each lies between zero and the values of
-   $`z`$ at which single rows peak, and the nodes cover all of these within ten prior SDs. For Student errors $`P`$ is at least
-   $`1+\sum_jM_j^2/s_j^2`$, because another mode can be narrower than the one of step 2. Nodes at which a bound of the slopes
-   keeps every integrand below $`e^{-20}`$ of its maximum are left out. The bound is the sum of $`|M_j|b_j`$, where
+3. A product of densities without a concave logarithm can have several modes. For Student errors $`P`$ is at least
+   $`1+\sum_jM_j^2/s_j^2`$, because another mode can be narrower than the one of step 2. A bound $`B`$ of the slope of
+   all log densities ahead tells how far an integrand can rise. At a distance $`d`$ from $`z`$, away from zero, it is at most
+   $`(B-|z|)d-d^2/2`$ above its value. Nodes that this keeps below $`e^{-20}`$ of every maximum so far are left out, and
+   the search ends if it does so for every $`d`$. The bound is the sum of $`|M_j|b_j`$, where
    $`b_j`$ is no smaller than the slope of $`\log f_j`$ in its location at any location ahead (`rise()`). It is zero
    if the row has its peak behind. With the distance $`d`$ of the location to $`\mathrm{logit}(y)`$, the other bounds are
    $`(\nu+1)/(2\sigma\sqrt\nu)`$ for Student errors, $`\phi d/4+1`$ for a beta response, as
@@ -41,10 +42,10 @@ $`f_j`$ of the rows given their locations, the score of row $`i`$ is
    $`\mathrm{shape}/(4y)`$ below the peak of an inverse Gaussian response. Positive counts have a concave log density, up to
    a slope of one from the truncation at zero, so that the slope at the node is the bound. No count with the probability
    $`p`$ of an extra zero has at most $`\log\{1+(1-p)/(ep)\}`$, the bound of $`\max_v v/\{1+e^vp/(1-p)\}`$.
-4. Nodes are added on each side until every integrand decreases and is below $`e^{-20}`$ of its maximum.
+4. For the other families nodes are added on each side until every integrand decreases and is below $`e^{-20}`$ of its maximum.
 5. The weights of `nodes` are the normalized second integrand, so that they average functions of $`z`$ over
    $`p(z\mid y_{-i})`$. With a log link the square of the mean is proportional to $`e^{2M_iz}`$, and the variance
-   of an inverse Gaussian response to $`e^{3M_iz}`$. The rule of step 4 also applies to the product with the second integrand.
+   of an inverse Gaussian response to $`e^{3M_iz}`$. The rules of steps 3 and 4 also apply to the product with the second integrand.
 6. With $`\eta=c_j+M_jz`$, the log densities of Poisson, logit, negative binomial, gamma, inverse Gaussian and cumulative logit
    rows are $`a_j\eta-\sum_kw_{jk}g_{jk}(e^{p_{jk}+q_{jk}\eta})`$ and a constant, with $`g(u)=u`$ or $`\log(1+u)`$. Each exponential
    changes by a constant factor between nodes, and logarithms with weight one are the logarithm of a product. Student rows have

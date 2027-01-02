@@ -136,21 +136,6 @@ extern "C" SEXP bt_deleted_rows(SEXP law, SEXP y, SEXP size, SEXP center, SEXP l
         }
         const double step = std::min(.84/std::sqrt(precision), .7/std::max(widest, 1e-300));
 
-        // Nodes between all possible modes are needed.
-        double low = center_node, high = center_node;
-        if (rows.several_modes()) {
-          const double bound = std::max(10., std::abs(center_node) + 5.);
-          const auto cover = [&](double x) {
-            low = std::min(low, x);
-            high = std::max(high, x);
-          };
-          cover(0.);
-          for (std::size_t i = 0; i < n; ++i) {
-            const double x = M[i] != 0. ? (rows.peak(i) - c[i])/M[i] : 0.;
-            if (std::abs(x) <= bound) cover(x);
-          }
-        }
-
         value.clear();
         z.clear();
         integrand.begin(center_node, step);
@@ -165,6 +150,7 @@ extern "C" SEXP bt_deleted_rows(SEXP law, SEXP y, SEXP size, SEXP center, SEXP l
         evaluate(center_node, 0);
         top = now;
         const Vec first = now;
+        const bool several = rows.several_modes();
         double extra = 0.;
         for (std::size_t k = 0; k < moments; ++k) extra = std::max(extra, power*std::abs(M[INTEGER(own)[k] - 1]));
         for (int side = -1; side < 2; side += 2) {
@@ -174,19 +160,25 @@ extern "C" SEXP bt_deleted_rows(SEXP law, SEXP y, SEXP size, SEXP center, SEXP l
             if (k > 50000) throw std::domain_error("The likelihood is too narrow for its average over an effect.");
             const double node = center_node + side*k*step;
             evaluate(node, side);
-            bool more = side < 0 ? node > low : node < high;
+            bool rising = false;
+            double room = HUGE_VAL;
             for (std::size_t j = 0; j < now.size(); ++j) {
               top[j] = std::max(top[j], now[j]);
-              more = more || now[j] > top[j] - 20. || now[j] > before[j];
+              room = std::min(room, top[j] - 20. - now[j]);
+              rising = rising || now[j] > before[j];
             }
             before = now;
-            if (!more) break;
-            // Nodes at which every integrand is negligible
-            double room = HUGE_VAL;
-            for (std::size_t j = 0; j < now.size(); ++j) room = std::min(room, top[j] - 20. - now[j]);
-            const double ahead = (side < 0 ? node - low : high - node)/step;
-            const int skip = ahead > 0. ? static_cast<int>(std::min(ahead, static_cast<double>(integrand.skip(node, side, step, room, extra)))) : 0;
-            if (skip) integrand.jump();
+            if (!(room >= 0.)) continue;
+            if (!several) {
+              if (rising) continue;
+              break;
+            }
+            // All integrands are negligible. Over the distance d they rise by at most slope*d - d^2/2.
+            const double slope = integrand.rise(node, side) + extra - side*node, rest = slope*slope - 2.*room;
+            if (slope <= 0. || rest <= 0.) break;
+            const int skip = static_cast<int>(std::min(1e4, 2.*room/(slope + std::sqrt(rest))/step));
+            if (!skip) continue;
+            integrand.jump();
             k += skip;
           }
         }

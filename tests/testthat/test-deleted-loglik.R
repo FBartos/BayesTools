@@ -240,3 +240,22 @@ test_that("nodes reach distant modes", {
     }
   }
 })
+
+test_that("many zero counts can have a mode without a peak of any observation", {
+  density <- function(y) function(x, j) log(.1 * (y[j] == 0) + .9 * stats::dpois(y[j], exp(x)))
+  cases <- list(
+    # The second mode starts after nodes that are left out.
+    list(y = c(rep(0, 95), 1, 40, 40), center = log(c(rep(40, 95), exp(.22), 40, 40)), loading = c(rep(1, 95), .1, 1, 1), deleted = 98L),
+    list(y = rep(c(25, 0), c(2, 98)), center = rep(log(25), 100), loading = rep(.4, 100), deleted = 1L)
+  )
+  for (case in cases) {
+    exact <- deleted_reference(density(case$y), case$center, case$loading, case$deleted)
+    for (start in c(0, -6)) {
+      score <- function(...) bt_deleted_loglik(case$y, "zero_inflated_poisson", matrix(case$center), matrix(case$loading), start = start, parameters = list(zi = .1), ...)
+      out <- score(deleted = case$deleted, nodes = TRUE)
+      expect_lt(abs(out$values[1L] - exact[["score"]]), 1e-4)
+      expect_lt(abs(sum(out$weights[1L, 1L, ] * out$z[, 1L]) - exact[["mean"]]), 1e-4)
+      expect_lt(abs(score()[case$deleted] - exact[["score"]]), 1e-4)
+    }
+  }
+})
