@@ -8,7 +8,7 @@ Prepare the paired calls in [`eval_likelihood()`](bt__eval_likelihood.md) after 
 | Function | `bt::ExchangeStep::finish()` in [src/samplers.cpp](../../src/samplers.cpp) |
 | Refers to | [`bt::eval_likelihood()`](bt__eval_likelihood.md) |
 | Referred to by | [`bt::eval_likelihood()`](bt__eval_likelihood.md) |
-| Name also occurs in | `src/bt_covariance_factors.h`, `src/gaussian-nodes.cpp`, `src/latent_rows.h`, `src/reduced-sampler.cpp`, `src/row_updates.h`, `src/samplers.cpp` |
+| Name also occurs in | `src/bt_covariance_factors.h`, `src/deleted_rows.h`, `src/gaussian-nodes.cpp`, `src/latent_rows.h`, `src/reduced-sampler.cpp`, `src/row_updates.h`, `src/samplers.cpp` |
 
 ## Model and estimand of the direction mixture
 
