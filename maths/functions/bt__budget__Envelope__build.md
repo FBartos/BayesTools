@@ -8,7 +8,7 @@ Builds the independence proposal used by `refresh()` and `refresh_half()`.
 | Function | `bt::budget::Envelope::build()` in [src/budget_sweep.h](../../src/budget_sweep.h) |
 | Refers to | [`bt::budget::conditional()`](bt__budget__conditional.md) |
 | Referred to by | [`bt::budget::refresh_closed()`](bt__budget__refresh_closed.md), [`bt::budget::update_fixed()`](bt__budget__update_fixed.md), [`bt_budget_chain()`](bt_budget_chain.md) |
-| Name also occurs in | `.complete_designs()`, `bt_bridge()`, `src/bt_allocation_conv.h`, `src/budget-sweep.cpp`, `src/budget_sweep.h`, `src/gaussian-nodes.cpp`, `src/gaussian_reduced.h`, `src/mode-jumps.cpp`, `src/reduced-sampler.cpp` |
+| Name also occurs in | `.complete_designs()`, `bt_bridge()`, `src/bt_allocation_conv.h`, `src/budget-sweep.cpp`, `src/budget_sweep.h`, `src/effect-moves.cpp`, `src/gaussian-nodes.cpp`, `src/gaussian_reduced.h`, `src/mode-jumps.cpp`, `src/reduced-sampler.cpp` |
 
 ## Model and estimand of the length proposal
 

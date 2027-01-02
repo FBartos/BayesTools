@@ -7,7 +7,7 @@ Updates the coordinates declared by [`bt_r2_orbit()`](bt_r2_orbit.md) for the JA
 | --- | --- |
 | Function | `bt::orbit_proposal()` in [src/orbit.h](../../src/orbit.h) |
 | Refers to | [`bt::orbit_detail::log_gamma()`](bt__orbit_detail__log_gamma.md), [`bt_program()`](bt_program.md), [`bt_r2_orbit()`](bt_r2_orbit.md) |
-| Referred to by | [`bt::orbit_detail::log_gamma()`](bt__orbit_detail__log_gamma.md), [`bt_r2_orbit()`](bt_r2_orbit.md) |
+| Referred to by | [`bt::Kernel::orbit()`](bt__Kernel__orbit.md), [`bt::orbit_detail::log_gamma()`](bt__orbit_detail__log_gamma.md), [`bt_r2_orbit()`](bt_r2_orbit.md) |
 | Name also occurs in | `src/orbit.h`, `src/samplers.cpp` |
 
 ## Model and estimand of the R-squared orbit

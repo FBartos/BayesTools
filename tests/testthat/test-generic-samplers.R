@@ -360,7 +360,7 @@ test_that("GaussianJoint evaluates declared variances and a slope as the model d
   y <- c(.62, .20, .49, -.05, .41, .33, .02, .55)
   model <- bt_model("model {
     label ~ dcat(mass)
-    share ~ dbeta(1, 2)
+    share ~ dunif(0, 2)
     up ~ dt(0, 1, 1) T(0, )
     down ~ dnorm(0, 4) T(, 0)
     part[1:3] ~ ddirch(alpha)
@@ -394,7 +394,7 @@ test_that("GaussianJoint evaluates declared variances and a slope as the model d
 .jump_reference <- function(d) {
   u <- (seq_len(300L) - .5) / 300
   wide <- (seq_len(100L) - .5) / 100
-  added <- list(cbind(0, 0, 0), cbind(u, 0, log(2 * (1 - u))), cbind(u / (1 - u), 0, log(2 / pi) - log((1 - u)^2 + u^2)),
+  added <- list(cbind(0, 0, 0), cbind(2 * u, 0, 0), cbind(u / (1 - u), 0, log(2 / pi) - log((1 - u)^2 + u^2)),
                 cbind(2.5 * u, 0, stats::dnorm(2.5 * u, 0, .5, log = TRUE) + log(5)))
   w <- as.matrix(expand.grid(wide, wide))
   added[[5L]] <- cbind(w[, 1L] * (1 - w[, 2L]), w[, 2L], log(2 * (1 - w[, 2L])))
@@ -454,7 +454,7 @@ test_that("jumps between the models of a mixture preserve every model and its pa
   same(draws[, "b"], R[, "b"])
   same(draws[, "tau"], R[, "tau"])
   # Parameters that are out of the model follow their priors
-  expect_lt(abs(mean(draws[label != 2, "share"]) - 1 / 3), .01)
+  expect_lt(abs(mean(draws[label != 2, "share"]) - 1), .02)
   expect_lt(abs(mean(draws[label != 3, "up"] < 1) - .5), .02)
   expect_lt(abs(mean(draws[label != 5, "part[3]"]) - 1 / 3), .01)
 
@@ -485,6 +485,32 @@ test_that("models whose priors depend on other parameters are fitted without jum
   two <- as.numeric(do.call(c, lapply(fit$execution$chains, function(x) as.matrix(x)[, "label"])) == 2)
   evidence <- c(stats::dnorm(2, 2, .5), 6 * stats::integrate(function(x) stats::dnorm(2, x^2, .5) * stats::dnorm(x, 0, sqrt(4.01)), -8, 8, subdivisions = 1000L)$value)
   expect_lt(abs(mean(two) - evidence[2L] / sum(evidence)), 4 * bt_mean_mcse(two, rep(1:2, each = 20000L)))
+})
+
+test_that("jumps reject levels, locations and bounds that depend on a switch", {
+  site <- function(node, role) list(node = node, id = node, role = role, scale = 1)
+  for (law in c("dnorm(at[label], 4)", "dunif(at[label], 3)", "dbin(.5, at[label])")) {
+    model <- bt_model(sprintf("model { label ~ dcat(mass); x ~ %s; y ~ dnorm(b + x, 4) }", law),
+                      list(y = 1, mass = c(1, 2), at = c(1, 2)), list(b = prior("normal", list(0, 1))))
+    sites <- list(label = site("label", "branch"), x = site("x", if (startsWith(law, "dbin")) "indicator" else "parameter"), b = site("b", "intercept"))
+    program <- bt_sampler_program(model, list(list(method = "ScreenedFinite", nodes = "label")), sites, branches = 2L, jumps = names(sites))
+    expect_error(bt_fit(program, chains = 1L, sample = 10L, burnin = 0L, adapt = 10L, seed = 4L), "switches with fixed levels", label = law)
+  }
+})
+
+test_that("jumps connect switches that single updates cannot change", {
+  # The label determines the gate. Both halves of the prior have the same likelihood at zero.
+  model <- bt_model("model { label ~ dcat(mass); gate ~ dbern(step(label - 2.5)); y ~ dnorm(mu + .2 * (gate - .5), 4) }",
+                    list(y = 0, mass = c(1, 1, 3, 3)), list(mu = prior("normal", list(0, .3))), derived = c(g = "gate"))
+  site <- function(node, role) list(node = node, id = node, role = role, scale = .3)
+  sites <- list(label = site("label", "branch"), gate = site("gate", "indicator"), mu = site("mu", "intercept"))
+  program <- bt_sampler_program(model, list(list(method = "FiniteReadout", nodes = "label"), list(method = "FiniteReadout", nodes = "gate"),
+                                            list(method = "FactorSlice", nodes = "mu")), sites, branches = 4L, jumps = names(sites))
+  fit <- bt_fit(program, chains = 2L, sample = 5000L, burnin = 300L, adapt = 300L, seed = 7L,
+                inits = list(list(label = 1, gate = 0), list(label = 3, gate = 1)))
+  gate <- as.matrix(fit$population)[, "g"]
+  chain <- bt_sample_info(fit$population)$chain
+  for (j in 1:2) expect_lt(abs(mean(gate[chain == j]) - .75), 4 * bt_mean_mcse(gate[chain == j], chain[chain == j]))
 })
 
 test_that("models with an improper prior of a positive parameter are fitted without jumps", {

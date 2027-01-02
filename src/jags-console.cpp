@@ -829,6 +829,38 @@ std::shared_ptr<bt::ReducedPlanData> parse_reduced(SEXP x, jags::BUGSModel& bm, 
   return out;
 }
 
+std::shared_ptr<bt::JumpPlanData::Clusters> parse_jump_clusters(SEXP x, jags::BUGSModel& bm) {
+  auto out = std::make_shared<bt::JumpPlanData::Clusters>();
+  auto ref = [&](const char* key) { return bt::resolve_node_ref(bm, require_string(list_field(x, key), key)); };
+  for (const auto& node : read_string_vec(list_field(x, "innovations"), "cluster.innovations"))
+    out->innovations.push_back(bt::resolve_stochastic_target(bm, node));
+  for (const auto& node : read_string_vec(list_field(x, "weights"), "cluster.weights"))
+    out->weights.push_back(bt::resolve_node_ref(bm, node));
+  out->group = read_int_vec(list_field(x, "group"), "cluster.group");
+  out->labels = read_int_vec(list_field(x, "labels"), "cluster.labels");
+  out->y = read_double_vec(list_field(x, "y"), "cluster.y");
+  out->se = read_double_vec(list_field(x, "se"), "cluster.se");
+  out->cuts = read_double_vec(list_field(x, "cuts"), "cluster.cuts");
+  out->sign = require_double(list_field(x, "sign"), "cluster.sign");
+  out->mean = ref("mean");
+  out->precision = ref("precision");
+  out->loading = ref("loading");
+  out->branch = ref("branch");
+  const std::size_t n = out->y.size();
+  if (!n || out->group.size() != n || out->se.size() != n || out->mean.len != n || out->precision.len != n ||
+      out->loading.len != 1 || out->branch.len != 1 || out->labels.size() != out->weights.size() ||
+      std::abs(out->sign) != 1.0 || *std::min_element(out->se.begin(), out->se.end()) <= 0.0)
+    throw std::runtime_error("Invalid clustered jump data");
+  for (int& group : out->group) {
+    if (group < 1 || static_cast<std::size_t>(group) > out->innovations.size())
+      throw std::runtime_error("Invalid group of a clustered jump");
+    --group;
+  }
+  for (const auto& weight : out->weights) if (weight.len != out->cuts.size() + 1)
+    throw std::runtime_error("Clustered jumps need one weight per interval");
+  return out;
+}
+
 std::shared_ptr<bt::AveragePlan> parse_average(SEXP x, jags::BUGSModel& bm) {
   using Plan = bt::AveragePlan;
   auto plan = std::make_shared<Plan>();
@@ -867,6 +899,8 @@ std::shared_ptr<bt::AveragePlan> parse_average(SEXP x, jags::BUGSModel& bm) {
 
 std::shared_ptr<bt::JumpPlanData> parse_jumps(SEXP x, jags::BUGSModel& bm) {
   auto out = std::make_shared<bt::JumpPlanData>();
+  SEXP cluster = list_field(x, "cluster");
+  if (cluster != R_NilValue) out->clusters = parse_jump_clusters(cluster, bm);
   for (const std::string& node : read_string_vec(list_field(x, "switches"), "jumps.switches")) {
     out->switches.push_back(bt::resolve_stochastic_target(bm, node));
   }
@@ -1039,6 +1073,9 @@ bt::ResolvedPlan parse_sampler_plan(SEXP s_plan, jags::BUGSModel& bm) {
     grp.method = static_cast<bt::SamplerMethod>(mid);
     grp.ns_prefix = require_string(list_field(sg, "ns_prefix"), "group.ns_prefix");
     grp.coarse = require_bool(list_field(sg, "coarse"), "group.coarse");
+    SEXP exchange = list_field(sg, "exchange");
+    if (exchange != R_NilValue) grp.exchange = require_bool(exchange, "group.exchange");
+    if (grp.exchange && !grp.coarse) throw std::runtime_error("Exchange requires a surrogate proposal");
     grp.readout = require_bool(list_field(sg, "readout"), "group.readout");
     grp.min_acceptance = require_double(list_field(sg, "min_acceptance"), "group.min_acceptance");
     const auto grid = read_double_vec(list_field(sg, "grid"), "group.grid");
@@ -1270,13 +1307,15 @@ SEXP serialize_reports(const std::vector<bt::RecordPtr>& records, int sample_ste
   for (R_xlen_t k = 0; k < n; ++k) {
     const auto& s = *records[static_cast<std::size_t>(k)];
     SEXP entry = PROTECT(Rf_allocVector(VECSXP, 3));
-    SEXP meta = PROTECT(Rf_allocVector(REALSXP, 11));
+    constexpr int count = 13;
+    SEXP meta = PROTECT(Rf_allocVector(REALSXP, count));
     double fields[] = {
         static_cast<double>(s.id), static_cast<double>(s.chain), static_cast<double>(s.dimension),
         static_cast<double>(s.warm), static_cast<double>(s.warmAccepted), static_cast<double>(s.proposed),
         static_cast<double>(s.accepted), static_cast<double>(s.fallback), static_cast<double>(s.redraws),
-        static_cast<double>(s.exact), static_cast<double>(s.levels)};
-    std::copy_n(fields, 11, REAL(meta));
+        static_cast<double>(s.exact), static_cast<double>(s.levels), static_cast<double>(s.simulated),
+        static_cast<double>(s.simulatedAccepted)};
+    std::copy_n(fields, count, REAL(meta));
     SET_VECTOR_ELT(entry, 0, meta);
     SET_VECTOR_ELT(entry, 1, Rf_mkString(bt::kMethodNames[static_cast<int>(s.method)]));
     if (s.levels > 0) {

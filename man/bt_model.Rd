@@ -68,7 +68,38 @@ innovations while changing indicators and coefficients. The supplied
 predictor must use the declared design, group membership and loadings,
 with any remaining offset, loadings, precision and selection inputs invariant
 during the move. The acceptance probability uses the model likelihood.}
-\item{jumps}{Optional names of the \code{sites} of a mixture of models: its inclusion indicators and branch label, and the parameters that they control. Every iteration then also proposes a state of all indicators and the label together with new values of all these parameters. The proposals come from normal approximations of the posterior of every state, which each session prepares from starting values that do not depend on the chains. Parameters that are out of the model must not affect the likelihood. Mixtures with more than 10,000 states, or with more than 100 states of the label and of indicators that control other parameters than unbounded scalars, are fitted without jumps. So are models in which a prior depends on another parameter, or the likelihood on a sampled quantity that is not among \code{jumps}. Vectors need a declared sampler.}
+\item{jumps}{Optional names of the \code{sites} of a mixture of models including its inclusion indicators, branch label and the parameters that they control. When the graph and fitted approximations allow a jump, the sampler also proposes a state of all indicators and the label together with new values of all these parameters. The proposals come from normal approximations of the posterior of every state, which each session prepares from starting values that do not depend on the chains. Parameters that are out of the model must not affect the likelihood. Mixtures with more than 10,000 states, or with more than 100 states of the label and of indicators that control other parameters than unbounded scalars, are fitted without jumps. Jumps are
+also skipped if a one-sided prior depends on an indicator or the label, another
+prior on any other sampled parameter, or the likelihood on an undeclared sampled
+quantity. Otherwise fitting stops if the levels of an indicator, the bounds of a
+prior or the location of an unbounded normal, t, logistic or Laplace prior depend
+on an indicator or the label. An indicator with such levels counts as one state.
+States without a usable approximation take no part in the jumps, so the other
+samplers must be able to reach them.
+Vectors need a declared sampler.
+
+For scalar cluster effects, supply a list with these names in \code{nodes}
+and a separate list \code{cluster}. Its \code{innovations} are the names
+of independent standard normal sites, one per group. The integer vector
+\code{group} indexes them by observation. Supply the responses \code{y},
+positive standard errors \code{se}, and names of the graph nodes for the
+common scalar \code{loading}, observation \code{mean} and \code{precision}
+vectors and the \code{branch} switch. The working mean adds the loading
+times the innovation to its value at zero innovations.
+For selection, \code{sign} is 1 or -1 for the direction of the effect,
+\code{cuts} are decreasing thresholds for signed responses in units of
+the standard error, and \code{weights} names one vector of interval
+weights per branch in \code{labels}, from highest to lowest interval.
+For Gaussian observations set \code{sign = 1} and omit the cuts, labels
+and weights. For a Gaussian branch, the sampler uses the normal conditional of the
+innovations given the proposed values. For selection with a nonzero loading,
+it draws the whole vector from a mixture of independent normals (90 percent)
+and independent Student distributions with eight degrees of freedom
+(10 percent). Acceptance uses the full likelihood and the proposal densities
+in both directions.
+With cluster effects it fits every state separately and skips jumps above
+100 combinations of the branch and all indicators. Fitting stops if the prior of
+one of them has another as a parent.}
 \item{average}{Optional Gaussian part of a nine-branch mixture with sampled
 group effects. This declaration is for a domain compiler. The unadjusted
 branch is first. The last two add a positive slope with a half-Cauchy
@@ -126,7 +157,7 @@ innovation, so evidence calculations integrate its standard normal law.}
 \item{data}{Named list of numeric arrays. In a regression the predictor supplies X and N.}
 \item{priors}{Named list of prior laws, one per coordinate. In a regression the name can also be a term of the design. The law of a term must fit its contrasts, as in \code{\link{bt_expand_priors}()}. A \code{prior()} under the ID of a coefficient, such as \code{mu_b} or \code{mu_f[1]}, is not checked. A contrast stated by \code{prior_factor()} has to agree with the design there too.}
 \item{nodes}{Distinct scalar JAGS names in prior order.}
-\item{groups}{One inclusion group per coordinate.}
+\item{groups}{One inclusion group per coordinate. For \code{bt_sampler_program}, a list of sampler declarations. A domain package can request \code{exchange = TRUE} in a group with \code{coarse = TRUE} if its proposal hook supports an exchange correction. The hook corrects the surrogate with auxiliary samples or the exact likelihood ratio.}
 \item{nulls}{Named list of null laws. A gate applies to every coordinate in its group.}
 \item{derived}{Additional scalar monitors named by their public coordinate IDs.}
 \item{design}{Training design from \code{bt_design()}.}

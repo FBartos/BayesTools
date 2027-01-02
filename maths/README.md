@@ -620,6 +620,32 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | [`bt::budget::independent()`](functions/bt__budget__independent.md) | Independent Student proposal for one coordinate |
 | [`bt::budget::rescale()`](functions/bt__budget__rescale.md) | Joint change of scale of coefficients and variances |
 
+## src/effect-moves.cpp
+
+| Name | Computes |
+| --- | --- |
+| [`bt::prior_density()`](functions/bt__prior_density.md) | Scalar prior factor in an effect move |
+| [`bt::slice()`](functions/bt__slice.md) | Slice update along one coordinate |
+| [`bt::leaf_variances()`](functions/bt__leaf_variances.md) | Variances along a tree of shares |
+| [`bt::tree_position()`](functions/bt__tree_position.md) | Inverse variance tree and its Jacobian |
+| [`bt::Loading::set()`](functions/bt__Loading__set.md) | Observed part of a random coefficient vector |
+| [`bt::Loading::lift()`](functions/bt__Loading__lift.md) | Minimum length change of an innovation |
+| [`bt::EffectMoves::loadings()`](functions/bt__EffectMoves__loadings.md) | Loading factors at the current scale |
+| [`bt::EffectMoves::translate()`](functions/bt__EffectMoves__translate.md) | Location coefficients given the predictor |
+| [`bt::EffectMoves::rescale()`](functions/bt__EffectMoves__rescale.md) | Log variance at fixed realized effects |
+| [`bt::EffectMoves::covariance()`](functions/bt__EffectMoves__covariance.md) | Covariance parameters at fixed effects |
+| [`bt::EffectMoves::read_pair()`](functions/bt__EffectMoves__read_pair.md) | Paired component state |
+| [`bt::EffectMoves::pair_prior()`](functions/bt__EffectMoves__pair_prior.md) | Prior of two log variances |
+| [`bt::EffectMoves::slice_pair()`](functions/bt__EffectMoves__slice_pair.md) | Three slice directions for two log variances |
+| [`bt::EffectMoves::exchange()`](functions/bt__EffectMoves__exchange.md) | Exchange of effects on the same groups |
+| [`bt::EffectMoves::transfer()`](functions/bt__EffectMoves__transfer.md) | Variance transfer between different groupings |
+| [`bt::EffectMoves::remainder()`](functions/bt__EffectMoves__remainder.md) | Proposal for directions outside a shared effect |
+| [`bt::EffectMoves::replace()`](functions/bt__EffectMoves__replace.md) | Toggle of an effect beside an included block |
+| [`bt::EffectMoves::trade()`](functions/bt__EffectMoves__trade.md) | Trade of sampled and integrated variances |
+| [`bt::EffectMoves::redraw()`](functions/bt__EffectMoves__redraw.md) | Conditional variance of an excluded component |
+| [`bt::EffectMoves::update()`](functions/bt__EffectMoves__update.md) | Sweep of joint random effect moves |
+| [`bt::ComponentSampler::update()`](functions/bt__ComponentSampler__update.md) | Marginal variance component updates |
+
 ## src/gate-dilution.cpp
 
 | Name | Computes |
@@ -726,6 +752,25 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | Name | Computes |
 | --- | --- |
 | [`bt::log_gamma::Mixture::draw()`](functions/bt__log_gamma__Mixture__draw.md) | Normal component of a negative log gamma error |
+
+## src/mode-jumps.cpp
+
+| Name | Computes |
+| --- | --- |
+| [`bt::Normal::set()`](functions/bt__Normal__set.md) | Normal proposal with a precision factor |
+| [`bt::ModeJumps::self_contained()`](functions/bt__ModeJumps__self_contained.md) | Closure of a jump proposal |
+| [`bt::ModeJumps::to_unbounded()`](functions/bt__ModeJumps__to_unbounded.md) | Unbounded coordinates of active parameters |
+| [`bt::ModeJumps::jacobian()`](functions/bt__ModeJumps__jacobian.md) | Jacobian of a jump coordinate |
+| [`bt::ModeJumps::conditional()`](functions/bt__ModeJumps__conditional.md) | Conditional mode of a study innovation |
+| [`bt::ModeJumps::innovation_proposal()`](functions/bt__ModeJumps__innovation_proposal.md) | Joint proposal of the study innovations |
+| [`bt::ModeJumps::endpoint()`](functions/bt__ModeJumps__endpoint.md) | Target corrected for a conditional proposal |
+| [`bt::ModeJumps::evaluate()`](functions/bt__ModeJumps__evaluate.md) | Graph density of active jump parameters |
+| [`bt::ModeJumps::proposal()`](functions/bt__ModeJumps__proposal.md) | Mixture density of global parameters |
+| [`bt::ModeJumps::fit()`](functions/bt__ModeJumps__fit.md) | Normal approximation within a cell |
+| [`bt::ModeJumps::condition()`](functions/bt__ModeJumps__condition.md) | Conditional approximation for a closed gate |
+| [`bt::ModeJumps::set_others()`](functions/bt__ModeJumps__set_others.md) | Marginal approximation beside prior draws |
+| [`bt::ModeJumps::build()`](functions/bt__ModeJumps__build.md) | Proposal probabilities of the cells |
+| [`bt::ModeJumps::update()`](functions/bt__ModeJumps__update.md) | Acceptance of a model jump |
 
 ## src/nested_intercepts.h
 
@@ -860,6 +905,30 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | [`bt::rows::Effects::propose()`](functions/bt__rows__Effects__propose.md) | Joint gate and innovation proposal |
 | [`bt::rows::Effects::approximate()`](functions/bt__rows__Effects__approximate.md) | Density correction for the gate proposal |
 | [`bt::rows::Effects::log_prior()`](functions/bt__rows__Effects__log_prior.md) | Scale and correlation updates in two coordinate systems |
+
+## src/samplers.cpp
+
+| Name | Computes |
+| --- | --- |
+| [`bt::ExchangeStep::finish()`](functions/bt__ExchangeStep__finish.md) | Direction of the auxiliary correction |
+| [`bt::eval_likelihood()`](functions/bt__eval_likelihood.md) | Child likelihoods and the domain correction |
+| [`bt::eval_full_conditional()`](functions/bt__eval_full_conditional.md) | Full conditional used in a proposal |
+| [`bt::Kernel::state_to_tangent()`](functions/bt__Kernel__state_to_tangent.md) | Tangent coordinates for adapting a block |
+| [`bt::Kernel::tangent_dir_to_step()`](functions/bt__Kernel__tangent_dir_to_step.md) | Lift a direction to a simplex |
+| [`bt::Kernel::fit_pca()`](functions/bt__Kernel__fit_pca.md) | Learning slice directions during adaptation |
+| [`bt::Kernel::line()`](functions/bt__Kernel__line.md) | Stepping out and shrinking on a line |
+| [`bt::Kernel::gaussian()`](functions/bt__Kernel__gaussian.md) | Collapsed Gaussian sweep and conditional restoration |
+| [`bt::Kernel::finite()`](functions/bt__Kernel__finite.md) | Finite conditional with optional location transport |
+| [`bt::Kernel::fit_working_chart()`](functions/bt__Kernel__fit_working_chart.md) | Gaussian coordinates for transporting location coefficients |
+| [`bt::Kernel::joint_branch_gate()`](functions/bt__Kernel__joint_branch_gate.md) | Joint branch and gate update |
+| [`bt::Kernel::sweep()`](functions/bt__Kernel__sweep.md) | Reversible sweep over a declared group |
+| [`bt::Kernel::exchange_move()`](functions/bt__Kernel__exchange_move.md) | Paired correction for an additional Metropolis move |
+| [`bt::Kernel::likelihood_move()`](functions/bt__Kernel__likelihood_move.md) | Likelihood check for a prior-reversible move |
+| [`bt::Kernel::shift_intercept()`](functions/bt__Kernel__shift_intercept.md) | Moving the intercept and innovations together |
+| [`bt::Kernel::rescale()`](functions/bt__Kernel__rescale.md) | Scale and innovation moves |
+| [`bt::Kernel::orbit()`](functions/bt__Kernel__orbit.md) | Likelihood correction for a variance budget |
+| [`bt::Kernel::elliptical()`](functions/bt__Kernel__elliptical.md) | Elliptical slice for Gaussian innovations |
+| [`bt::Kernel::update()`](functions/bt__Kernel__update.md) | Full-target correction of a surrogate sweep |
 
 ## inst/include/BayesTools_cpp20.hpp
 

@@ -6,7 +6,7 @@
 | Function | `bt::reduced::RowTransport::invert()` in [src/nested_intercepts.h](../../src/nested_intercepts.h) |
 | Refers to | [`bt::reduced::RowTransport::warp()`](bt__reduced__RowTransport__warp.md) |
 | Referred to by | none |
-| Name also occurs in | `src/budget_sweep.h`, `src/nested_intercepts.h`, `src/reduced-sampler.cpp` |
+| Name also occurs in | `src/budget_sweep.h`, `src/nested_intercepts.h`, `src/reduced-sampler.cpp`, `src/samplers.cpp` |
 
 ## Model and estimand of inverse row transport
 

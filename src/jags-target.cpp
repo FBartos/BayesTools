@@ -34,6 +34,7 @@ extern "C" SEXP bt_beta_product_log_pdf_cpp(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
 extern "C" SEXP bt_gaussian_plan(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
 extern "C" SEXP bt_gaussian_values(SEXP, SEXP, SEXP, SEXP, SEXP);
 extern "C" SEXP bt_gaussian_conditional(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
+extern "C" SEXP bt_jump_innovations(SEXP, SEXP);
 extern "C" SEXP bt_budget_chain(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
 extern "C" SEXP bt_normal_chain(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
 extern "C" SEXP bt_latent_rows(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, SEXP);
@@ -265,6 +266,7 @@ const R_CallMethodDef methods[] = {
     {"bt_gaussian_plan", reinterpret_cast<DL_FUNC>(&bt_gaussian_plan), 9},
     {"bt_gaussian_values", reinterpret_cast<DL_FUNC>(&bt_gaussian_values), 5},
     {"bt_gaussian_conditional", reinterpret_cast<DL_FUNC>(&bt_gaussian_conditional), 16},
+    {"bt_jump_innovations", reinterpret_cast<DL_FUNC>(&bt_jump_innovations), 2},
     {"bt_budget_chain", reinterpret_cast<DL_FUNC>(&bt_budget_chain), 6},
     {"bt_normal_chain", reinterpret_cast<DL_FUNC>(&bt_normal_chain), 9},
     {"bt_latent_rows", reinterpret_cast<DL_FUNC>(&bt_latent_rows), 9},

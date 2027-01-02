@@ -358,12 +358,27 @@
 }
 
 # The switches and parameters of a mixture of models among the declared sites.
-# A switch is an indicator or a branch label. A parameter without a switch, or
-# without the levels that keep it in the model, belongs to all models. A positive
-# parameter is sometimes drawn from its prior, so an improper one prevents jumps.
-.jump_plan <- function(nodes, sites, claimed, model) {
-  if (!is.character(nodes) || !.valid_ids(nodes) || !all(nodes %in% names(sites))) {
+# A switch is an indicator or a branch label. A parameter without a switch belongs
+# to all models. One with a switch needs the levels that keep it in the model. A
+# positive parameter is sometimes drawn from its prior, so an improper one
+# prevents jumps.
+# Innovations of clusters have their own proposal and are kept apart.
+.jump_plan <- function(jumps, sites, claimed, model) {
+  nodes <- if (is.list(jumps)) jumps[["nodes"]] else jumps
+  if (!.valid_ids(nodes) || !all(nodes %in% names(sites))) {
     .model_stop("Jumps need distinct declared sites.")
+  }
+  cluster <- NULL
+  if (is.list(jumps)) {
+    cluster <- jumps[["cluster"]]
+    if (!is.list(cluster)) .model_stop("Clustered jumps need a cluster declaration.")
+    z <- cluster[["innovations"]]
+    if (!length(z) || !.valid_ids(z) || !all(z %in% names(sites)) || any(z %in% nodes) ||
+        !all(vapply(sites[z], function(s) identical(s$role, "innovation"), TRUE)) ||
+        !is.character(cluster$branch) || length(cluster$branch) != 1L || !cluster$branch %in% nodes ||
+        !identical(sites[[cluster$branch]]$role, "branch")) {
+      .model_stop("Clustered jumps need a branch and distinct declared innovations outside the fitted parameters.")
+    }
   }
   sites <- sites[nodes]
   finite <- vapply(sites, function(site) site$role %in% c("indicator", "branch"), logical(1))
@@ -382,9 +397,11 @@
   }
   improper <- Filter(function(law) .law_improper(law) && law$lower > -Inf, c(model$priors, model$auxiliary))
   if (any(model$bindings[names(improper)] %in% nodes)) return(NULL)
-  list(switches = switches, nodes = names(sites), owners = owners,
-       scales = vapply(sites, function(site) as.numeric(site$scale), 0, USE.NAMES = FALSE),
-       levels = unname(lapply(sites, function(site) as.integer(site$active))))
+  plan <- list(switches = switches, nodes = names(sites), owners = owners,
+               scales = vapply(sites, function(site) as.numeric(site$scale), 0, USE.NAMES = FALSE),
+               levels = unname(lapply(sites, function(site) as.integer(site$active))))
+  plan$cluster <- cluster
+  plan
 }
 
 # Known variances and the column of a slope let the joint Gaussian sampler
@@ -472,6 +489,8 @@
   plan
 }
 
+# Bind the declared groups and sites to the unchanged model graph.
+# Kernel::update() applies the requested likelihood correction.
 bt_sampler_program <- function(model, groups, sites, gaussian = NULL, orbit = NULL, reduced = NULL,
                                namespace = NULL, modules = NULL,
                                inactive_likelihood_invariant = FALSE,
@@ -660,6 +679,11 @@ bt_sampler_program <- function(model, groups, sites, gaussian = NULL, orbit = NU
       )
     }
 
+    if (!is.null(group$exchange) &&
+        (!is.logical(group$exchange) || length(group$exchange) != 1L || is.na(group$exchange) ||
+         (group$exchange && !isTRUE(group$coarse)))) {
+      .model_stop("Request exchange correction only for a group with a surrogate proposal.")
+    }
     plan_groups[[g]] <- list(
       group_id = as.integer(g),
       method_id = as.integer(match(group$method, methods)),
@@ -677,6 +701,7 @@ bt_sampler_program <- function(model, groups, sites, gaussian = NULL, orbit = NU
       reduced = if (identical(group$method, "GaussianReduced")) .declared_sampler(reduced, group$nodes)$plan,
       paths = if (identical(group$method, "VarianceComponents")) .variance_paths(group$paths, length(group$nodes) - 1L)
     )
+    if (isTRUE(group$exchange)) plan_groups[[g]]$exchange <- TRUE
   }
 
   if (length(modules)) fields$modules <- unique(c(fields$modules, modules))

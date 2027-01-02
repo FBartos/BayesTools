@@ -8,7 +8,7 @@ Proposes a direct transition between models of equal gate count.
 | Function | `bt::normal::Sweep::swap()` in [src/normal_sweep.h](../../src/normal_sweep.h) |
 | Refers to | [`bt::normal::Sweep::gain()`](bt__normal__Sweep__gain.md) |
 | Referred to by | [`bt::normal::Sweep::run()`](bt__normal__Sweep__run.md) |
-| Name also occurs in | `src/gaussian-average.cpp`, `src/gaussian_joint.h`, `src/gaussian_reduced.h`, `src/group_quadrature.h`, `src/normal_sweep.h`, `src/orbit.h`, `src/reduced-sampler.cpp`, `src/row_families.h`, `src/samplers.cpp` |
+| Name also occurs in | `src/effect-moves.cpp`, `src/gaussian-average.cpp`, `src/gaussian_joint.h`, `src/gaussian_reduced.h`, `src/group_quadrature.h`, `src/normal_sweep.h`, `src/orbit.h`, `src/reduced-sampler.cpp`, `src/row_families.h`, `src/samplers.cpp` |
 
 ## Model and estimand of an exchange
 

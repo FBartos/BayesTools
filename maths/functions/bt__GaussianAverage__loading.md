@@ -8,7 +8,7 @@ Builds the factor consumed by [`GaussianAverage::integrate()`](bt__GaussianAvera
 | Function | `bt::GaussianAverage::loading()` in [src/gaussian-average.cpp](../../src/gaussian-average.cpp) |
 | Refers to | [`bt::GaussianAverage::integrate()`](bt__GaussianAverage__integrate.md) |
 | Referred to by | none |
-| Name also occurs in | `.build_working_spec()`, `.effect_block()`, `bt_deleted_loglik()`, `bt_sampler_program()`, `src/bt_sampler_plan.h`, `src/effect-moves.cpp`, `src/gaussian-average.cpp`, `src/gaussian-nodes.cpp`, `src/gaussian_joint.h`, `src/gaussian_reduced.h`, `src/group_quadrature.h`, `src/jags-console.cpp`, `src/joint_gates.h`, `src/latent_rows.h`, `src/nested_intercepts.h`, `src/reduced-sampler.cpp`, `src/row-families.cpp`, `src/row_updates.h`, `src/samplers.cpp` |
+| Name also occurs in | `.build_working_spec()`, `.effect_block()`, `bt_deleted_loglik()`, `bt_sampler_program()`, `src/bt_sampler_plan.h`, `src/effect-moves.cpp`, `src/gaussian-average.cpp`, `src/gaussian-nodes.cpp`, `src/gaussian_joint.h`, `src/gaussian_reduced.h`, `src/group_quadrature.h`, `src/jags-console.cpp`, `src/joint_gates.h`, `src/latent_rows.h`, `src/mode-jumps.cpp`, `src/nested_intercepts.h`, `src/reduced-sampler.cpp`, `src/row-families.cpp`, `src/row_updates.h`, `src/samplers.cpp` |
 
 ## Model and estimand of the Gaussian mixture loadings
 

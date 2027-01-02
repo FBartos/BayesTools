@@ -7,7 +7,7 @@ Integrate the location coefficients in scaled prior coordinates.
 | --- | --- |
 | Function | `bt::gaussian_collapsed()` in [src/gaussian_joint.h](../../src/gaussian_joint.h) |
 | Refers to | [`.configuration_laws()`](dot-configuration_laws.md) |
-| Referred to by | [`bt::GaussianClusters::integrate()`](bt__GaussianClusters__integrate.md), [`bt::gaussian_joint_update()`](bt__gaussian_joint_update.md), [`bt::gaussian_slope()`](bt__gaussian_slope.md) |
+| Referred to by | [`bt::GaussianClusters::integrate()`](bt__GaussianClusters__integrate.md), [`bt::Kernel::fit_working_chart()`](bt__Kernel__fit_working_chart.md), [`bt::Kernel::gaussian()`](bt__Kernel__gaussian.md), [`bt::gaussian_joint_update()`](bt__gaussian_joint_update.md), [`bt::gaussian_slope()`](bt__gaussian_slope.md) |
 | Name also occurs in | `src/gaussian_joint.h`, `src/samplers.cpp` |
 
 ## Model and estimand of the collapsed log likelihood

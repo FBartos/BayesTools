@@ -1,12 +1,12 @@
 <!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
 # Whitening a Gaussian proposal
 
-Supply unit-precision rows to the working regression in `fit_working_chart()`.
+Supply unit-precision rows to the working regression in [`fit_working_chart()`](bt__Kernel__fit_working_chart.md).
 
 | | |
 | --- | --- |
 | Function | `bt::GaussianWhitening::apply()` in [src/gaussian_joint.h](../../src/gaussian_joint.h) |
-| Refers to | none |
+| Refers to | [`bt::Kernel::finite()`](bt__Kernel__finite.md), [`bt::Kernel::fit_working_chart()`](bt__Kernel__fit_working_chart.md) |
 | Referred to by | none |
 | Name also occurs in | `.bridge_discrete_partition()`, `.budget_share_density()`, `.budget_simulation()`, `.complete_designs()`, `.constant_rows()`, `.derived_at()`, `.derived_state()`, `.effect_block()`, `.gate_states()`, `.ordered_eval_component()`, `.r2_balanced_moment()`, `.r2_basis()`, `.realized_share_density()`, `.structured_limits()`, `.structured_side()`, `.structured_simulation()`, `.summarize_columns()`, `.symmetric_law()`, `bt_basis()`, `bt_chain_stats()`, `bt_design()`, `bt_gate_probability()`, `bt_gaussian_ordinate()`, `bt_node_law()`, `bt_ordered_contrast()`, `bt_ordinate()`, `bt_r2_atoms()`, `bt_random_coefficients()`, `bt_shape_ordinate()`, `bt_total_budget_line()`, `post_prob.bt_bridge_result()`, `src/budget_sweep.h`, `src/deleted_rows.h`, `src/effect-moves.cpp`, `src/gaussian-nodes.cpp`, `src/gaussian_joint.h`, `src/latent_shape.h`, `src/reduced-sampler.cpp`, `src/row_updates.h`, `src/samplers.cpp` |
 
@@ -16,7 +16,7 @@ For fixed parameters outside a gate, take working residuals
 $`r=y-o-X\beta-u e`$ with independent blocks
 $`r_b\sim N(0,V_b)`$. The optional loading `extra_vec` multiplies one
 cluster innovation within each block. Preserve the quadratic form and the
-posterior odds between the transported states of `Kernel::finite()`.
+posterior odds between the transported states of [`Kernel::finite()`](bt__Kernel__finite.md).
 
 ## Derivation
 
@@ -56,7 +56,7 @@ determinant is $`J`$.
 
 **Step 5.** The reverse map inverts the slab and then subtracts the same
 $`\Delta_g`$. Both directions need the same $`y-o`$, loading and
-$`V_b`$, so `Kernel::finite()` removes the gated columns and the cluster
+$`V_b`$, so [`Kernel::finite()`](bt__Kernel__finite.md) removes the gated columns and the cluster
 term from the predictor before the fit.
 
 **Step 6.** For full graph densities $`\pi_0,\pi_1`$ at the paired states the

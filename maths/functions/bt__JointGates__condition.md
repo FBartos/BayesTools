@@ -8,7 +8,7 @@ Integrates the normal proposal on the active columns.
 | Function | `bt::JointGates::condition()` in [src/joint_gates.h](../../src/joint_gates.h) |
 | Refers to | none |
 | Referred to by | [`bt::JointGates::propose()`](bt__JointGates__propose.md), [`bt::JointGates::solve()`](bt__JointGates__solve.md) |
-| Name also occurs in | `bt_gate_sum()`, `selection_model()`, `src/gaussian-average.cpp`, `src/gaussian-nodes.cpp`, `src/gaussian_joint.h`, `src/joint_gates.h`, `src/mode-jumps.cpp`, `src/reduced-sampler.cpp`, `src/row_updates.h`, `src/samplers.cpp` |
+| Name also occurs in | `bt_gate_sum()`, `selection_model()`, `src/effect-moves.cpp`, `src/gaussian-average.cpp`, `src/gaussian-nodes.cpp`, `src/gaussian_joint.h`, `src/joint_gates.h`, `src/mode-jumps.cpp`, `src/reduced-sampler.cpp`, `src/row_updates.h`, `src/samplers.cpp` |
 
 ## Model and estimand of the proposal mask
 
