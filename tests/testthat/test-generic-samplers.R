@@ -485,6 +485,18 @@ test_that("models whose priors depend on other parameters are fitted without jum
   two <- as.numeric(do.call(c, lapply(fit$execution$chains, function(x) as.matrix(x)[, "label"])) == 2)
   evidence <- c(stats::dnorm(2, 2, .5), 6 * stats::integrate(function(x) stats::dnorm(2, x^2, .5) * stats::dnorm(x, 0, sqrt(4.01)), -8, 8, subdivisions = 1000L)$value)
   expect_lt(abs(mean(two) - evidence[2L] / sum(evidence)), 4 * bt_mean_mcse(two, rep(1:2, each = 20000L)))
+
+  # A switch in the location or the bounds of a prior has the same effect
+  for (law in c("dnorm(at[label], 4)", "dunif(at[label], 3)")) {
+    model <- bt_model(sprintf("model { label ~ dcat(mass); x ~ %s; y ~ dnorm(b + x, 4) }", law),
+                      list(y = 1, mass = c(1, 2), at = c(-1, .5)), list(b = prior("normal", list(0, 1))))
+    sites <- list(label = site("label", "branch"), x = site("x", "parameter"), b = site("b", "intercept"))
+    draws <- function(jumps) {
+      program <- bt_sampler_program(model, list(list(method = "ScreenedFinite", nodes = "label")), sites, branches = 2L, jumps = jumps)
+      as.matrix(bt_fit(program, chains = 1L, sample = 100L, burnin = 50L, adapt = 200L, seed = 4L)$population)
+    }
+    expect_identical(draws(names(sites)), draws(NULL), label = law)
+  }
 })
 
 test_that("models with an improper prior of a positive parameter are fitted without jumps", {

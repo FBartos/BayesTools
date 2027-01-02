@@ -68,12 +68,10 @@ innovations while changing indicators and coefficients. The supplied
 predictor must use the declared design, group membership and loadings,
 with any remaining offset, loadings, precision and selection inputs invariant
 during the move. The acceptance probability uses the model likelihood.}
-\item{jumps}{Optional names of the \code{sites} of a mixture of models including its inclusion indicators, branch label and the parameters that they control. When the graph and fitted approximations allow a jump, the sampler also proposes a state of all indicators and the label together with new values of all these parameters. The proposals come from normal approximations of the posterior of every state, which each session prepares from starting values that do not depend on the chains. Parameters that are out of the model must not affect the likelihood. Mixtures with more than 10,000 states, or with more than 100 states of the label and of indicators that control other parameters than unbounded scalars, are fitted without jumps. The location or the
-bounds of an interval of a prior may depend on the declared switches. Each
-state then uses its own location or midpoint as the start. A one-sided prior
-needs fixed parents.
-Jumps are skipped if a prior depends on another sampled parameter besides
-the switches or the likelihood depends on an undeclared sampled quantity.
+\item{jumps}{Optional names of the \code{sites} of a mixture of models including its inclusion indicators, branch label and the parameters that they control. When the graph and fitted approximations allow a jump, the sampler also proposes a state of all indicators and the label together with new values of all these parameters. The proposals come from normal approximations of the posterior of every state, which each session prepares from starting values that do not depend on the chains. Parameters that are out of the model must not affect the likelihood. Mixtures with more than 10,000 states, or with more than 100 states of the label and of indicators that control other parameters than unbounded scalars, are fitted without jumps. Jumps are
+also skipped if the likelihood depends on an undeclared sampled quantity or a
+prior on another sampled parameter. A switch may enter the shape of a prior,
+but jumps are skipped if it enters a location, a bound or a one-sided prior.
 Vectors need a declared sampler.
 
 For scalar cluster effects, supply a list with these names in \code{nodes}

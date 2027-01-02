@@ -23,8 +23,11 @@ innovations and fixed values. Only active parameters can affect it.
    coordinate priors.
 2. Add the coordinates and declared unit normals. Check every stochastic
    child is fixed with all sources in this set.
-3. Construction separately checks that one-sided prior proposals have fixed
-   parents. Use the other samplers when this factorization fails.
+3. Construction separately checks that one-sided priors have fixed parents and
+   that no switch enters a location or a bound. The start of a fit is then the
+   same in all states, and every state has the same transformation. A switch
+   may enter the shape of a prior. Use the other samplers when one of these
+   conditions fails.
 
 ## What must not change
 
