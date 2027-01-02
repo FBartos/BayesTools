@@ -378,7 +378,7 @@ bt_on_bounds <- function(points, bounds) {
     result <- source$point(target, bounds, label)
     piece$event <- result$event
     piece$note <- result$note
-    piece$groups <- if (is.null(target$gate)) result$groups else target$gate
+    piece$groups <- if (is.null(result$groups)) target$gate else result$groups
     piece$label <- paste(terms[1L], "=", terms[2L])
     piece$complement <- paste(terms[1L], "!=", terms[2L])
     if (!is.null(result$indicator)) {
@@ -420,7 +420,7 @@ bt_on_bounds <- function(points, bounds) {
       .check_region(p)
       piece$score <- log(q) - log(p)
     }
-    piece$groups <- if (is.null(target$gate)) draws$groups else target$gate
+    piece$groups <- if (is.null(draws$groups)) target$gate else draws$groups
     piece$note <- draws$note
     piece <- c(piece, list(indicator = inside, chain = source$chain, event = draws$event, method = "region",
                            p = p, p_comp = p_comp, q = q, complement = other))
