@@ -358,9 +358,10 @@
 }
 
 # The switches and parameters of a mixture of models among the declared sites.
-# A switch is an indicator or a branch label. A parameter without a switch, or
-# without the levels that keep it in the model, belongs to all models. A positive
-# parameter is sometimes drawn from its prior, so an improper one prevents jumps.
+# A switch is an indicator or a branch label. A parameter without a switch belongs
+# to all models. One with a switch needs the levels that keep it in the model. A
+# positive parameter is sometimes drawn from its prior, so an improper one
+# prevents jumps.
 # Innovations of clusters have their own proposal and are kept apart.
 .jump_plan <- function(jumps, sites, claimed, model) {
   nodes <- if (is.list(jumps)) jumps[["nodes"]] else jumps

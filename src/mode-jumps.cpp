@@ -178,7 +178,7 @@ struct Cell {
   std::vector<std::size_t> active;    // coordinates of the model
   std::vector<std::size_t> half;      // unbounded coordinates with one finite bound
   std::vector<std::size_t> rest;
-  std::vector<Coordinate> local;      // only for switch-dependent bounds
+  std::vector<Coordinate> local;      // if a switch enters a location or bounds
   Normal fit;
   Normal others;                      // the law of 'rest' alone
   double log_weight = -inf;
@@ -192,7 +192,7 @@ class ModeJumps {
   std::vector<std::size_t> switch_at_;
   std::vector<int> first_level_, levels_;
   std::vector<Coordinate> coordinates_;
-  std::vector<std::size_t> varying_bounds_;
+  std::vector<std::size_t> varying_;  // coordinates with a switch in their location or bounds
   std::map<Vec, std::size_t> index_;  // by state of the switches
   std::vector<Cell> cells_;
   Vec cumulative_;
@@ -1011,10 +1011,11 @@ private:
   //' 1. Count all cells. For unclustered binary gates controlling only real slabs,
   //'    start with the gate open. Count every clustered state separately.
   //'    Exceeding `max_cells` or `max_fits` leaves the jump idle.
-  //' 2. Start a real coordinate at its fixed prior location when available,
-  //'    otherwise at zero. For switch-dependent intervals install the cell's
-  //'    switches before reading the bounds. Use their midpoint and retain the
-  //'    same interval for both directions of the jump. Fit each full cell with
+  //' 2. Start a real coordinate at its prior location when the prior declares one,
+  //'    otherwise at zero, and an interval at its midpoint. If a switch enters a
+  //'    location or the bounds, install the switches of the cell before reading
+  //'    them and retain the same interval for both directions of the jump.
+  //'    These starts do not use the state of a chain. Fit each full cell with
   //'    `ModeJumps::fit()`. Obtain reduced fits by
   //'    `ModeJumps::condition()` and try refitting the most heavily weighted ones.
   //'    Restore the saved graph.
@@ -1023,8 +1024,9 @@ private:
   //'    same retained cells.
   //'
   //' @section What must not change:
-  //' A cell outside the proposal keeps its ordinary updates. A jump there is the
-  //' identity in both directions, so no weight threshold truncates the posterior.
+  //' A cell outside the proposal keeps its ordinary updates, which then have to
+  //' reach it. A jump there is the identity in both directions, so no weight
+  //' threshold truncates the posterior.
   //'
   //' @section Decisions:
   //' None recorded
@@ -1064,12 +1066,16 @@ private:
     };
     auto prepare_cell = [&](Cell& cell) {
       activate(cell);
-      if (varying_bounds_.empty()) return true;
+      if (varying_.empty()) return true;
       for (std::size_t s = 0; s < S; ++s) start[switch_at_[s]] = cell.state[s];
       view_->setValue(start, chain);
       cell.local = coordinates_;
-      for (std::size_t c : varying_bounds_) {
+      for (std::size_t c : varying_) {
         Coordinate& own = cell.local[c];
+        if (own.chart == Chart::kReal) {
+          start[own.at] = own.node->parents()[0]->value(chain)[0];
+          continue;
+        }
         own.node->support(&own.lower, &own.upper, 1, chain);
         // A one-sided proposal requires fixed parents for its prior draw.
         if (!std::isfinite(own.lower) || !std::isfinite(own.upper)) return false;
@@ -1165,7 +1171,7 @@ public:
         own.size = own.node->length() - 1;
       } else if (!jags::isSupportFixed(own.node)) {
         own.chart = Chart::kInterval;
-        varying_bounds_.push_back(coordinates_.size());
+        varying_.push_back(coordinates_.size());
       } else {
         own.node->support(&own.lower, &own.upper, 1, 0);
         const bool lower = std::isfinite(own.lower), upper = std::isfinite(own.upper);
@@ -1180,6 +1186,7 @@ public:
           if (law == "dnorm" || law == "dt" || law == "dlogis" || law == "ddexp") {
             const auto* location = own.node->parents()[0];
             if (location->isFixed()) own.start = location->value(0)[0];
+            else varying_.push_back(coordinates_.size());
           }
         }
         // Draws from the prior of the proposal must not depend on the state
