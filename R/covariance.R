@@ -589,6 +589,7 @@ bt_covariance <- function(Z, groups, structure, correlation = NULL, labels = col
       if (!inherits(correlation,"bt_law") || correlation$lower < lower || correlation$upper > 1 ||
           (correlation$distribution == "point" && (correlation$upper >= 1 ||
            (structure!="car" && correlation$lower <= lower)))) .model_stop("Invalid correlation support.")
+      if (structure == "us" && !is.null(design)) .check_sign_free(correlation, design)
       scalar <- "correlation"
       laws[[scalar]] <- correlation
       for (i in 2:p) for (j in seq_len(i-1L)) {
@@ -637,6 +638,17 @@ bt_covariance <- function(Z, groups, structure, correlation = NULL, labels = col
     sd_labels=sd_labels, sd_index=sd_index, units=units, vine_order=vine_order, lkj_eta=eta,
     correlation=corr, factor=L, labels=labels, type=structure, cor_id=scalar, native_plan=native_plan,
     cor_label=if (!is.null(scalar) && structure=="us") paste0("rho(",labels[1L],",",labels[2L],")") else "rho"))
+}
+
+# The deviations of two levels are u and -u, so that the sign of their
+# correlation depends on the order of the levels
+.check_sign_free <- function(correlation, design) {
+  unit <- bt_random_units(design)
+  at <- seq(.03, .99, .06)
+  if (!length(unit) || max(abs(bt_cdf(correlation, at) + bt_cdf(correlation, -at) - 1)) < 1e-8) return(invisible())
+  term <- unit[[1L]]$label
+  .model_stop(paste0("The correlation with ", term, " needs a prior that is symmetric around zero, because its sign depends on the order of the two levels. ",
+                     "Use treatment contrasts for a prior of the correlation with the difference between the levels."))
 }
 
 # The Cholesky factor of a matrix with one correlation. It is finite for all

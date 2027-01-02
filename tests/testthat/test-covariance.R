@@ -129,3 +129,16 @@ test_that("the correlation factor of a program reproduces the correlations", {
     }
   }
 })
+
+test_that("the correlation with a factor of two levels needs a symmetric prior", {
+  data <- data.frame(f = factor(c("a", "b", "a")))
+  plan <- function(law, contrast, scale = "cor") {
+    design <- bt_design(~ f, data, contrast = contrast, random = TRUE)
+    bt_covariance(design$matrix, matrix(1, 3, 3), "us", law, design = design, cor_scale = scale)
+  }
+  skewed <- prior("beta", list(3, 1), list(0, 1))
+  expect_error(plan(skewed, "meandif"), "order of the two levels", class = "bt_invalid_model")
+  expect_error(plan(prior("normal", list(.5, 1)), "orthonormal", "fisher_z"), "treatment contrasts")
+  expect_identical(plan(skewed, "treatment")$cor_id, "correlation")
+  expect_identical(plan(prior("normal", list(0, 1)), "meandif", "fisher_z")$cor_id, "correlation")
+})

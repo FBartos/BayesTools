@@ -213,9 +213,9 @@ test_that("priors of the reported SDs and correlations agree with prior draws", 
     check(bt_design(~ h, d, contrast = contrast, random = TRUE), "diag")
     check(bt_design(~ g, d, contrast = contrast, random = TRUE))
     check(bt_design(~ 0 + x + g, d, contrast = contrast, random = TRUE), correlation = prior("uniform", list(-1, 1)))
-    check(bt_design(~ 0 + x + g, d, contrast = contrast, random = TRUE), correlation = prior("point", list(-.4)))
   }
   check(bt_design(~ f, d, contrast = "treatment", random = TRUE))
+  check(bt_design(~ x, d, contrast = "treatment", random = TRUE), correlation = prior("point", list(-.4)))
 })
 
 # The covariance of the coefficients in draws of a plan
