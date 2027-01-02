@@ -218,8 +218,8 @@ class ModeJumps {
   }
 
   // The proposals and the draws of parameters out of the model are valid only
-  // if priors of parameters depend on switches alone, and the same in every
-  // chain only if nothing else that is sampled enters the likelihood
+  // if priors depend on switches alone, and the same in every chain only if
+  // nothing else that is sampled enters the likelihood
   // MODEL AND ESTIMAND: ask the maintainer before changing them.
   // Record the decision in BayesToolsVerse (.agents/decisions/).
   //' Closure of a jump proposal
@@ -233,15 +233,15 @@ class ModeJumps {
   //'
   //' @section Derivation:
   //' 1. `sources()` follows deterministic parents to the first nonfixed stochastic
-  //'    nodes. Every switch needs a fixed prior, so that its levels are the same in
-  //'    all chains. Allow only switches as sampled parents of coordinate priors.
+  //'    nodes. Allow only switches as sampled parents of the switches and
+  //'    coordinate priors.
   //' 2. Add the coordinates and declared unit normals. Check every stochastic
   //'    child is fixed with all sources in this set.
-  //' 3. Construction separately checks that one-sided priors have fixed parents and
-  //'    that no switch enters a location or a bound. The start of a fit is then the
-  //'    same in all states, and every state has the same transformation. A switch
-  //'    may enter the shape of a prior. Use the other samplers when one of these
-  //'    conditions fails.
+  //' 3. Construction separately checks that one-sided priors have fixed parents.
+  //'    Use the other samplers when one of these conditions fails.
+  //' 4. Construction reads the levels of a switch, the bounds of a prior and the
+  //'    location of an unbounded prior once for all chains. Stop if one of them
+  //'    depends on a switch.
   //'
   //' @section What must not change:
   //' An omitted sampled parent could change a fitted proposal between chains. The
@@ -260,7 +260,7 @@ class ModeJumps {
       const std::set<const jags::Node*> parents = sources(node);
       return std::includes(own.begin(), own.end(), parents.begin(), parents.end());
     };
-    for (const StochasticNode* node : switches_) for (const jags::Node* parent : node->parents()) if (!parent->isFixed()) return false;
+    if (!std::all_of(switches_.begin(), switches_.end(), within)) return false;
     for (const Coordinate& each : coordinates_) if (!within(each.node)) return false;
     for (const Coordinate& each : coordinates_) own.insert(each.node);
     if (clusters_) own.insert(clusters_->innovations.begin(), clusters_->innovations.end());
@@ -1004,9 +1004,9 @@ private:
   //' to \eqn{\exp(0.9(\ell_c-\max_k\ell_k))}.
   //'
   //' @section Derivation:
-  //' 1. Count all cells. For unclustered binary gates that control only real slabs
-  //'    and enter no prior of a parameter, start with the gate open. Count every
-  //'    clustered state separately.
+  //' 1. Count all cells. For unclustered binary gates that have a fixed prior,
+  //'    control only real slabs and enter no other prior, start with the gate
+  //'    open. Count every clustered state separately.
   //'    Exceeding `max_cells` or `max_fits` leaves the jump idle.
   //' 2. Start a real coordinate at its fixed prior location when the prior declares
   //'    one, otherwise at zero, and an interval at its midpoint. Fit each full cell with
@@ -1043,8 +1043,10 @@ private:
         owns = true;
         plain = plain && own.chart == Chart::kReal && own.levels == std::vector<int>{1};
       }
-      // The open state does not describe a state with another prior of a parameter
-      for (const Coordinate& own : coordinates_) plain = plain && !sources(own.node).count(switches_[s]);
+      // The open state does not describe a closed one in which other priors differ
+      const auto depends = [&](const StochasticNode* node) { return sources(node).count(switches_[s]) > 0; };
+      plain = plain && sources(switches_[s]).empty() && std::none_of(switches_.begin(), switches_.end(), depends) &&
+        std::none_of(coordinates_.begin(), coordinates_.end(), [&](const Coordinate& own) { return depends(own.node); });
       (owns && plain ? linear : other).push_back(s);
       if (!(owns && plain)) fits *= static_cast<std::size_t>(levels_[s]);
       cells *= static_cast<std::size_t>(levels_[s]);
@@ -1121,10 +1123,12 @@ public:
   ModeJumps(const JumpPlanData& plan, const jags::Graph& graph) : clusters_(plan.clusters) {
     std::vector<StochasticNode*> nodes;
     std::size_t at = 0;
+    bool moving = false;  // levels, a location or bounds that depend on sampled nodes
     for (StochasticNode* node : plan.switches) {
       double lower = 0.0, upper = 0.0;
       if (node->length() != 1 || !node->isDiscreteValued()) throw std::runtime_error("A jump needs discrete scalar switches");
-      node->support(&lower, &upper, 1, 0);
+      if (jags::isSupportFixed(node)) node->support(&lower, &upper, 1, 0);
+      else moving = true;
       if (!std::isfinite(lower) || !std::isfinite(upper) || upper - lower > 1000.0) throw std::runtime_error("A jump needs switches with few levels");
       switches_.push_back(node);
       switch_at_.push_back(at);
@@ -1146,11 +1150,9 @@ public:
         own.chart = Chart::kSimplex;
         own.size = own.node->length() - 1;
       } else {
-        usable_ = usable_ && jags::isSupportFixed(own.node);
+        moving = moving || !jags::isSupportFixed(own.node);
         own.node->support(&own.lower, &own.upper, 1, 0);
         const bool lower = std::isfinite(own.lower), upper = std::isfinite(own.upper);
-        const bool located = law == "dnorm" || law == "dt" || law == "dlogis" || law == "ddexp";
-        if (located) usable_ = usable_ && own.node->parents()[0]->isFixed();
         if (lower && upper) {
           own.chart = Chart::kInterval;
           own.start = 0.5*(own.lower + own.upper);
@@ -1159,7 +1161,11 @@ public:
           own.start = lower ? own.lower + 0.5*declared.scale : own.upper - 0.5*declared.scale;
         } else {
           own.scale = declared.scale;
-          if (located) own.start = own.node->parents()[0]->value(0)[0];
+          if (law == "dnorm" || law == "dt" || law == "dlogis" || law == "ddexp") {
+            const jags::Node* location = own.node->parents()[0];
+            moving = moving || !location->isFixed();
+            own.start = location->value(0)[0];
+          }
         }
         // Draws from the prior of the proposal must not depend on the state
         if (own.half()) for (const jags::Node* parent : own.node->parents()) usable_ = usable_ && parent->isFixed();
@@ -1188,6 +1194,7 @@ public:
     for (StochasticNode* node : nodes) usable_ = usable_ && graph.contains(node);
     if (usable_) view_ = std::make_unique<GraphView>(nodes, graph, true);
     usable_ = usable_ && self_contained();
+    if (usable_ && moving) throw std::runtime_error("A jump needs switches with fixed levels and priors with a fixed location and fixed bounds");
   }
 
   // MODEL AND ESTIMAND: ask the maintainer before changing them.
