@@ -6,9 +6,9 @@ Binds [`prior_R2()`](prior_R2.md) to the design for [`bt_r2_coefficients()`](bt_
 | | |
 | --- | --- |
 | Function | `bt_r2_budget()` in [R/r2-budget.R](../../R/r2-budget.R) |
-| Refers to | [`bt_r2_coefficients()`](bt_r2_coefficients.md), [`bt_r2_draws()`](bt_r2_draws.md), [`bt_r2_sds()`](bt_r2_sds.md), [`prior_R2()`](prior_R2.md) |
-| Referred to by | [`bt::budget::log_parts()`](bt__budget__log_parts.md), [`bt_program()`](bt_program.md), [`bt_r2_atoms()`](bt_r2_atoms.md), [`bt_r2_draws()`](bt_r2_draws.md), [`bt_r2_gate_prior()`](bt_r2_gate_prior.md), [`bt_r2_law()`](bt_r2_law.md), [`bt_r2_sds()`](bt_r2_sds.md), [`prior_R2()`](prior_R2.md) |
-| Name also occurs in | `src/budget_sweep.h` |
+| Refers to | [`.sampler_components()`](dot-sampler_components.md), [`bt_r2_coefficients()`](bt_r2_coefficients.md), [`bt_r2_draws()`](bt_r2_draws.md), [`bt_r2_sds()`](bt_r2_sds.md), [`prior_R2()`](prior_R2.md) |
+| Referred to by | [`bt::ReducedSampler::decode()`](bt__ReducedSampler__decode.md), [`bt::ReducedSampler::encode()`](bt__ReducedSampler__encode.md), [`bt::ReducedSampler::fraction()`](bt__ReducedSampler__fraction.md), [`bt::budget::log_parts()`](bt__budget__log_parts.md), [`bt_program()`](bt_program.md), [`bt_r2_atoms()`](bt_r2_atoms.md), [`bt_r2_draws()`](bt_r2_draws.md), [`bt_r2_gate_prior()`](bt_r2_gate_prior.md), [`bt_r2_law()`](bt_r2_law.md), [`bt_r2_sds()`](bt_r2_sds.md), [`prior_R2()`](prior_R2.md) |
+| Name also occurs in | `src/budget_sweep.h`, `src/reduced-sampler.cpp` |
 
 ## Model and estimand of allocated variance in residual units
 
@@ -40,7 +40,10 @@ and random halves draw independent `fixedShare` $`\lambda_u`$ from
 `share` (one or zero for a sole fixed or random half). Allocate
 $`\lambda_u`$ to the fixed leaf and $`(1-\lambda_u)B_{ub}`$ to block
 $`b`$, where $`B_u`$ is an independent Dirichlet over that term's
-blocks with `block_weights`. A paired spline instead splits one
+blocks with `block_weights`. Only a uniform partition across several
+blocks records `weight_ids` for [`.sampler_components()`](dot-sampler_components.md). Its successive
+ratios have first shape one and second shape the number of blocks left.
+A paired spline instead splits one
 cell uniformly between linear and smooth leaves.
 
 **Step 3.** Normal and Laplace kernels give each ordinary fixed coefficient and

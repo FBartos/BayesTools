@@ -7,7 +7,7 @@ Moves several terms along one line in log variances.
 | --- | --- |
 | Function | `bt::budget::rescale()` in [src/budget_sweep.h](../../src/budget_sweep.h) |
 | Refers to | [`bt::budget::log_parts()`](bt__budget__log_parts.md), [`bt::budget::slice()`](bt__budget__slice.md), [`bt::budget::update_fixed()`](bt__budget__update_fixed.md) |
-| Referred to by | none |
+| Referred to by | [`bt::ReducedSampler::sweep()`](bt__ReducedSampler__sweep.md) |
 | Name also occurs in | `src/budget_sweep.h`, `src/effect-moves.cpp`, `src/reduced-sampler.cpp`, `src/samplers.cpp` |
 
 ## Model and estimand of the common scale
