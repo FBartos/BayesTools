@@ -7,7 +7,7 @@ Updates one exact term of [`bt_r2_coefficients()`](bt_r2_coefficients.md) given 
 | --- | --- |
 | Function | `bt::budget::update_fixed()` in [src/budget_sweep.h](../../src/budget_sweep.h) |
 | Refers to | [`bt::budget::Directions::prepare()`](bt__budget__Directions__prepare.md), [`bt::budget::Envelope::build()`](bt__budget__Envelope__build.md), [`bt::budget::conditional()`](bt__budget__conditional.md), [`bt_r2_coefficients()`](bt_r2_coefficients.md) |
-| Referred to by | [`bt::budget::Directions::prepare()`](bt__budget__Directions__prepare.md), [`bt::budget::conditional()`](bt__budget__conditional.md), [`bt::budget::rescale()`](bt__budget__rescale.md), [`bt_budget_chain()`](bt_budget_chain.md) |
+| Referred to by | [`bt::ReducedSampler::sweep()`](bt__ReducedSampler__sweep.md), [`bt::budget::Directions::prepare()`](bt__budget__Directions__prepare.md), [`bt::budget::conditional()`](bt__budget__conditional.md), [`bt::budget::rescale()`](bt__budget__rescale.md), [`bt_budget_chain()`](bt_budget_chain.md) |
 | Name also occurs in | `src/budget-sweep.cpp`, `src/budget_sweep.h`, `src/reduced-sampler.cpp` |
 
 ## Model and estimand of a fixed gate

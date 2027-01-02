@@ -8,7 +8,7 @@ Enumerate a branch or indicator for [`Kernel::sweep()`](bt__Kernel__sweep.md).
 | Function | `bt::Kernel::finite()` in [src/samplers.cpp](../../src/samplers.cpp) |
 | Refers to | [`bt::Kernel::fit_working_chart()`](bt__Kernel__fit_working_chart.md), [`bt::Kernel::sweep()`](bt__Kernel__sweep.md) |
 | Referred to by | [`bt::GaussianWhitening::apply()`](bt__GaussianWhitening__apply.md), [`bt::Kernel::fit_working_chart()`](bt__Kernel__fit_working_chart.md), [`bt::Kernel::sweep()`](bt__Kernel__sweep.md) |
-| Name also occurs in | `.bt_component_open_limit()`, `.jump_plan()`, `.law_scalar()`, `.multiplier_average()`, `bt_ordinate()`, `bt_row_loglik()`, `bt_sampler_program()`, `inst/include/BayesTools_cpp20.hpp`, `src/bt_allocation_conv.h`, `src/bt_bridge_core.h`, `src/bt_summaries.h`, `src/budget_sweep.h`, `src/effect-moves.cpp`, `src/gaussian-nodes.cpp`, `src/gaussian_joint.h`, `src/group_quadrature.h`, `src/jags-console.cpp`, `src/mode-jumps.cpp`, `src/row_nodes.h`, `src/row_updates.h`, `src/samplers.cpp` |
+| Name also occurs in | `.bt_component_open_limit()`, `.jump_plan()`, `.law_scalar()`, `.multiplier_average()`, `bt_ordinate()`, `bt_row_loglik()`, `bt_sampler_program()`, `inst/include/BayesTools_cpp20.hpp`, `src/bt_allocation_conv.h`, `src/bt_bridge_core.h`, `src/bt_summaries.h`, `src/budget_sweep.h`, `src/effect-moves.cpp`, `src/gaussian-nodes.cpp`, `src/gaussian_joint.h`, `src/group_quadrature.h`, `src/jags-console.cpp`, `src/mode-jumps.cpp`, `src/reduced-sampler.cpp`, `src/row_nodes.h`, `src/row_updates.h`, `src/samplers.cpp` |
 
 ## Model and estimand of the transported gate probabilities
 

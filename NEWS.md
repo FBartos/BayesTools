@@ -1,8 +1,9 @@
-# BayesTools 1.0.0.9025
+# BayesTools 1.0.0.9026
 
 - Refit analyses with the matching BayesTools and RoBMA releases.
 - Allow domain packages to correct sampler proposals with auxiliary draws.
 - Run parallel chains in threads instead of new R processes.
+- Update related variances, indicators and coefficients together in eligible logistic and count mixed models.
 
 - Specify models, joint draws and contrasts using the new BayesTools interfaces.
 - Fit ordered predictors and shared shrinkage priors and evaluate their marginal likelihoods.
