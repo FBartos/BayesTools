@@ -200,6 +200,12 @@ extern "C" SEXP bt_effect_basis(SEXP loadings) {
         if (!bt::append_orthonormal(basis, kept, v, r)) continue;
         for (int q = 0; q < r; ++q) result[i + static_cast<size_t>(n) * (q + width * kept)] = basis[kept * width + q];
         ++kept;
+      }
+    }
+  }
+  UNPROTECT(1);
+  return out;
+}
 
 // See `bt_normal_effects()` in R for the model and derivation. `residual` is rows x draws, `loadings` effects x rows x draws, `sd` has one row per
 // evaluation, and `rows` are the places of the rows whose effects are summarized.
