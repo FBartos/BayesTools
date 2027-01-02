@@ -8,7 +8,7 @@ Checks the Gaussian likelihood against the observation graph.
 | Function | `bt::GaussianAverage::full()` in [src/gaussian-average.cpp](../../src/gaussian-average.cpp) |
 | Refers to | [`bt::GaussianAverage::integrate()`](bt__GaussianAverage__integrate.md) |
 | Referred to by | none |
-| Name also occurs in | `.sampler_normal()`, `.test_partition()`, `.test_piece()`, `.test_ratio()`, `.variance_law()`, `bt_hypothesis()`, `bt_ordinate()`, `src/budget_sweep.h`, `src/effect-moves.cpp`, `src/gate-dilution.cpp`, `src/gaussian-average.cpp`, `src/gaussian_joint.h`, `src/joint_gates.h`, `src/latent_rows.h`, `src/mode-jumps.cpp`, `src/normal_sweep.h`, `src/orbit.h`, `src/row_families.h`, `src/row_updates.h`, `src/samplers.cpp` |
+| Name also occurs in | `.sampler_normal()`, `.test_partition()`, `.test_piece()`, `.test_ratio()`, `.variance_law()`, `bt_hypothesis()`, `bt_ordinate()`, `src/budget_sweep.h`, `src/effect-moves.cpp`, `src/gate-dilution.cpp`, `src/gaussian-average.cpp`, `src/gaussian_joint.h`, `src/joint_gates.h`, `src/latent_rows.h`, `src/mode-jumps.cpp`, `src/nested_intercepts.h`, `src/normal_sweep.h`, `src/orbit.h`, `src/reduced-sampler.cpp`, `src/row_families.h`, `src/row_updates.h`, `src/samplers.cpp` |
 
 ## Model and estimand of the conditional graph score
 

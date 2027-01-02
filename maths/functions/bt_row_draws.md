@@ -6,7 +6,7 @@ Tests use the same conditional coefficients as the distributional sampler.
 | | |
 | --- | --- |
 | Function | `bt_row_draws()` in [src/row-families.cpp](../../src/row-families.cpp) |
-| Refers to | [`bt::reduced::RowLaw::draw()`](bt__reduced__RowLaw__draw.md), [`bt::reduced::weigh()`](bt__reduced__weigh.md), [`bt_rows()`](bt_rows.md) |
+| Refers to | [`bt::ReducedSampler::gaussian_update()`](bt__ReducedSampler__gaussian_update.md), [`bt::reduced::RowLaw::draw()`](bt__reduced__RowLaw__draw.md), [`bt::reduced::weigh()`](bt__reduced__weigh.md), [`bt_rows()`](bt_rows.md) |
 | Referred to by | [`bt::rows::Conditional::gaussian_rows()`](bt__rows__Conditional__gaussian_rows.md) |
 | Name also occurs in | `src/jags-target.cpp`, `src/row-families.cpp`, `src/row_updates.h` |
 
@@ -31,7 +31,7 @@ kernel $`k_i x-w_i x^2/2`$ in a candidate location $`x`$.
 
 Return response-scale coefficients here. The sampler uses unit scale
 except for the Gaussian mean with `average` $`A`$. Then
-`gaussian_update()` passes $`A^2 w_i,A^2 k_i`$ as relative coefficients
+[`gaussian_update()`](bt__ReducedSampler__gaussian_update.md) passes $`A^2 w_i,A^2 k_i`$ as relative coefficients
 to [`weigh()`](bt__reduced__weigh.md). The Student layout retains the squared-response term
 and $`-n\log A`$ when evaluating the plan at scale $`A`$.
 

@@ -8,7 +8,7 @@ Evaluates the normal integral used by [`Sweep::scale()`](bt__normal__Sweep__scal
 | Function | `bt::normal::ScaleDensity::operator()` in [src/normal_sweep.h](../../src/normal_sweep.h) |
 | Refers to | [`bt::normal::Sweep::scale()`](bt__normal__Sweep__scale.md) |
 | Referred to by | [`bt::normal::Sweep::scale()`](bt__normal__Sweep__scale.md) |
-| Name also occurs in | `.transform_double()`, `bt_affine()`, `inst/include/BayesTools_cpp20.hpp`, `src/bt_sampler_runtime.h`, `src/budget_sweep.h`, `src/jags-console.cpp`, `src/latent_rows.h`, `src/normal_sweep.h`, `src/row_updates.h` |
+| Name also occurs in | `.transform_double()`, `bt_affine()`, `inst/include/BayesTools_cpp20.hpp`, `src/bt_sampler_runtime.h`, `src/budget_sweep.h`, `src/jags-console.cpp`, `src/latent_rows.h`, `src/nested_intercepts.h`, `src/normal_sweep.h`, `src/row_updates.h` |
 
 ## Model and estimand of the scale likelihood
 

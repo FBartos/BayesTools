@@ -412,6 +412,13 @@ struct ReducedPlanData {
   std::vector<double> table;       // probability of a state, by its cell
   std::vector<std::size_t> stride; // of every table gate in the cell index
   std::vector<NodeRef> table_gates;
+  struct Components {
+    int unit = -1;
+    double scale = 1.;
+    std::vector<int> sticks, gates;
+    bool exchange = false;
+  } components;
+  bool joint_beta = false;           // Bernoulli model with a random intercept
   int latent = -1;                 // latent variables of the likelihood
   int shape = -1;                  // coordinate of its shape parameter
   NodeRef plan, beta, state, scale, loading, rows, shape_value;

@@ -15,6 +15,49 @@
 # That of the first also draws the thresholds of ordered categories, and the
 # positive parameters without a predictor that 'positive' names, by default
 # all of them with the 'program' and none without it.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Posterior updates for a reduced regression
+#'
+#' Declares the conditional updates and the graph coordinates they own.
+#'
+#' @section Model and estimand of the Gaussian sampler:
+#' Condition on the graph nodes outside the declaration. With Gaussian or augmented
+#' rows, use the integrated likelihood of `bt_gaussian()` or `bt_latent_gaussian()`
+#' times the declared joint prior of the coefficients, variances, indicators and any
+#' shape. With several predictors use the conditional row likelihood of `bt_rows()`.
+#' The target is the joint posterior, including the gate probabilities.
+#'
+#' @section Derivation:
+#' 1. Bind each coefficient, covariance row and gate to one owner. `.sampler_budget()`
+#'    records the prior in log amounts. `.sampler_normal()` supplies the conditionally
+#'    Gaussian coordinates and `.sampler_direct()` the remaining direct priors.
+#' 2. With one latent sweep and no joint gate weights, redistribution or internal
+#'    correlation update, `.sampler_components()` can assign one random half to
+#'    `component_step()`. Otherwise the ordinary updates keep ownership.
+#' 3. For an ungated Bernoulli model with a direct normal intercept and one random
+#'    intercept, require scalar directional maps for every fixed unit and no separate
+#'    scales or direct coefficients. `joint_coefficients()` then has one inverse length
+#'    map per coefficient.
+#' 4. `ReducedSampler::update()` restores graph coordinates after
+#'    the sweep. Its working proposal runs the forward or reverse sequence with equal
+#'    probability before correcting the likelihood.
+#'
+#' @section What must not change:
+#' Preserve the joint gate law, factor maps and scale units. The latent update uses the
+#' augmentation described by `bt_latent_gaussian()`.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-gaussian-sampler.R` and `tests/testthat/test-r2-sampler.R`.
+#' For the component and Bernoulli declarations, see
+#' `glmmBMA/tests/testthat/test-variance-components.R`.
+#'
+#' @name bt_gaussian_sampler
+#' @noRd
+NULL
 #' Sample the coefficients of a reduced Gaussian model jointly
 #'
 #' Declare a joint sampler of the coefficients, their inclusion, their prior
@@ -70,7 +113,7 @@
 #' coefficient needs a point null at zero. Other coefficients that are always
 #' included and have a direct prior are updated one at a time. All remaining
 #' coefficients keep their own samplers. A gated standard deviation of random
-#' effects is updated here and its gate separately.
+#' effects is usually updated here and its gate separately.
 #'
 #' A budget has the prior ID `r2` of the full R-squared with an
 #' untruncated beta prior, the prior IDs `parts` of its partition (one
@@ -114,6 +157,36 @@
 #' part is drawn together with its gate and the direction of its coefficients from
 #' fresh candidates weighted by the exact conditional density. The random parts
 #' and the residual standard deviation have slice updates.
+#'
+#' For a latent logistic or count likelihood with two or three nested random
+#' intercepts, the budget can also declare \code{components}. Its \code{unit}
+#' is the index of the random variance shared by the intercepts, its
+#' \code{scale} the multiplier of their standard deviations and its
+#' \code{weights} the prior IDs of the beta ratios of their uniform Dirichlet
+#' partition, in the order of the random terms. With one sweep, no
+#' redistribution and no joint gate weights, the sampler draws each variance
+#' with its inclusion indicator, integrating over the group effects. The
+#' intercepts must either all be compulsory or have independent inclusion
+#' probabilities of one half. During Poisson adaptation the sampler updates
+#' the shares and indicators separately before the shared variance. The
+#' joint steps begin before burn-in. For one random intercept and one slope, the
+#' slope unit may instead have \code{weights = character()} and a gate with
+#' prior probability one half. Its loading row keeps the current correlation
+#' when the variance and gate change.
+#'
+#' For a negative binomial model with one of the nested intercepts per
+#' observation, \code{components} can include \code{observation = TRUE}.
+#' With an inverse gamma shape prior and an ungated, untruncated normal
+#' intercept on the predictor scale, a Metropolis step exchanges variance between the observation effect
+#' and the reciprocal shape, allowing its indicator to change. The likelihood
+#' includes the proposed intercept and observation effects.
+#'
+#' In a Bernoulli logistic regression without inclusion indicators, a joint
+#' Metropolis step integrates out the group effects. It requires one sweep,
+#' one random intercept, a direct untruncated normal prior on the fixed
+#' intercept and an exact directional R-squared budget with one scalar
+#' direction per fixed unit. The step that rescales the budget also moves
+#' the intercept.
 #'
 #' With one observation per random effect, unit loadings and observation
 #' weights of one, data determine the residual variance \eqn{\sigma^2}, the variance
@@ -248,6 +321,20 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
   if (!length(group$nodes) && !(own && model$reduced$effects)) {
     .model_stop("No parameter of this model has a joint sampler.", c("BayesTools_sampler_unavailable", "BayesTools_sampler_declaration_error"))
   }
+  components <- if (latent && sweeps == 1L && !length(joints) && !length(blocks) && !isTRUE(variance$redistribute)) {
+    .sampler_components(model, budget, variance, normal, group, fail)
+  }
+  # A Bernoulli random-intercept model with one coefficient per
+  # directional budget unit and a direct normal intercept.
+  joint_beta <- isTRUE(model$reduced$bernoulli_intercept) && sweeps == 1L && !length(model$gates) &&
+    !isTRUE(variance$redistribute) && .sampler_intercept(model, normal) &&
+    !length(spreads) && !length(direct$column) && !length(variance$cells) &&
+    length(model$design$ids) > 1L && length(variance$units) == length(model$design$ids) &&
+    sum(vapply(variance$units, `[[`, NA, "random")) == 1L &&
+    all(vapply(variance$units, function(u) {
+      if (u$random) !u$fixed && identical(u$loadings, 1L) else
+        length(u$columns) == 1L && length(u$map) == 1L && u$map != 0
+    }, NA))
   shape <- model$reduced$shape
   shape_at <- if (is.null(shape)) 0L else .sampler_shape(model, shape, group)
   # The latent variables come last.
@@ -259,10 +346,113 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
        coefficients = accepted, loadings = names(spreads), correlations = names(blocks),
        call = c(list(coefficients = coefficients, loadings = loadings, budget = budget, sd = sd, sweeps = sweeps,
                      correlations = correlations), if (own) list(predictor = predictor), if (length(positive$at)) list(positive = names(positive$at))),
-       plan = list(total = variance$total, sticks = isTRUE(variance$sticks), logit = as.integer(group$logit), redistribute = isTRUE(variance$redistribute), units = variance$units, normal = normal$plan,
+       plan = list(joint = joint_beta, components = components, total = variance$total, sticks = isTRUE(variance$sticks), logit = as.integer(group$logit), redistribute = isTRUE(variance$redistribute), units = variance$units, normal = normal$plan,
                    direct = direct, spreads = unname(spreads), correlations = unname(blocks), sd = sd_at, sd_power = sd_power, shape = shape_at, latent = latent, predictor = as.integer(own), effects = effects, gates = as.integer(gates), thresholds = as.integer(thresholds), positive = lapply(positive, unname), sweeps = as.integer(sweeps),
                    table = as.numeric(joint$probability),
                    table_stride = as.integer(joint$stride), table_gates = as.character(unname(model$gates[joint$gates]))))
+}
+
+# The variance of a random slope or of a unit divided among nested
+# intercepts. Every component has its own optional inclusion indicator.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Ownership of a random variance
+#'
+#' @section Model and estimand of ownership of a random variance:
+#' In a latent logistic or count likelihood with fixed row augmentation, a random
+#' budget half scales a single gated slope or a uniform partition across two or three
+#' nested intercepts. Target the conditional posterior given the other coefficients and
+#' correlations.
+#'
+#' @section Derivation:
+#' 1. `bt_gaussian_sampler()` admits one sweep without redistribution, joint gate
+#'    weights or correlation updates. Read the ordered loading rows from the declared
+#'    unit. A slope owns both entries of row two of a two-axis factor.
+#' 2. For \eqn{m} intercepts the conditional remainder shares of a uniform Dirichlet
+#'    have independent \eqn{\mathrm{Beta}(1,m-j)} laws. Claim precisely these `sticks`.
+#'    Claim all component gates together only for independent prior odds one, or none
+#'    for compulsory intercepts.
+#' 3. A row intercept on the count scale can exchange variance with reciprocal shape if
+#'    the graph has an inverse gamma shape prior and `.sampler_intercept()` supplies
+#'    the translation. The native sampler checks the actual nested maps.
+#'
+#' @section What must not change:
+#' Do not infer a uniform partition from the number of terms. The Beta parameters, gate
+#' law and scale must match the likelihood.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `glmmBMA/tests/testthat/test-variance-components.R`.
+#' @noRd
+.sampler_components <- function(model, budget, variance, normal, group, fail) {
+  parts <- budget$components
+  if (is.null(parts)) return(NULL)
+  size <- model$reduced$size
+  m <- length(size)
+  if (!is.list(parts) || !.draw_integer(parts$unit, 1L) || parts$unit > length(variance$units) ||
+      !.law_scalar(parts$scale) || parts$scale <= 0 ||
+      !model$reduced$family %in% c("poisson", "negbinomial", "logit")) {
+    fail("Supply a random variance unit and its scale for a latent count or logistic likelihood.")
+  }
+  unit <- variance$units[[parts$unit]]
+  gates <- unit$random_gates
+  slope <- m == 1L && size == 2L && identical(unit$loadings, 2:3) && length(gates) == 1L &&
+    !unit$random_always && identical(parts$weights, character())
+  if (!slope && (!m %in% 2:3 || any(size != 1L) || !identical(unit$loadings, seq_len(m)) || unit$fixed ||
+      !is.character(parts$weights) || length(parts$weights) != m - 1L ||
+      !(unit$random_always && !length(gates) || !unit$random_always && length(gates) == m))) {
+    fail("Supply one gated slope or a uniform partition across nested random intercepts.")
+  }
+  ids <- budget$units[[parts$unit]]$random
+  if (length(gates) && any(model$inclusion[ids] != .5)) return(NULL)
+  sticks <- vapply(seq_len(m - 1L), function(i) {
+    if (!identical(as.numeric(group$beta(parts$weights[i])), c(1, m - i))) {
+      fail("Use a uniform Dirichlet partition of the random variance.")
+    }
+    length(group$nodes)
+  }, 0L)
+  # Only an inverse gamma shape prior puts 1/shape directly in the graph.
+  shape <- model$reduced$shape
+  exchange <- isTRUE(parts$observation) && !slope && parts$scale == 1 &&
+    model$reduced$family == "negbinomial" && !is.null(shape) &&
+    identical(model$priors[[shape]]$distribution, "invgamma") && !shape %in% names(model$nulls) &&
+    .sampler_intercept(model, normal)
+  list(unit = as.integer(parts$unit), scale = parts$scale, sticks = sticks, exchange = exchange,
+       gates = vapply(gates, group$add, 0L, USE.NAMES = FALSE))
+}
+
+# One ungated normal intercept directly on the scale of the predictor.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Direct normal intercept
+#'
+#' @section Model and estimand of direct normal intercept:
+#' The Bernoulli and dispersion proposals change an ungated intercept on the predictor
+#' scale under its actual normal prior.
+#'
+#' @section Derivation:
+#' 1. Require one normal coordinate mapped directly to the first column with unit
+#'    multiplier, no innovation or gate, and an all-ones design column.
+#'    `.sampler_normal()` has already checked the support.
+#'
+#' @section What must not change:
+#' An intercept expressed through a scale or another link would require a different
+#' proposal density.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `glmmBMA/tests/testthat/test-variance-components.R`.
+#' @noRd
+.sampler_intercept <- function(model, normal) {
+  ids <- normal$ids
+  columns <- normal$plan$columns
+  length(ids) == 1L && columns$column == 1L && columns$factor == 1 &&
+    columns$innovation == 0L && normal$plan$units[[1L]]$gate_at == 0L &&
+    identical(model$priors[[ids]]$distribution, "normal") && all(model$design$matrix[, 1L] == 1)
 }
 
 # The coordinates of positive parameters of a likelihood by rows, the places
@@ -319,11 +509,54 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
 }
 
 # A variable as a multiple of a power of its node
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Exponent of a scale primitive
+#'
+#' @section Model and estimand of exponent of a scale primitive:
+#' Represent a positive scale as a constant times a power of its primitive.
+#'
+#' @section Derivation:
+#' 1. Inverting a Gamma variable gives exponent minus one. Inverting the square root of
+#'    a chi-square variable gives minus one half. Direct scales use one.
+#'
+#' @section What must not change:
+#' Use the same power when evaluating the log density and writing the coordinate.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-gaussian-sampler.R` and `tests/testthat/test-r2-sampler.R`.
+#' @noRd
 .sampler_power <- function(law) switch(law$distribution, invgamma = -1, invchi = -.5, 1)
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Unit of a scale primitive
+#'
+#' @section Model and estimand of unit of a scale primitive:
+#' A beta prime scale with parameters \eqn{\alpha,\beta,s} is defined using a scaled
+#' ratio of independent gamma variates.
+#'
+#' @section Derivation:
+#' 1. The F primitive divides its two terms by their shapes. Multiply by
+#'    \eqn{s\alpha/\beta} to recover the specified scale. Other primitive scales need
+#'    unit multiplier.
+#'
+#' @section What must not change:
+#' Apply this multiplier only once.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-gaussian-sampler.R` and `tests/testthat/test-r2-sampler.R`.
+#' @noRd
 .sampler_unit <- function(law) {
   p <- law$parameters
   if (law$distribution == "betaprime") p$scale * p$alpha / p$beta else 1
 }
+# See .sampler_spreads() for the supported scale transformations.
 .sampler_scale <- function(law) {
   is.numeric(law) || law$distribution %in% c("invgamma", "invchi", "betaprime") || (.direct_site(law) && law$lower >= 0)
 }
@@ -348,7 +581,29 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
 
 # A coefficient that is a function of a parameter, as "log(shape)"
 .sampler_links <- "^(log|logit)\\(([[:alpha:]][[:alnum:]_.]*)( - 1)?\\)$"
+# See .sampler_link() for the three coordinate maps.
 .is_sampler_link <- function(x) is.character(x) && length(x) == 1L && grepl(.sampler_links, x) && !grepl("^logit.* - 1", x)
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Links of scalar coefficients
+#'
+#' @section Model and estimand of links of scalar coefficients:
+#' A scalar can enter a predictor as its log, its log odds or the log of its excess
+#' above one.
+#'
+#' @section Derivation:
+#' 1. Extract the prior ID and assign the corresponding link code. The inverse
+#'    functions are exponential, inverse logit and one plus exponential.
+#'
+#' @section What must not change:
+#' Keep the shift inside the logarithm.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-rows.R` and `tests/testthat/test-maths-row-gates.R`.
+#' @noRd
 .sampler_link <- function(x) {
   part <- regmatches(x, regexec(.sampler_links, x))[[1L]]
   list(id = part[3L], link = if (part[2L] == "logit") 2L else if (nzchar(part[4L])) 3L else 1L)
@@ -356,6 +611,29 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
 
 # These coefficients, whose parameters have a direct prior, or the sampled
 # function of the parameter
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Graph coordinates of linked coefficients
+#'
+#' @section Model and estimand of graph coordinates of linked coefficients:
+#' In a separate predictor a coefficient can be a link of one ungated scalar whose
+#' prior is specified on the original scale.
+#'
+#' @section Derivation:
+#' 1. If the graph already stores log odds, use the identity. For a log power use the
+#'    exponent as multiplier. Otherwise retain the declared link on a direct node.
+#' 2. Record the design column and primitive position for `coefficient_density()` and
+#'    the inverse map.
+#'
+#' @section What must not change:
+#' Do not transform a logit primitive a second time.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-rows.R` and `tests/testthat/test-maths-row-gates.R`.
+#' @noRd
 .sampler_linked <- function(model, multipliers, own, group) {
   out <- list(at = integer(), column = integer(), factor = numeric(), raw = integer(), link = integer())
   if (!own) return(out)
@@ -382,6 +660,30 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
 # covariance factors that they scale and a 'multiplier', a number or the
 # residual SD. An SD with another kind of prior keeps its own sampler, as does
 # one that is a multiple of a parameter of a likelihood by rows.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Random SDs outside the budget
+#'
+#' @section Model and estimand of random SDs outside the budget:
+#' An independent group SD scales specified rows of a covariance factor and may vanish
+#' under a point-null gate. Its alternative is a positive primitive raised to a known
+#' power times a multiplier.
+#'
+#' @section Derivation:
+#' 1. Map the rows by `.sampler_rows()` and identify direct, inverse or scaled priors.
+#'    For a gated SD claim the alternative node and record the gate.
+#' 2. Record the factor and `raw` flag so that `own_log()` converts between physical
+#'    units and residual units.
+#'
+#' @section What must not change:
+#' Scale every row exactly once and keep a gated prior live when its loading vanishes.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-gaussian-sampler.R` and `tests/testthat/test-r2-sampler.R`.
+#' @noRd
 .sampler_spreads <- function(model, loadings, group, fail) {
   if (!length(loadings)) return(list())
   if (!is.list(loadings) || !.valid_ids(names(loadings)) || !all(names(loadings) %in% names(model$priors))) {
@@ -417,6 +719,31 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
 # only parameter of a term joins with the residual SD and all SDs of its term
 # ("sd"). In a likelihood with the group effects in the graph ("effects") all
 # of them change alone.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Declared random correlations
+#'
+#' @section Model and estimand of declared random correlations:
+#' A correlation changes the directions of loading rows while their norms describe the
+#' marginal SDs. For integrated Gaussian rows a joint scale move requires ownership of
+#' all these norms.
+#'
+#' @section Derivation:
+#' 1. Identify the factor entries and the budget unit or collection of separate scales
+#'    covering them. Require a direct primitive.
+#' 2. With explicit effects a correlation can move by itself. With integrated effects
+#'    and a residual SD, record the covered rows for `correlation_with_sd()`.
+#'
+#' @section What must not change:
+#' Keep correlations with a separate sampler when the proposed scale move cannot
+#' restore all loading rows.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-gaussian-sampler.R` and `tests/testthat/test-r2-sampler.R`.
+#' @noRd
 .sampler_correlations <- function(model, correlations, units, spreads, form, group, fail) {
   if (!length(correlations)) return(list())
   size <- model$reduced$size
@@ -441,6 +768,7 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
   Filter(Negate(is.null), out)
 }
 
+# Record the graph position, design column and physical or residual SD units.
 .sampler_columns <- function(model, multipliers, at) {
   number <- vapply(multipliers, is.numeric, NA)
   factor <- rep(1, length(multipliers))
@@ -452,6 +780,34 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
 # Coefficients that are normal given their scales. A term is one unit, and
 # all terms that share a scale join together or not at all. The 'cells' are
 # the coefficients whose prior variances are parts of the budget.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Conditional normal declarations
+#'
+#' @section Model and estimand of conditional normal declarations:
+#' Given the gate pattern and scale variables, eligible regression coordinates have a
+#' Gaussian kernel or a flat prior. Their joint posterior also depends on the
+#' integrated likelihood, which couples design columns.
+#'
+#' @section Derivation:
+#' 1. Select complete terms, excluding aliases and incompatible nulls. Keep every term
+#'    sharing a structured scale in one declaration or leave them outside this block.
+#' 2. Represent direct scales, local and global scales and innovations in the graph
+#'    basis. Record the Gram matrix for a joint prior and the gate odds or joint table
+#'    bit for each term.
+#' 3. Append budget cells with their unit scale and any Laplace mixing scale. Pass
+#'    columns, units, scales and the nonidentity Gram matrix to `normal::Sweep::run()`.
+#'
+#' @section What must not change:
+#' One factor may span several columns under one gate. Keep its covariance and
+#' distinguish direct coordinates from innovations.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-gaussian-sampler.R` and `tests/testthat/test-r2-sampler.R`.
+#' @noRd
 .sampler_normal <- function(model, multipliers, group, cells = list()) {
   structured <- model$structured
   members <- lapply(structured$units, `[[`, "ids")
@@ -615,9 +971,39 @@ bt_gaussian_sampler <- function(model, coefficients = NULL, loadings = NULL, bud
 #                 these. An excluded one has random = FALSE.
 # When 'redistribute' is TRUE, the units with an open half share the whole
 # total, and a unit gives its amount to its only open half.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Variance budget in sampler coordinates
+#'
+#' @section Model and estimand of variance budget in sampler coordinates:
+#' Given a Beta total, a Dirichlet allocation and optional Beta splits, construct the
+#' state for `log_parts()`. A term can use a normalized direction, normal or Laplace
+#' cells, a smooth, or an allocation to random effects.
+#'
+#' @section Derivation:
+#' 1. Read concentrations from independent unit-rate Gamma amounts or verify the Beta
+#'    ratios against the remaining concentration. Attach the fixed and random halves of
+#'    each unit and its split.
+#' 2. For a directional term claim standard normal coordinates and keep the full design
+#'    map. For a prior scale cell record its column, positive multiplier and gate. A
+#'    group SD instead owns the appropriate loading rows.
+#' 3. Record shared gate positions, table bits and `redistribute`. The flag
+#'    distinguishes a removed contribution from a share reassigned to the other open
+#'    terms.
+#'
+#' @section What must not change:
+#' Do not infer independent allocations from the number of factor columns. A curve uses
+#' its random half as coefficient variance.
+#'
+#' @section Decisions:
+#' None recorded
+#'
+#' @section Checks:
+#' `tests/testthat/test-gaussian-sampler.R` and `tests/testthat/test-r2-sampler.R`.
+#' @noRd
 .sampler_budget <- function(model, budget, group, fail) {
   redistribute <- isTRUE(budget$redistribute)
-  if (!is.list(budget) || !setequal(setdiff(names(budget), "redistribute"), c("r2", "parts", "units"))) {
+  if (!is.list(budget) || !setequal(setdiff(names(budget), c("redistribute", "components")), c("r2", "parts", "units"))) {
     fail("Describe the budget by its 'r2', 'parts' and 'units'.")
   }
   r2 <- budget$r2

@@ -7,8 +7,8 @@ Updates a coefficient or scale given all other coordinates.
 | --- | --- |
 | Function | `bt::budget::independent()` in [src/budget_sweep.h](../../src/budget_sweep.h) |
 | Refers to | [`bt::budget::slice()`](bt__budget__slice.md) |
-| Referred to by | none |
-| Name also occurs in | `.check_r_matrix()`, `.check_term_priors()`, `.design_codes()`, `.design_contrasts()`, `.design_shift_rows()`, `.factor_contrast()`, `.law_contrast()`, `.r_coding()`, `.structured_side()`, `bt_gate_dilution()`, `contr.independent()`, `src/bt_allocation_conv.h`, `src/bt_bridge_core.h`, `src/bt_covariance_factors.h`, `src/bt_sampler_plan.h`, `src/budget-sweep.cpp`, `src/budget_sweep.h`, `src/effect-moves.cpp`, `src/gaussian-average.cpp`, `src/gaussian-nodes.cpp`, `src/gaussian_joint.h`, `src/gaussian_reduced.h`, `src/jags-console.cpp`, `src/joint_gates.h`, `src/latent_rows.h`, `src/normal-sweep.cpp`, `src/normal_sweep.h`, `src/orbit.h`, `src/polya_gamma.h`, `src/reduced-sampler.cpp`, `src/row_nodes.h`, `src/row_updates.h` |
+| Referred to by | [`bt::ReducedSampler::coefficient()`](bt__ReducedSampler__coefficient.md), [`bt::ReducedSampler::scale()`](bt__ReducedSampler__scale.md) |
+| Name also occurs in | `.check_r_matrix()`, `.check_term_priors()`, `.design_codes()`, `.design_contrasts()`, `.design_shift_rows()`, `.factor_contrast()`, `.law_contrast()`, `.r_coding()`, `.structured_side()`, `bt_gate_dilution()`, `contr.independent()`, `src/bt_allocation_conv.h`, `src/bt_bridge_core.h`, `src/bt_covariance_factors.h`, `src/bt_sampler_plan.h`, `src/budget-sweep.cpp`, `src/budget_sweep.h`, `src/effect-moves.cpp`, `src/gaussian-average.cpp`, `src/gaussian-nodes.cpp`, `src/gaussian_joint.h`, `src/gaussian_reduced.h`, `src/jags-console.cpp`, `src/joint_gates.h`, `src/latent_rows.h`, `src/nested_intercepts.h`, `src/normal-sweep.cpp`, `src/normal_sweep.h`, `src/orbit.h`, `src/polya_gamma.h`, `src/reduced-sampler.cpp`, `src/row_nodes.h`, `src/row_updates.h` |
 
 ## Model and estimand of the scalar independence step
 

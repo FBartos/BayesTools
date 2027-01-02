@@ -35,5 +35,5 @@ None recorded
 
 ## Checks
 
-`tests/testthat/test-joint-gates.R` checks the shift for one intercept.
+`tests/testthat/test-joint-gates.R` checks the posterior with one sampled intercept.
 RoBMA's `tests/testthat/test-joint-gates.R` exercises two grouping terms.

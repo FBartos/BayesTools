@@ -66,7 +66,7 @@ class JointGates final : public jags::Sampler {
   //' None recorded
   //'
   //' @section Checks:
-  //' `tests/testthat/test-joint-gates.R` checks the shift for one intercept.
+  //' `tests/testthat/test-joint-gates.R` checks the posterior with one sampled intercept.
   //' RoBMA's `tests/testthat/test-joint-gates.R` exercises two grouping terms.
   //' @noRd
   void directions(Vec& H, Vec& W, const Vec& P, unsigned chain) const {
