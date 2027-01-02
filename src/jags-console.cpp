@@ -861,6 +861,42 @@ std::shared_ptr<bt::JumpPlanData::Clusters> parse_jump_clusters(SEXP x, jags::BU
   return out;
 }
 
+std::shared_ptr<bt::AveragePlan> parse_average(SEXP x, jags::BUGSModel& bm) {
+  using Plan = bt::AveragePlan;
+  auto plan = std::make_shared<Plan>();
+  const std::string type = require_string(list_field(x, "type"), "average.type");
+  if (type == "fixed") plan->type = Plan::FixedCorrelation;
+  else if (type == "correlation") plan->type = Plan::FreeCorrelation;
+  else if (type == "nested") plan->type = Plan::Nested;
+  else if (type == "cluster") plan->type = Plan::Cluster;
+  else if (type == "split") plan->type = Plan::SplitCluster;
+  else if (type == "diagonal") plan->type = Plan::Diagonal;
+  else throw std::runtime_error("Unknown Gaussian average covariance");
+  for (const auto& name : read_string_vec(list_field(x, "nodes"), "average.nodes")) {
+    plan->nodes.push_back(bt::resolve_stochastic_target(bm, name));
+  }
+  plan->gates = read_int_vec(list_field(x, "gates"), "average.gates");
+  plan->group = read_int_vec(list_field(x, "group"), "average.group");
+  plan->second = read_int_vec(list_field(x, "second"), "average.second");
+  plan->design = read_double_vec(list_field(x, "design"), "average.design");
+  plan->variance = read_double_vec(list_field(x, "variance"), "average.variance");
+  plan->diagonal = read_double_vec(list_field(x, "diagonal"), "average.diagonal");
+  for (const auto& name : read_string_vec(list_field(x, "sticks"), "average.sticks")) {
+    plan->sticks.push_back(bt::resolve_node_ref(bm, name));
+  }
+  SEXP component = list_field(x, "component");
+  if (component != R_NilValue) {
+    auto node = [&](const char* key) { return bt::resolve_node_ref(bm, require_string(list_field(component, key), key)); };
+    plan->mean = node("mean");
+    plan->precision = node("precision");
+    plan->observed = read_double_vec(list_field(component, "observed"), "average.observed");
+    for (const auto& name : read_string_vec(list_field(component, "weights"), "average.weights")) {
+      plan->weight.push_back(bt::resolve_node_ref(bm, name));
+    }
+  }
+  return plan;
+}
+
 std::shared_ptr<bt::JumpPlanData> parse_jumps(SEXP x, jags::BUGSModel& bm) {
   auto out = std::make_shared<bt::JumpPlanData>();
   SEXP cluster = list_field(x, "cluster");
@@ -1220,6 +1256,31 @@ bt::ResolvedPlan parse_sampler_plan(SEXP s_plan, jags::BUGSModel& bm) {
     }
 
     plan.groups.push_back(std::move(grp));
+  }
+  SEXP average = list_field(s_plan, "average");
+  if (average != R_NilValue) plan.average = parse_average(average, bm);
+  SEXP joint = list_field(s_plan, "joint_gates");
+  if (joint != R_NilValue) {
+    auto g = std::make_shared<bt::JointGatePlan>();
+    auto names = [&](const char* key) { return read_string_vec(list_field(joint, key), key); };
+    auto ref = [&](const char* key) {
+      return bt::resolve_node_ref(bm, require_string(list_field(joint, key), key));
+    };
+    g->sizes = read_int_vec(list_field(joint, "sizes"), "joint_gates.sizes");
+    g->membership = read_int_vec(list_field(joint, "membership"), "joint_gates.membership");
+    g->labels = read_int_vec(list_field(joint, "labels"), "joint_gates.labels");
+    g->X = read_double_vec(list_field(joint, "X"), "joint_gates.X");
+    g->y = read_double_vec(list_field(joint, "y"), "joint_gates.y");
+    g->se = read_double_vec(list_field(joint, "se"), "joint_gates.se");
+    g->cuts = read_double_vec(list_field(joint, "cuts"), "joint_gates.cuts");
+    g->sign = require_double(list_field(joint, "sign"), "joint_gates.sign");
+    for (const auto& name : names("nodes")) g->nodes.push_back(bt::resolve_stochastic_target(bm, name));
+    for (const auto& name : names("loadings")) g->loadings.push_back(bt::resolve_node_ref(bm, name));
+    for (const auto& name : names("weights")) g->weights.push_back(bt::resolve_node_ref(bm, name));
+    g->mean = ref("mean");
+    g->precision = ref("precision");
+    g->branch = ref("branch");
+    plan.joint_gates = std::move(g);
   }
   SEXP effects = list_field(s_plan, "effects");
   if (effects != R_NilValue) plan.effects = parse_effects(effects, bm);

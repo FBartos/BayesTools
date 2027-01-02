@@ -7,8 +7,8 @@ Computes the radial integral in [`Directions::prepare()`](bt__budget__Directions
 | --- | --- |
 | Function | `bt::budget::log_half_moment()` in [src/budget_sweep.h](../../src/budget_sweep.h) |
 | Refers to | [`bt::budget::Directions::prepare()`](bt__budget__Directions__prepare.md) |
-| Referred to by | [`bt::budget::Directions::prepare()`](bt__budget__Directions__prepare.md) |
-| Name also occurs in | `src/budget_sweep.h` |
+| Referred to by | [`bt::budget::Directions::prepare()`](bt__budget__Directions__prepare.md), [`bt::tail()`](bt__tail.md) |
+| Name also occurs in | `src/budget_sweep.h`, `src/gaussian-average.cpp` |
 
 ## Model and estimand of the half-line moment
 

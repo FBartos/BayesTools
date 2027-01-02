@@ -8,7 +8,7 @@ Reuse an unclustered fit after removing ordinary location columns.
 | Function | `bt::ModeJumps::condition()` in [src/mode-jumps.cpp](../../src/mode-jumps.cpp) |
 | Refers to | none |
 | Referred to by | [`bt::ModeJumps::build()`](bt__ModeJumps__build.md) |
-| Name also occurs in | `bt_gate_sum()`, `selection_model()`, `src/effect-moves.cpp`, `src/gaussian-nodes.cpp`, `src/gaussian_joint.h`, `src/mode-jumps.cpp`, `src/reduced-sampler.cpp`, `src/row_updates.h`, `src/samplers.cpp` |
+| Name also occurs in | `bt_gate_sum()`, `selection_model()`, `src/effect-moves.cpp`, `src/gaussian-average.cpp`, `src/gaussian-nodes.cpp`, `src/gaussian_joint.h`, `src/joint_gates.h`, `src/mode-jumps.cpp`, `src/reduced-sampler.cpp`, `src/row_updates.h`, `src/samplers.cpp` |
 
 ## Model and estimand of conditional approximation for a closed gate
 

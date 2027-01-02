@@ -636,6 +636,30 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | --- | --- |
 | [`Orthogonal::sum()`](functions/Orthogonal__sum.md) | Log determinant contributed by a group of terms |
 
+## src/gaussian-average.cpp
+
+| Name | Computes |
+| --- | --- |
+| [`bt::tail()`](functions/bt__tail.md) | Normal integral over a positive slope |
+| [`bt::positive()`](functions/bt__positive.md) | Positive conditional normal draw |
+| [`bt::Cell::backsolve()`](functions/bt__Cell__backsolve.md) | Triangular solve for a gate pattern |
+| [`bt::GaussianAverage::refresh()`](functions/bt__GaussianAverage__refresh.md) | Row variances for diagonal random effects |
+| [`bt::GaussianAverage::share()`](functions/bt__GaussianAverage__share.md) | Which component receives the share |
+| [`bt::GaussianAverage::integrate()`](functions/bt__GaussianAverage__integrate.md) | Marginal rows after eliminating group effects |
+| [`bt::GaussianAverage::row_quadratic()`](functions/bt__GaussianAverage__row_quadratic.md) | Sufficient statistics of the transformed rows |
+| [`bt::GaussianAverage::loading()`](functions/bt__GaussianAverage__loading.md) | Random coefficient loadings |
+| [`bt::GaussianAverage::cells()`](functions/bt__GaussianAverage__cells.md) | Integrated regression scores for the Gaussian branches |
+| [`bt::GaussianAverage::choose()`](functions/bt__GaussianAverage__choose.md) | Masses of labels and gate patterns |
+| [`bt::GaussianAverage::draw()`](functions/bt__GaussianAverage__draw.md) | Sampling a Gaussian branch and mask |
+| [`bt::GaussianAverage::coefficients()`](functions/bt__GaussianAverage__coefficients.md) | Conditional coefficients of a Gaussian mixture cell |
+| [`bt::GaussianAverage::scales()`](functions/bt__GaussianAverage__scales.md) | Conditional SD, share and correlation |
+| [`bt::GaussianAverage::restore()`](functions/bt__GaussianAverage__restore.md) | Reverse draw of group innovations |
+| [`bt::GaussianAverage::full()`](functions/bt__GaussianAverage__full.md) | Conditional likelihood on declared rows |
+| [`bt::GaussianAverage::evaluate()`](functions/bt__GaussianAverage__evaluate.md) | Density correction for the sampled component |
+| [`bt::GaussianAverage::scale()`](functions/bt__GaussianAverage__scale.md) | Effective SD multiplier |
+| [`bt::GaussianAverage::propose()`](functions/bt__GaussianAverage__propose.md) | Trading a sampled component against the total SD |
+| [`bt::GaussianAverage::update()`](functions/bt__GaussianAverage__update.md) | Joint update of Gaussian mixture branches |
+
 ## src/gaussian-nodes.cpp
 
 | Name | Computes |
@@ -674,6 +698,17 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | Name | Computes |
 | --- | --- |
 | [`Likelihood::evaluate()`](functions/Likelihood__evaluate.md) | Observed likelihood of a private JAGS graph |
+
+## src/joint_gates.h
+
+| Name | Computes |
+| --- | --- |
+| [`bt::JointGates::directions()`](functions/bt__JointGates__directions.md) | Compensating directions for the group intercepts |
+| [`bt::JointGates::row()`](functions/bt__JointGates__row.md) | Local derivatives of a selected normal observation |
+| [`bt::JointGates::condition()`](functions/bt__JointGates__condition.md) | Probability of a location mask in the proposal |
+| [`bt::JointGates::solve()`](functions/bt__JointGates__solve.md) | Normal proposal conditional on a gate mask |
+| [`bt::JointGates::propose()`](functions/bt__JointGates__propose.md) | Joint Metropolis move for location gates and group intercepts |
+| [`bt::JointGates::update()`](functions/bt__JointGates__update.md) | Selection labels for the location move |
 
 ## src/latent_rows.h
 

@@ -462,12 +462,38 @@
   }
 }
 
+# Resolve the location block against the compiled design and sites.
+# Match each fitted column to its slab and switch, then append the sampled innovations.
+.joint_gate_plan <- function(plan, model, sites) {
+  if (!is.list(plan) || !is.list(plan$location)) .model_stop("Supply a joint gate declaration.")
+  g <- plan$location
+  p <- length(g$ids)
+  if (p < 1L || p > 5L || !identical(g$ids, model$design$ids) ||
+      !identical(g$group, seq_len(p)) || !is.null(model$gate_prior) ||
+      !identical(g$groups, unname(model$groups[g$ids])) || !.valid_ids(g$groups) ||
+      !.valid_ids(g$nodes) || !all(g$nodes %in% names(sites)) || length(g$nodes) != p ||
+      !isTRUE(all(g$mean == 0)) || !isTRUE(all(model$inclusion[g$groups] == .5))) {
+    .model_stop("Joint gates need one independent, equally likely switch per centred normal coefficient.")
+  }
+  gates <- unname(unlist(model$gates[g$groups], use.names = FALSE))
+  if (!length(plan$innovations) || !.valid_ids(c(g$nodes, gates, plan$innovations)) ||
+      !identical(model$data$X, unname(model$design$matrix)) ||
+      length(plan$y) != nrow(model$data$X) || length(plan$se) != length(plan$y)) {
+    .model_stop("Joint gates need the compiled design, one row per outcome and distinct innovations.")
+  }
+  .check_gaussian_model(g, c(g$nodes, gates), sites, model)
+  plan$nodes <- c(g$nodes, gates, plan$innovations)
+  plan$X <- as.numeric(model$design$matrix)
+  plan$location <- plan$innovations <- NULL
+  plan
+}
+
 bt_sampler_program <- function(model, groups, sites, gaussian = NULL, orbit = NULL, reduced = NULL,
                                namespace = NULL, modules = NULL,
                                inactive_likelihood_invariant = FALSE,
                                branches = 0L, grid = c(0, 0, 0),
                                rules = 3L, min_acceptance = 0, effects = NULL,
-                               jumps = NULL) {
+                               jumps = NULL, average = NULL, joint_gates = NULL) {
   if (!inherits(model, "bt_model") || length(model$sampler_plan)) {
     .model_stop("Supply an unmarked model.")
   }
@@ -679,6 +705,8 @@ bt_sampler_program <- function(model, groups, sites, gaussian = NULL, orbit = NU
     effects = if (!is.null(effects)) .effect_plan(effects, model),
     jumps = if (!is.null(jumps)) .jump_plan(jumps, sites, claimed, model)
   )
+  if (!is.null(average)) fields$sampler_plan_spec$average <- .gaussian_average_plan(average, model, sites, branches)
+  if (!is.null(joint_gates)) fields$sampler_plan_spec$joint_gates <- .joint_gate_plan(joint_gates, model, sites)
   bt_record("bt_model", fields)
 }
 

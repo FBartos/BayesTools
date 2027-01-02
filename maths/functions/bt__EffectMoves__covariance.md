@@ -8,7 +8,7 @@ Update covariance parameters after integrating unused innovation directions.
 | Function | `bt::EffectMoves::covariance()` in [src/effect-moves.cpp](../../src/effect-moves.cpp) |
 | Refers to | [`bt::Loading::set()`](bt__Loading__set.md) |
 | Referred to by | [`bt::EffectMoves::update()`](bt__EffectMoves__update.md) |
-| Name also occurs in | `.build_working_spec()`, `.effect_block()`, `.effect_plan()`, `prior_random()`, `random_block()`, `inst/include/BayesTools_cpp20.hpp`, `src/api.cpp`, `src/bt_covariance_factors.h`, `src/bt_sampler_plan.h`, `src/budget_sweep.h`, `src/effect-moves.cpp`, `src/effect_moves.h`, `src/gaussian-nodes.cpp`, `src/gaussian_joint.h`, `src/gaussian_reduced.h`, `src/group_quadrature.h`, `src/jags-console.cpp`, `src/latent_rows.h`, `src/mode-jumps.cpp`, `src/normal_sweep.h`, `src/orbit.h`, `src/reduced-sampler.cpp`, `src/samplers.cpp` |
+| Name also occurs in | `.build_working_spec()`, `.effect_block()`, `.effect_plan()`, `prior_random()`, `random_block()`, `inst/include/BayesTools_cpp20.hpp`, `src/api.cpp`, `src/bt_covariance_factors.h`, `src/bt_sampler_plan.h`, `src/budget_sweep.h`, `src/effect-moves.cpp`, `src/effect_moves.h`, `src/gaussian-average.cpp`, `src/gaussian-nodes.cpp`, `src/gaussian_joint.h`, `src/gaussian_reduced.h`, `src/group_quadrature.h`, `src/jags-console.cpp`, `src/joint_gates.h`, `src/latent_rows.h`, `src/mode-jumps.cpp`, `src/normal_sweep.h`, `src/orbit.h`, `src/reduced-sampler.cpp`, `src/samplers.cpp` |
 
 ## Model and estimand of covariance parameters at fixed effects
 

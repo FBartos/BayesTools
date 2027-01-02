@@ -8,7 +8,7 @@ Store the center, quadratic and normalizing constant together.
 | Function | `bt::Normal::set()` in [src/mode-jumps.cpp](../../src/mode-jumps.cpp) |
 | Refers to | none |
 | Referred to by | none |
-| Name also occurs in | `.conditional_priors()`, `.decompose_pairs()`, `.design_combinations()`, `.design_joint()`, `bt_grid()`, `inst/include/BayesTools_cpp20.hpp`, `src/bt_allocation_conv.h`, `src/bt_sampler_plan.h`, `src/budget_sweep.h`, `src/deleted_rows.h`, `src/effect-moves.cpp`, `src/gate-dilution.cpp`, `src/gaussian-nodes.cpp`, `src/gaussian_joint.h`, `src/gaussian_reduced.h`, `src/jags-console.cpp`, `src/latent_rows.h`, `src/latent_shape.h`, `src/mode-jumps.cpp`, `src/normal_sweep.h`, `src/reduced-sampler.cpp`, `src/row-families.cpp`, `src/row_families.h`, `src/row_updates.h`, `src/samplers.cpp` |
+| Name also occurs in | `.conditional_priors()`, `.decompose_pairs()`, `.design_combinations()`, `.design_joint()`, `bt_grid()`, `inst/include/BayesTools_cpp20.hpp`, `src/bt_allocation_conv.h`, `src/bt_sampler_plan.h`, `src/budget_sweep.h`, `src/deleted_rows.h`, `src/effect-moves.cpp`, `src/gate-dilution.cpp`, `src/gaussian-average.cpp`, `src/gaussian-nodes.cpp`, `src/gaussian_joint.h`, `src/gaussian_reduced.h`, `src/jags-console.cpp`, `src/joint_gates.h`, `src/latent_rows.h`, `src/latent_shape.h`, `src/mode-jumps.cpp`, `src/normal_sweep.h`, `src/reduced-sampler.cpp`, `src/row-families.cpp`, `src/row_families.h`, `src/row_updates.h`, `src/samplers.cpp` |
 
 ## Model and estimand of normal proposal with a precision factor
 

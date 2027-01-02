@@ -9,7 +9,7 @@ marginalized.
 | Function | `bt::ModeJumps::proposal()` in [src/mode-jumps.cpp](../../src/mode-jumps.cpp) |
 | Refers to | [`bt::ModeJumps::set_others()`](bt__ModeJumps__set_others.md) |
 | Referred to by | [`bt::ModeJumps::set_others()`](bt__ModeJumps__set_others.md) |
-| Name also occurs in | `.bridge_estimate()`, `.bridge_solve()`, `.bridge_uncertainty()`, `bt_ordinate()`, `bt_ordinate_plan()`, `src/api.cpp`, `src/bt_bridge_core.h`, `src/budget_sweep.h`, `src/effect-moves.cpp`, `src/gaussian_joint.h`, `src/jags-target.cpp`, `src/latent_rows.h`, `src/latent_shape.h`, `src/mode-jumps.cpp`, `src/nested_intercepts.h`, `src/normal_sweep.h`, `src/orbit.h`, `src/polya_gamma.h`, `src/reduced-sampler.cpp`, `src/row_updates.h`, `src/samplers.cpp` |
+| Name also occurs in | `.bridge_estimate()`, `.bridge_solve()`, `.bridge_uncertainty()`, `bt_ordinate()`, `bt_ordinate_plan()`, `src/api.cpp`, `src/bt_bridge_core.h`, `src/bt_sampler_plan.h`, `src/budget_sweep.h`, `src/effect-moves.cpp`, `src/gaussian-average.cpp`, `src/gaussian_joint.h`, `src/jags-target.cpp`, `src/joint_gates.h`, `src/latent_rows.h`, `src/latent_shape.h`, `src/mode-jumps.cpp`, `src/nested_intercepts.h`, `src/normal_sweep.h`, `src/orbit.h`, `src/polya_gamma.h`, `src/reduced-sampler.cpp`, `src/row_updates.h`, `src/samplers.cpp` |
 
 ## Model and estimand of mixture density of global parameters
 

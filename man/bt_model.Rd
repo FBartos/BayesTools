@@ -33,7 +33,7 @@ bt_sampler_scale(law)
 bt_sampler_program(model, groups, sites, gaussian = NULL, orbit = NULL, reduced = NULL,
   namespace = NULL, modules = NULL, inactive_likelihood_invariant = FALSE,
   branches = 0L, grid = c(0, 0, 0), rules = 3L, min_acceptance = 0,
-  effects = NULL, jumps = NULL)
+  effects = NULL, jumps = NULL, average = NULL, joint_gates = NULL)
 
 bt_model_add_monitors(model, monitors)
 
@@ -60,6 +60,14 @@ bt_record(type, fields)
 \item{sites}{Domain compiler records for the stochastic nodes claimed by each sampler group. Prefer the \code{samplers} argument of \code{bt_fit()} for ordinary use.}
 \item{orbit, reduced}{Optional R-squared budget or joint sampler declaration.}
 \item{effects}{Optional declaration of random effects with sampled standard normal innovations. Fixed effects, their inclusion, standard deviations and correlations then also move jointly with these effects. A list with \code{blocks} and optionally \code{scale}. Each block has a character matrix \code{innovations} (groups by coefficients), the numeric matrix \code{design} (observations by coefficients), the integer \code{group} of each observation and the node \code{loading} with the scale of the block. Optional elements are the node \code{factor} with the lower triangle by row of the covariance factor of the coefficients, \code{covariance} with the identifiers of the parameters that enter this factor only, \code{group_factor} with known factors of the groups (a vector, or a lower triangular matrix for correlated groups), \code{leaf}, and \code{gate} with the identifier of the inclusion indicator of the block. The list \code{scale} has the identifier \code{root} of the total standard deviation, the identifiers \code{shares} of its variance shares, and the matrix \code{paths} (variances by shares) with 1 for a share, -1 for the remainder and 0 otherwise. The \code{leaf} of a block is its row in \code{paths}. An optional character vector \code{hold} names inclusion indicators that these moves must not switch. The optional \code{gates} of \code{scale} are the inclusion indicators of the variances. Each element of the optional list \code{pairs} has the numbers of two blocks with one effect each in the same rows, which then trade their variance and inclusion. The optional list \code{working} describes a normal model of independent observations with their values \code{y}, the node \code{mean} with all means and the node \code{precision} with all precisions. Moves that change the likelihood take their proposals from it. A variance without a block then belongs to an effect that is integrated out of the likelihood. It may be an approximation, but both nodes must depend on parameters of the model. The first iterations of each chain verify that the declaration matches the model.}
+\item{joint_gates}{Optional domain declaration of a location block, sampled
+random intercepts and the selection labels, weights, precision and loadings.
+The block has at most five centred normal slabs with independent, equally
+likely indicators and zero null values. Its proposal shifts standard normal
+innovations while changing indicators and coefficients. The supplied
+predictor must use the declared design, group membership and loadings,
+with any remaining offset, loadings, precision and selection inputs invariant
+during the move. The acceptance probability uses the model likelihood.}
 \item{jumps}{Optional names of the \code{sites} of a mixture of models including its inclusion indicators, branch label and the parameters that they control. When the graph and fitted approximations allow a jump, the sampler also proposes a state of all indicators and the label together with new values of all these parameters. The proposals come from normal approximations of the posterior of every state, which each session prepares from starting values that do not depend on the chains. Parameters that are out of the model must not affect the likelihood. Mixtures with more than 10,000 states, or with more than 100 states of the label and of indicators that control other parameters than unbounded scalars, are fitted without jumps. A continuous prior may depend on the declared switches. A switch-dependent
 location uses zero as the start on the real line. An interval uses the
 midpoint of its bounds in each state. A one-sided prior needs fixed parents.
@@ -88,6 +96,30 @@ and independent Student distributions with eight degrees of freedom
 in both directions.
 With cluster effects it fits every state separately and skips jumps above
 100 combinations of the branch and all indicators.}
+\item{average}{Optional Gaussian part of a nine-branch mixture with sampled
+group effects. This declaration is for a domain compiler. The unadjusted
+branch is first. The last two add a positive slope with a half-Cauchy
+prior. Indicators must be independent and equally likely to be on or off.
+The matrix \code{design} contains the outcome, fixed-effect columns, two
+slope columns and the group-effect columns, all in the same coordinates.
+The integer vectors \code{gates}, \code{group} and \code{second} index the
+indicator of each coefficient and the group and any parent of each row.
+Use \code{type} equal to \code{"fixed"} for two or three equal-variance
+coefficients with correlation 0.5, \code{"correlation"} for two with a
+uniform variance share and correlation, or \code{"nested"} for two nested
+pairs with fixed correlation 0.5 and a uniform variance share. Whiten
+the columns by the sampling covariance within groups. For one group
+intercept use \code{"cluster"}, \code{"split"} for separately switched
+components or \code{"diagonal"} when the residual component also has
+variance multipliers in the columns of \code{diagonal} with stick fractions
+at \code{sticks}. These take sampling variances in \code{variance}.
+List the scalar \code{nodes} in order of label, slopes, fixed effects,
+indicators, total SD, first variance indicator, optional variance share,
+optional correlation or second indicator, and innovations by group.
+For split intercept models \code{component} gives the graph references
+\code{mean}, \code{precision} and \code{weights} for the six other branches,
+and \code{observed} with outcomes, standard errors, five cuts and direction.
+The declaration must cover all terms that depend on the updated sites.}
 \item{namespace, modules, inactive_likelihood_invariant, branches}{Optional sampler namespace prefix (at most 32 ASCII bytes), required JAGS modules, whether inactive parameter redraws leave the likelihood invariant, and how many branch labels are declared.}
 \item{monitors}{Distinct valid JAGS node names to append to the model monitor list.}
 \item{grid, rules, min_acceptance}{Three proposal grid steps, the surrogate rule limit and the minimum per-direction adaptation acceptance.}
