@@ -140,6 +140,8 @@ test_that("a likelihood that is zero at all nodes has a zero average", {
     out <- bt_averaged_loglik(function(z, draw) cbind(-.5 * rowSums(z^2), -Inf), matrix(.3, 3, 2), loadings)
     expect_true(all(out$values[, 2] == -Inf) && all(is.finite(out$values[, 1])) && all(is.finite(out$error)))
   }
+  # zero only at the first node. The loading gives a step that resolves this likelihood.
+  expect_equal(bt_averaged_loglik(function(z, draw) -1 / z[, 1]^2, matrix(0), matrix(6))$values[1], -sqrt(2), tolerance = 1e-6)
 })
 
 test_that("averages over four effects have little bias with strong publication weights", {

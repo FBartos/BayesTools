@@ -87,6 +87,8 @@ extern "C" SEXP bt_deleted_rows(SEXP law, SEXP y, SEXP size, SEXP center, SEXP l
       double trials = 0.;
       for (std::size_t i = 0; i < n; ++i) trials += REAL(size)[i];
       trials = std::max(1., std::log(trials));
+      bool common = true;
+      for (std::size_t j = 0; j < m; ++j) common = common && !Rf_isMatrix(VECTOR_ELT(parameters, static_cast<int>(j)));
       Vec value, z, last(width), top(width + moments), before(width + moments), now(width + moments);
       for (std::size_t s = 0; s < draws; ++s) {
         const double *c = REAL(center) + n*s, *M = REAL(loading) + n*s;
@@ -95,8 +97,8 @@ extern "C" SEXP bt_deleted_rows(SEXP law, SEXP y, SEXP size, SEXP center, SEXP l
           const bool by_row = Rf_isMatrix(own_values);
           for (std::size_t i = 0; i < n; ++i) rows.x[i*(m + 1) + j + 1] = REAL(own_values)[by_row ? i + n*s : s];
         }
-        rows.update();
-        integrand.set(c, M);
+        rows.update(common);
+        integrand.set(c, M, REAL(start)[s]);
 
         // Newton steps from the start place the first node near a maximum.
         double widest = 0.;
@@ -134,21 +136,6 @@ extern "C" SEXP bt_deleted_rows(SEXP law, SEXP y, SEXP size, SEXP center, SEXP l
         }
         const double step = std::min(.84/std::sqrt(precision), .7/std::max(widest, 1e-300));
 
-        // Nodes between all possible modes are needed.
-        double low = center_node, high = center_node;
-        if (rows.several_modes()) {
-          const double bound = std::max(10., std::abs(center_node) + 5.);
-          const auto cover = [&](double x) {
-            low = std::min(low, x);
-            high = std::max(high, x);
-          };
-          cover(0.);
-          for (std::size_t i = 0; i < n; ++i) {
-            const double x = M[i] != 0. ? (rows.peak(i) - c[i])/M[i] : 0.;
-            if (std::abs(x) <= bound) cover(x);
-          }
-        }
-
         value.clear();
         z.clear();
         integrand.begin(center_node, step);
@@ -157,26 +144,44 @@ extern "C" SEXP bt_deleted_rows(SEXP law, SEXP y, SEXP size, SEXP center, SEXP l
           z.push_back(node);
           value.insert(value.end(), last.begin(), last.end());
           std::copy(last.begin(), last.end(), now.begin());
+          for (double x : last) if (std::isnan(x) || x == HUGE_VAL) throw std::domain_error("The likelihood is not representable at a node of an integral.");
           for (std::size_t k = 0; k < moments; ++k) now[width + k] = last[k + 1] + power*M[INTEGER(own)[k] - 1]*node;
         };
         integrand.side();
         evaluate(center_node, 0);
         top = now;
         const Vec first = now;
+        const bool several = rows.several_modes();
+        double extra = 0.;
+        for (std::size_t k = 0; k < moments; ++k) extra = std::max(extra, power*std::abs(M[INTEGER(own)[k] - 1]));
         for (int side = -1; side < 2; side += 2) {
           integrand.side();
           before = first;
+          std::size_t used = 0;
           for (int k = 1;; ++k) {
-            if (k > 50000) throw std::domain_error("The likelihood is too narrow for its average over an effect.");
+            if (++used > 50000) throw std::domain_error("The likelihood is too narrow for its average over an effect.");
             const double node = center_node + side*k*step;
             evaluate(node, side);
-            bool more = side < 0 ? node > low : node < high;
+            bool rising = false;
+            double room = HUGE_VAL;
             for (std::size_t j = 0; j < now.size(); ++j) {
               top[j] = std::max(top[j], now[j]);
-              more = more || now[j] > top[j] - 20. || now[j] > before[j];
+              room = std::min(room, top[j] - 20. - now[j]);
+              rising = rising || now[j] > before[j];
             }
             before = now;
-            if (!more) break;
+            if (!(room >= 0.)) continue;
+            if (!several) {
+              if (rising) continue;
+              break;
+            }
+            // All integrands are negligible. Over the distance d they rise by at most slope*d - d^2/2.
+            const double slope = integrand.rise(node, side) + extra - side*node, rest = slope*slope - 2.*room;
+            if (slope <= 0. || !(rest > 0.)) break;
+            const int skip = static_cast<int>(std::min(1e4, 2.*room/(slope + std::sqrt(rest))/step));
+            if (!skip) continue;
+            integrand.jump();
+            k += skip;
           }
         }
 
@@ -185,8 +190,7 @@ extern "C" SEXP bt_deleted_rows(SEXP law, SEXP y, SEXP size, SEXP center, SEXP l
         Vec sum(width, 0.);
         for (std::size_t q = 0; q < size_z; ++q) for (std::size_t k = 0; k < width; ++k) sum[k] += std::exp(value[q*width + k] - top[k]);
         for (std::size_t k = 0; k < count; ++k) {
-          const std::size_t i = INTEGER(own)[k] - 1;
-          REAL(VECTOR_ELT(out, 0))[k + count*s] = top[0] + std::log(sum[0]) - top[k + 1] - std::log(sum[k + 1]) + rows.rest(i);
+          REAL(VECTOR_ELT(out, 0))[k + count*s] = top[0] + std::log(sum[0]) - top[k + 1] - std::log(sum[k + 1]) + integrand.rest(k);
         }
         if (!nodes) continue;
         // Nodes that matter for any deletion, for the density of a deleted row, or for the moments of its mean, and all between them
