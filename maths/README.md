@@ -604,11 +604,61 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | [`bt::budget::independent()`](functions/bt__budget__independent.md) | Independent Student proposal for one coordinate |
 | [`bt::budget::rescale()`](functions/bt__budget__rescale.md) | Joint change of scale of coefficients and variances |
 
+## src/effect-moves.cpp
+
+| Name | Computes |
+| --- | --- |
+| [`bt::prior_density()`](functions/bt__prior_density.md) | Scalar prior factor in an effect move |
+| [`bt::slice()`](functions/bt__slice.md) | Slice update along one coordinate |
+| [`bt::leaf_variances()`](functions/bt__leaf_variances.md) | Variances along a tree of shares |
+| [`bt::tree_position()`](functions/bt__tree_position.md) | Inverse variance tree and its Jacobian |
+| [`bt::Loading::set()`](functions/bt__Loading__set.md) | Observed part of a random coefficient vector |
+| [`bt::Loading::lift()`](functions/bt__Loading__lift.md) | Minimum length change of an innovation |
+| [`bt::EffectMoves::loadings()`](functions/bt__EffectMoves__loadings.md) | Loading factors at the current scale |
+| [`bt::EffectMoves::translate()`](functions/bt__EffectMoves__translate.md) | Location coefficients given the predictor |
+| [`bt::EffectMoves::rescale()`](functions/bt__EffectMoves__rescale.md) | Log variance at fixed realized effects |
+| [`bt::EffectMoves::covariance()`](functions/bt__EffectMoves__covariance.md) | Covariance parameters at fixed effects |
+| [`bt::EffectMoves::read_pair()`](functions/bt__EffectMoves__read_pair.md) | Paired component state |
+| [`bt::EffectMoves::pair_prior()`](functions/bt__EffectMoves__pair_prior.md) | Prior of two log variances |
+| [`bt::EffectMoves::slice_pair()`](functions/bt__EffectMoves__slice_pair.md) | Three slice directions for two log variances |
+| [`bt::EffectMoves::exchange()`](functions/bt__EffectMoves__exchange.md) | Exchange of effects on the same groups |
+| [`bt::EffectMoves::transfer()`](functions/bt__EffectMoves__transfer.md) | Variance transfer between different groupings |
+| [`bt::EffectMoves::remainder()`](functions/bt__EffectMoves__remainder.md) | Proposal for directions outside a shared effect |
+| [`bt::EffectMoves::replace()`](functions/bt__EffectMoves__replace.md) | Toggle of an effect beside an included block |
+| [`bt::EffectMoves::trade()`](functions/bt__EffectMoves__trade.md) | Trade of sampled and integrated variances |
+| [`bt::EffectMoves::redraw()`](functions/bt__EffectMoves__redraw.md) | Conditional variance of an excluded component |
+| [`bt::EffectMoves::update()`](functions/bt__EffectMoves__update.md) | Sweep of joint random effect moves |
+| [`bt::ComponentSampler::update()`](functions/bt__ComponentSampler__update.md) | Marginal variance component updates |
+
 ## src/gate-dilution.cpp
 
 | Name | Computes |
 | --- | --- |
 | [`Orthogonal::sum()`](functions/Orthogonal__sum.md) | Log determinant contributed by a group of terms |
+
+## src/gaussian-average.cpp
+
+| Name | Computes |
+| --- | --- |
+| [`bt::tail()`](functions/bt__tail.md) | Normal integral over a positive slope |
+| [`bt::positive()`](functions/bt__positive.md) | Positive conditional normal draw |
+| [`bt::Cell::backsolve()`](functions/bt__Cell__backsolve.md) | Triangular solve for a gate pattern |
+| [`bt::GaussianAverage::refresh()`](functions/bt__GaussianAverage__refresh.md) | Row variances for diagonal random effects |
+| [`bt::GaussianAverage::share()`](functions/bt__GaussianAverage__share.md) | Which component receives the share |
+| [`bt::GaussianAverage::integrate()`](functions/bt__GaussianAverage__integrate.md) | Marginal rows after eliminating group effects |
+| [`bt::GaussianAverage::row_quadratic()`](functions/bt__GaussianAverage__row_quadratic.md) | Sufficient statistics of the transformed rows |
+| [`bt::GaussianAverage::loading()`](functions/bt__GaussianAverage__loading.md) | Random coefficient loadings |
+| [`bt::GaussianAverage::cells()`](functions/bt__GaussianAverage__cells.md) | Integrated regression scores for the Gaussian branches |
+| [`bt::GaussianAverage::choose()`](functions/bt__GaussianAverage__choose.md) | Masses of labels and gate patterns |
+| [`bt::GaussianAverage::draw()`](functions/bt__GaussianAverage__draw.md) | Sampling a Gaussian branch and mask |
+| [`bt::GaussianAverage::coefficients()`](functions/bt__GaussianAverage__coefficients.md) | Conditional coefficients of a Gaussian mixture cell |
+| [`bt::GaussianAverage::scales()`](functions/bt__GaussianAverage__scales.md) | Conditional SD, share and correlation |
+| [`bt::GaussianAverage::restore()`](functions/bt__GaussianAverage__restore.md) | Reverse draw of group innovations |
+| [`bt::GaussianAverage::full()`](functions/bt__GaussianAverage__full.md) | Conditional likelihood on declared rows |
+| [`bt::GaussianAverage::evaluate()`](functions/bt__GaussianAverage__evaluate.md) | Density correction for the sampled component |
+| [`bt::GaussianAverage::scale()`](functions/bt__GaussianAverage__scale.md) | Effective SD multiplier |
+| [`bt::GaussianAverage::propose()`](functions/bt__GaussianAverage__propose.md) | Trading a sampled component against the total SD |
+| [`bt::GaussianAverage::update()`](functions/bt__GaussianAverage__update.md) | Joint update of Gaussian mixture branches |
 
 ## src/gaussian-nodes.cpp
 
@@ -649,6 +699,17 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | --- | --- |
 | [`Likelihood::evaluate()`](functions/Likelihood__evaluate.md) | Observed likelihood of a private JAGS graph |
 
+## src/joint_gates.h
+
+| Name | Computes |
+| --- | --- |
+| [`bt::JointGates::directions()`](functions/bt__JointGates__directions.md) | Compensating directions for the group intercepts |
+| [`bt::JointGates::row()`](functions/bt__JointGates__row.md) | Local derivatives of a selected normal observation |
+| [`bt::JointGates::condition()`](functions/bt__JointGates__condition.md) | Probability of a location mask in the proposal |
+| [`bt::JointGates::solve()`](functions/bt__JointGates__solve.md) | Normal proposal conditional on a gate mask |
+| [`bt::JointGates::propose()`](functions/bt__JointGates__propose.md) | Joint Metropolis move for location gates and group intercepts |
+| [`bt::JointGates::update()`](functions/bt__JointGates__update.md) | Selection labels for the location move |
+
 ## src/latent_rows.h
 
 | Name | Computes |
@@ -675,6 +736,25 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | Name | Computes |
 | --- | --- |
 | [`bt::log_gamma::Mixture::draw()`](functions/bt__log_gamma__Mixture__draw.md) | Normal component of a negative log gamma error |
+
+## src/mode-jumps.cpp
+
+| Name | Computes |
+| --- | --- |
+| [`bt::Normal::set()`](functions/bt__Normal__set.md) | Normal proposal with a precision factor |
+| [`bt::ModeJumps::self_contained()`](functions/bt__ModeJumps__self_contained.md) | Closure of a jump proposal |
+| [`bt::ModeJumps::to_unbounded()`](functions/bt__ModeJumps__to_unbounded.md) | Unbounded coordinates of active parameters |
+| [`bt::ModeJumps::jacobian()`](functions/bt__ModeJumps__jacobian.md) | Jacobian of a jump coordinate |
+| [`bt::ModeJumps::conditional()`](functions/bt__ModeJumps__conditional.md) | Conditional mode of a study innovation |
+| [`bt::ModeJumps::innovation_proposal()`](functions/bt__ModeJumps__innovation_proposal.md) | Joint proposal of the study innovations |
+| [`bt::ModeJumps::endpoint()`](functions/bt__ModeJumps__endpoint.md) | Target corrected for a conditional proposal |
+| [`bt::ModeJumps::evaluate()`](functions/bt__ModeJumps__evaluate.md) | Graph density of active jump parameters |
+| [`bt::ModeJumps::proposal()`](functions/bt__ModeJumps__proposal.md) | Mixture density of global parameters |
+| [`bt::ModeJumps::fit()`](functions/bt__ModeJumps__fit.md) | Normal approximation within a cell |
+| [`bt::ModeJumps::condition()`](functions/bt__ModeJumps__condition.md) | Conditional approximation for a closed gate |
+| [`bt::ModeJumps::set_others()`](functions/bt__ModeJumps__set_others.md) | Marginal approximation beside prior draws |
+| [`bt::ModeJumps::build()`](functions/bt__ModeJumps__build.md) | Proposal probabilities of the cells |
+| [`bt::ModeJumps::update()`](functions/bt__ModeJumps__update.md) | Acceptance of a model jump |
 
 ## src/nested_intercepts.h
 

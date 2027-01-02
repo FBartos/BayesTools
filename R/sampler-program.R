@@ -361,9 +361,23 @@
 # A switch is an indicator or a branch label. A parameter without a switch, or
 # without the levels that keep it in the model, belongs to all models. A positive
 # parameter is sometimes drawn from its prior, so an improper one prevents jumps.
-.jump_plan <- function(nodes, sites, claimed, model) {
-  if (!is.character(nodes) || !.valid_ids(nodes) || !all(nodes %in% names(sites))) {
+# Innovations of clusters have their own proposal and are kept apart.
+.jump_plan <- function(jumps, sites, claimed, model) {
+  nodes <- if (is.list(jumps)) jumps[["nodes"]] else jumps
+  if (!.valid_ids(nodes) || !all(nodes %in% names(sites))) {
     .model_stop("Jumps need distinct declared sites.")
+  }
+  cluster <- NULL
+  if (is.list(jumps)) {
+    cluster <- jumps[["cluster"]]
+    if (!is.list(cluster)) .model_stop("Clustered jumps need a cluster declaration.")
+    z <- cluster[["innovations"]]
+    if (!length(z) || !.valid_ids(z) || !all(z %in% names(sites)) || any(z %in% nodes) ||
+        !all(vapply(sites[z], function(s) identical(s$role, "innovation"), TRUE)) ||
+        !is.character(cluster$branch) || length(cluster$branch) != 1L || !cluster$branch %in% nodes ||
+        !identical(sites[[cluster$branch]]$role, "branch")) {
+      .model_stop("Clustered jumps need a branch and distinct declared innovations outside the fitted parameters.")
+    }
   }
   sites <- sites[nodes]
   finite <- vapply(sites, function(site) site$role %in% c("indicator", "branch"), logical(1))
@@ -382,9 +396,11 @@
   }
   improper <- Filter(function(law) .law_improper(law) && law$lower > -Inf, c(model$priors, model$auxiliary))
   if (any(model$bindings[names(improper)] %in% nodes)) return(NULL)
-  list(switches = switches, nodes = names(sites), owners = owners,
-       scales = vapply(sites, function(site) as.numeric(site$scale), 0, USE.NAMES = FALSE),
-       levels = unname(lapply(sites, function(site) as.integer(site$active))))
+  plan <- list(switches = switches, nodes = names(sites), owners = owners,
+               scales = vapply(sites, function(site) as.numeric(site$scale), 0, USE.NAMES = FALSE),
+               levels = unname(lapply(sites, function(site) as.integer(site$active))))
+  plan$cluster <- cluster
+  plan
 }
 
 # Known variances and the column of a slope let the joint Gaussian sampler
@@ -446,6 +462,32 @@
   }
 }
 
+# Resolve the location block against the compiled design and sites.
+# Match each fitted column to its slab and switch, then append the sampled innovations.
+.joint_gate_plan <- function(plan, model, sites) {
+  if (!is.list(plan) || !is.list(plan$location)) .model_stop("Supply a joint gate declaration.")
+  g <- plan$location
+  p <- length(g$ids)
+  if (p < 1L || p > 5L || !identical(g$ids, model$design$ids) ||
+      !identical(g$group, seq_len(p)) || !is.null(model$gate_prior) ||
+      !identical(g$groups, unname(model$groups[g$ids])) || !.valid_ids(g$groups) ||
+      !.valid_ids(g$nodes) || !all(g$nodes %in% names(sites)) || length(g$nodes) != p ||
+      !isTRUE(all(g$mean == 0)) || !isTRUE(all(model$inclusion[g$groups] == .5))) {
+    .model_stop("Joint gates need one independent, equally likely switch per centred normal coefficient.")
+  }
+  gates <- unname(unlist(model$gates[g$groups], use.names = FALSE))
+  if (!length(plan$innovations) || !.valid_ids(c(g$nodes, gates, plan$innovations)) ||
+      !identical(model$data$X, unname(model$design$matrix)) ||
+      length(plan$y) != nrow(model$data$X) || length(plan$se) != length(plan$y)) {
+    .model_stop("Joint gates need the compiled design, one row per outcome and distinct innovations.")
+  }
+  .check_gaussian_model(g, c(g$nodes, gates), sites, model)
+  plan$nodes <- c(g$nodes, gates, plan$innovations)
+  plan$X <- as.numeric(model$design$matrix)
+  plan$location <- plan$innovations <- NULL
+  plan
+}
+
 # Bind the declared groups and sites to the unchanged model graph.
 # Kernel::update() applies the requested likelihood correction.
 bt_sampler_program <- function(model, groups, sites, gaussian = NULL, orbit = NULL, reduced = NULL,
@@ -453,7 +495,7 @@ bt_sampler_program <- function(model, groups, sites, gaussian = NULL, orbit = NU
                                inactive_likelihood_invariant = FALSE,
                                branches = 0L, grid = c(0, 0, 0),
                                rules = 3L, min_acceptance = 0, effects = NULL,
-                               jumps = NULL) {
+                               jumps = NULL, average = NULL, joint_gates = NULL) {
   if (!inherits(model, "bt_model") || length(model$sampler_plan)) {
     .model_stop("Supply an unmarked model.")
   }
@@ -671,6 +713,8 @@ bt_sampler_program <- function(model, groups, sites, gaussian = NULL, orbit = NU
     effects = if (!is.null(effects)) .effect_plan(effects, model),
     jumps = if (!is.null(jumps)) .jump_plan(jumps, sites, claimed, model)
   )
+  if (!is.null(average)) fields$sampler_plan_spec$average <- .gaussian_average_plan(average, model, sites, branches)
+  if (!is.null(joint_gates)) fields$sampler_plan_spec$joint_gates <- .joint_gate_plan(joint_gates, model, sites)
   bt_record("bt_model", fields)
 }
 

@@ -1,4 +1,4 @@
-# BayesTools 1.0.0.9026
+# BayesTools 1.0.0.9029
 
 - Refit analyses with the matching BayesTools and RoBMA releases.
 - Allow domain packages to correct sampler proposals with auxiliary draws.
@@ -18,6 +18,8 @@
 - `random_new_levels()` and the argument `new_levels` of `prior_random()` and `random_block()` are removed.
 - Evaluate exact prior densities and probabilities for random-share ordered-level contrasts.
 - Fit Gaussian mixed models with integrated group effects using `bt_gaussian()`.
+- Declare a joint update of the Gaussian branches of a mixture with sampled group effects in `bt_sampler_program()`.
+- Propose inclusion indicators and coefficients jointly with sampled random intercepts in `bt_sampler_program()`.
 - Fit random effects of related groups and of several memberships by the `members` of a random term in `bt_gaussian()`, `bt_latent_gaussian()` and `bt_rows()`.
 - Estimate posterior densities of regression coefficients with the other coefficients and group effects integrated using `bt_gaussian_ordinate()`, and posterior inclusion odds using `bt_gaussian_inclusion()`.
 - Sample logistic, probit, Poisson, negative binomial and Student-t mixed models with integrated group effects using `bt_latent_gaussian()`.
@@ -66,6 +68,7 @@
 - Estimate the density of posterior draws at a point with `bt_draws_log_density()` and its ratio to the exact prior density with `bt_density_ratio()`.
 - Add the `betaprime` prior distribution.
 - Select gated, factor, indicator and R-squared budget samplers when fitting a declared model.
+- Propose a model and its cluster effects together with `bt_sampler_program()`.
 - Add `bt_model_add_monitors()`, `bt_reflect_kde()`, `bt_beta_product_log_pdf()`, `bt_ordinate_plan()`, and shared quadrature/boundary helpers, and expose a versioned C++20 native API (`BayesTools_api.h`) for downstream packages.
 
 - Evaluate bridge evidence directly from continuous posterior draws with a full log density.
