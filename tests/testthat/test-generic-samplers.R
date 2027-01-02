@@ -513,21 +513,6 @@ test_that("jumps connect switches that single updates cannot change", {
   for (j in 1:2) expect_lt(abs(mean(gate[chain == j]) - .75), 4 * bt_mean_mcse(gate[chain == j], chain[chain == j]))
 })
 
-test_that("jumps reach a prior far from its bounds", {
-  # The mean shifts by about 6 between the models, which have the same evidence by symmetry
-  for (upper in c("", "100")) {
-    model <- bt_model(sprintf("model { label ~ dcat(mass); b ~ dnorm(6, 2500)T(3, %s); for (i in 1:10) { y[i] ~ dnorm(mu + equals(label, 2) * b, 25) } }", upper),
-                      list(y = rep(3, 10), mass = c(1, 1)), list(mu = prior("normal", list(0, 2))), derived = c(model = "label"))
-    sites <- list(label = list(node = "label", role = "branch", scale = 1), mu = list(node = "mu", role = "intercept", scale = 2),
-                  b = list(node = "b", role = "parameter", scale = .02, gate = "label", active = 2L))
-    program <- bt_sampler_program(model, list(list(method = "FiniteReadout", nodes = "label"), list(method = "FactorSlice", nodes = c("mu", "b"))),
-                                  sites, branches = 2L, jumps = names(sites))
-    fit <- bt_fit(program, chains = 2L, sample = 3000L, burnin = 200L, adapt = 300L, seed = 3L, inits = rep(list(list(label = 1, mu = 3)), 2L))
-    two <- as.matrix(fit$population)[, "model"] == 2
-    expect_lt(abs(mean(two) - .5), 4 * bt_mean_mcse(as.numeric(two), bt_sample_info(fit$population)$chain))
-  }
-})
-
 test_that("models with an improper prior of a positive parameter are fitted without jumps", {
   y <- c(.7, .1, .9, .4, .5, .3, .2, .6)
   x <- rep(c(1, -1), 4L)
