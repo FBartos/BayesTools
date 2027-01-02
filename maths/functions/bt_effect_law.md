@@ -1,0 +1,55 @@
+<!-- Generated from the code by maths-pages.R. Edit the block above the function. -->
+# Normal law of shared effects given a likelihood
+
+Places the nodes of [`bt_averaged_loglik()`](bt_averaged_loglik.md) for several effects.
+
+| | |
+| --- | --- |
+| Function | `bt_effect_law()` in [R/effect-law.R](../../R/effect-law.R) |
+| Refers to | [`bt_averaged_loglik()`](bt_averaged_loglik.md) |
+| Referred to by | none |
+| Name also occurs in | `src/effect-law.cpp`, `src/jags-target.cpp` |
+
+## Model and estimand of the normal law
+
+At each draw let $`z\sim N(0,I_r)`$. The rows have the locations $`x_j=m_j^\top z`$ and the joint log likelihood
+$`l(x)=l_0(x)+f(x)`$. The normal part $`l_0`$ has independent rows $`r_i\sim N(w_i^\top z,1)`$ with powers $`p_i`$, and can be
+empty. The result is a normal law $`N(c,P^{-1})`$ near the law of $`z`$ with density proportional to $`\varphi(z)e^{l(x)}`$.
+It only places nodes and is not an estimate.
+
+## Derivation
+
+**Step 1.** Approximate $`f`$ by $`\sum_j(\nu_jx_j-\lambda_jx_j^2/2)`$. Then
+
+```math
+P=I+\sum_ip_iw_iw_i^\top+\sum_j\lambda_jm_jm_j^\top,\qquad Pc=\sum_ip_iw_ir_i+\sum_j\nu_jm_j,
+```
+
+and $`x_j`$ has the mean $`t_j=m_j^\top c`$ and variance $`v_j=m_j^\top P^{-1}m_j`$ (`bt_effect_law` in C++).
+
+**Step 2.** Expectation propagation: replace the term of row $`j`$ by $`f`$ along $`x_j`$, with the other locations at their means, which is
+`ratio(mean, step)`. Five Gauss-Hermite nodes of $`N(t_j,v_j)`$ give the mean $`t_j'`$ and variance $`v_j'`$ of this law. The new
+term has the same moments,
+
+```math
+\lambda_j\leftarrow\lambda_j+1/v_j'-1/v_j,\qquad\nu_j\leftarrow\nu_j+t_j'/v_j'-t_j/v_j.
+```
+
+All rows are updated at once, `passes` times.
+
+**Step 3.** If $`P`$ is not positive definite the terms are halved, and dropped after three times.
+
+**Step 4.** $`P-I=LL^\top`$ gives $`r`$ rows with the loadings $`L^\top`$ and the residuals $`L^{-1}Pc`$, for which
+[`bt_averaged_loglik()`](bt_averaged_loglik.md) has the same $`P`$ and $`c`$. Pivots below $`10^{-4}`$ are replaced.
+
+## What must not change
+
+An average over the effects must not depend on this law apart from its numerical error.
+
+## Decisions
+
+`2027-01-01-loo-averages-over-effects`
+
+## Checks
+
+`tests/testthat/test-averaged-loglik.R`

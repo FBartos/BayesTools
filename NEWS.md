@@ -12,7 +12,7 @@
 - Export `contr.orthonormal()`, `contr.meandif()`, `contr.independent()`, `contr.cumulative()`, and `contr.monotonic()` contrast helpers.
 - Declare the improper Jeffreys priors of a location, a scale and the shape of a gamma variable using `prior_jeffreys()`.
 - Match the groups of new data to the fitted groups using `bt_match_groups()`, which warns about labels that the fitted data do not have.
-- Average likelihoods over normal random effects using `bt_averaged_loglik()`.
+- Average likelihoods over any number of normal random effects using `bt_averaged_loglik()` and `bt_effect_law()`.
 - Score observations given the others that share a normal effect using `bt_deleted_loglik()`.
 - Return the factor levels of a design at new data using `bt_design_levels()`.
 - `random_new_levels()` and the argument `new_levels` of `prior_random()` and `random_block()` are removed.

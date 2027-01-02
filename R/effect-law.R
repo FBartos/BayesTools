@@ -1,0 +1,121 @@
+# Normal approximations to the law of effects given the likelihood of their rows.
+# MODEL AND ESTIMAND: ask the maintainer before changing them.
+# Record the decision in BayesToolsVerse (.agents/decisions/).
+#' Normal law of shared effects given a likelihood
+#'
+#' Places the nodes of `bt_averaged_loglik()` for several effects.
+#'
+#' @section Model and estimand of the normal law:
+#' At each draw let \eqn{z\sim N(0,I_r)}. The rows have the locations \eqn{x_j=m_j^\top z} and the joint log likelihood
+#' \eqn{l(x)=l_0(x)+f(x)}. The normal part \eqn{l_0} has independent rows \eqn{r_i\sim N(w_i^\top z,1)} with powers \eqn{p_i}, and can be
+#' empty. The result is a normal law \eqn{N(c,P^{-1})} near the law of \eqn{z} with density proportional to \eqn{\varphi(z)e^{l(x)}}.
+#' It only places nodes and is not an estimate.
+#'
+#' @section Derivation:
+#' 1. Approximate \eqn{f} by \eqn{\sum_j(\nu_jx_j-\lambda_jx_j^2/2)}. Then
+#'    \deqn{P=I+\sum_ip_iw_iw_i^\top+\sum_j\lambda_jm_jm_j^\top,\qquad Pc=\sum_ip_iw_ir_i+\sum_j\nu_jm_j,}
+#'    and \eqn{x_j} has the mean \eqn{t_j=m_j^\top c} and variance \eqn{v_j=m_j^\top P^{-1}m_j} (`bt_effect_law` in C++).
+#' 2. Expectation propagation: replace the term of row \eqn{j} by \eqn{f} along \eqn{x_j}, with the other locations at their means, which is
+#'    `ratio(mean, step)`. Five Gauss-Hermite nodes of \eqn{N(t_j,v_j)} give the mean \eqn{t_j'} and variance \eqn{v_j'} of this law. The new
+#'    term has the same moments,
+#'    \deqn{\lambda_j\leftarrow\lambda_j+1/v_j'-1/v_j,\qquad\nu_j\leftarrow\nu_j+t_j'/v_j'-t_j/v_j.}
+#'    All rows are updated at once, `passes` times.
+#' 3. If \eqn{P} is not positive definite the terms are halved, and dropped after three times.
+#' 4. \eqn{P-I=LL^\top} gives \eqn{r} rows with the loadings \eqn{L^\top} and the residuals \eqn{L^{-1}Pc}, for which
+#'    `bt_averaged_loglik()` has the same \eqn{P} and \eqn{c}. Pivots below \eqn{10^{-4}} are replaced.
+#'
+#' @section What must not change:
+#' An average over the effects must not depend on this law apart from its numerical error.
+#'
+#' @section Decisions:
+#' `2027-01-01-loo-averages-over-effects`
+#'
+#' @section Checks:
+#' `tests/testthat/test-averaged-loglik.R`
+#'
+#' @param ratio,loadings,residual,rows,weights,passes Arguments of `bt_effect_law()`.
+#' @return Residuals and loadings of the rows.
+#' @name bt_effect_law
+#' @noRd
+NULL
+
+#' Normal law of effects given a likelihood
+#'
+#' Approximate the likelihood of rows with shared normal effects by a normal one, to place the nodes of
+#' [bt_averaged_loglik()]. Use it for several effects if the likelihood is not normal.
+#'
+#' @param ratio A function of `mean` and `step`, both matrices of draws by rows. It returns such a matrix with the log-likelihood
+#'   of all rows if the location of this row is `mean + step` and the locations of the others are `mean`. Leave out the
+#'   normal part in `residual` and `rows`. Terms that do not depend on `step` can be omitted.
+#' @param loadings An array of draws by rows by effects: the change of the location of a row with an effect.
+#' @param residual,rows,weights The normal part of the likelihood as independent rows with unit variance: matrix of
+#'   outcomes minus their means without the effects, an array with their loadings, and their powers. They can have another number of rows.
+#'   `NULL` if there is no normal part.
+#' @param passes The number of updates.
+#'
+#' @returns A list with `residual` and `loadings` for [bt_averaged_loglik()].
+#' @seealso [bt_averaged_loglik()]
+#' @examples
+#' # Counts of six rows that share three effects
+#' y <- c(2, 0, 4, 1, 3, 2)
+#' loadings <- array(.5 * diag(3)[rep(1:3, 2), ], c(1, 6, 3))
+#' law <- bt_effect_law(function(mean, step) {
+#'   y * (mean + step) - exp(mean + step)
+#' }, loadings)
+#' bt_averaged_loglik(function(z, draw) {
+#'   dpois(y, exp(z %*% t(loadings[1, , ])), log = TRUE) |> matrix(ncol = 6) |> rowSums()
+#' }, law$residual, law$loadings)$values
+bt_effect_law <- function(ratio, loadings, residual = NULL, rows = NULL, weights = NULL, passes = 4L) {
+  if (!is.function(ratio)) .model_stop("Supply 'ratio' as a function of the means and steps.")
+  size <- dim(loadings)
+  if (!is.numeric(loadings) || length(size) != 3L || any(size == 0L) || any(!is.finite(loadings))) {
+    .model_stop("Supply 'loadings' as an array of draws by rows by effects.")
+  }
+  if (is.null(residual) != is.null(rows)) .model_stop("Supply 'residual' and 'rows' together.")
+  if (is.null(residual)) {
+    residual <- matrix(0, size[1L], 0L)
+    rows <- array(0, c(size[1L], 0L, size[3L]))
+  }
+  if (!is.matrix(residual) || nrow(residual) != size[1L] || !is.numeric(rows) || !identical(dim(rows), c(dim(residual), size[3L])) || any(!is.finite(residual)) ||
+      any(!is.finite(rows))) {
+    .model_stop("Supply 'residual' as a matrix of draws by rows and 'rows' as an array of their loadings.")
+  }
+  if (is.null(weights)) weights <- rep(1, ncol(residual))
+  if (!is.numeric(weights) || length(weights) != ncol(residual) || any(!is.finite(weights) | weights < 0)) .model_stop("Supply one nonnegative weight per row.")
+  storage.mode(loadings) <- storage.mode(residual) <- storage.mode(rows) <- storage.mode(weights) <- "double"
+  # Gauss-Hermite nodes of the standard normal and the logarithms of their weights
+  nodes <- c(0, sqrt(5 - sqrt(10)) * c(-1, 1), sqrt(5 + sqrt(10)) * c(-1, 1))
+  log_weight <- log(c(8 / 15, rep((7 + 2 * sqrt(10)) / 60, 2L), rep((7 - 2 * sqrt(10)) / 60, 2L)))
+  lambda <- nu <- matrix(0, size[1L], size[2L])
+  law <- function(summary) .Call(C_bt_effect_law, rows, residual, weights, loadings, lambda, nu, summary)
+  for (pass in seq_len(passes)) {
+    state <- law(FALSE)
+    mean <- state[[1L]]
+    variance <- state[[2L]]
+    sd <- sqrt(variance)
+    lambda <- lambda * state[[3L]]
+    nu <- nu * state[[3L]]
+    terms <- lapply(seq_along(nodes), function(k) {
+      step <- nodes[k] * sd
+      value <- ratio(mean, step)
+      if (!is.numeric(value) || length(value) != length(step)) .model_stop("'ratio' needs one value per draw and row.")
+      value - nu * step + lambda * (mean * step + .5 * step^2) + log_weight[k]
+    })
+    largest <- do.call(pmax, terms)
+    total <- first <- second <- 0
+    for (k in seq_along(nodes)) {
+      weight <- exp(terms[[k]] - largest)
+      total <- total + weight
+      first <- first + weight * nodes[k]
+      second <- second + weight * nodes[k]^2
+    }
+    first <- first / total
+    # relative to the variance
+    spread <- pmax(second / total - first^2, .01)
+    use <- variance > 1e-12 & is.finite(first) & is.finite(spread)
+    lambda[use] <- lambda[use] + ((1 / spread - 1) / variance)[use]
+    nu[use] <- nu[use] + ((mean + sd * first) / (spread * variance) - mean / variance)[use]
+  }
+  state <- law(TRUE)
+  list(residual = state[[1L]], loadings = state[[2L]])
+}

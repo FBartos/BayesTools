@@ -136,6 +136,12 @@ It lists R functions whose bodies or defaults contain the symbol or exact string
 | [`bt_reference_zero()`](functions/bt_reference_zero.md) | Reference effects fixed by missing terms |
 | [`bt_original_design()`](functions/bt_original_design.md) | Completion of the original predictor basis |
 
+## R/effect-law.R
+
+| Name | Computes |
+| --- | --- |
+| [`bt_effect_law()`](functions/bt_effect_law.md) | Normal law of shared effects given a likelihood |
+
 ## R/evidence.R
 
 | Name | Computes |

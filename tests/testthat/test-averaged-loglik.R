@@ -170,3 +170,77 @@ test_that("averages over four effects have little bias with strong publication w
   expect_lt(abs(mean(out$values) - exact), .006)
   expect_lt(sqrt(mean((out$values - exact)^2)), .03)
 })
+
+test_that("averages over many effects follow the publication weights", {
+  # A common effect and one effect for each of 30 groups with three rows. Nested integrals over one effect give the reference.
+  set.seed(3)
+  groups <- 30L
+  group <- rep(seq_len(groups), each = 3L)
+  k <- length(group)
+  se <- stats::runif(k, .08, .2)
+  cut <- se * stats::qnorm(.95)
+  sd <- sqrt(se^2 + .05^2)
+  y <- .1 + .15 * stats::rnorm(1) + .25 * stats::rnorm(groups)[group] + stats::rnorm(k, 0, sd)
+  hidden <- which(y < cut & stats::runif(k) > .05)
+  y[hidden] <- cut[hidden] + stats::rexp(length(hidden), 15)
+  rows <- function(mean) {
+    each <- rep(seq_len(k), each = nrow(mean))
+    matrix(-log(.05 + .95 * stats::pnorm((mean - cut[each]) / sd[each])), nrow(mean))
+  }
+  normal <- function(mean) matrix(stats::dnorm(rep(y, each = nrow(mean)), mean, rep(sd, each = nrow(mean)), log = TRUE), nrow(mean))
+  z <- seq(-8, 8, .1)
+  log_sum <- function(l) max(l) + log(sum(exp(l - max(l))) * .1)
+  exact <- log_sum(stats::dnorm(z, log = TRUE) + vapply(z, function(a) {
+    l <- .1 + .15 * a + .25 * matrix(z, length(z), k)
+    l <- rows(l) + normal(l)
+    sum(vapply(seq_len(groups), function(g) log_sum(rowSums(l[, group == g]) + stats::dnorm(z, log = TRUE)), 0))
+  }, 0))
+  W <- cbind(.15, .25 * diag(groups)[group, ])
+  n <- 40L
+  loadings <- array(rep(W, each = n), c(n, k, groups + 1L))
+  residual <- matrix((y - .1) / sd, n, k, byrow = TRUE)
+  scaled <- array(rep(W / sd, each = n), dim(loadings))
+  calls <- 0
+  law <- bt_effect_law(function(mean, step) {
+    calls <<- calls + 1
+    rows(.1 + mean + step)
+  }, loadings, residual, scaled)
+  expect_equal(calls, 20)
+  expect_identical(dim(law$loadings), c(n, groups + 1L, groups + 1L))
+  nodes <- 0
+  out <- bt_averaged_loglik(function(z, draw) {
+    nodes <<- nodes + length(draw)
+    mean <- .1 + tcrossprod(z, W)
+    rowSums(rows(mean) + normal(mean))
+  }, law$residual, law$loadings)
+  expect_lt(abs(mean(out$values) - exact), .015)
+  expect_lt(sqrt(mean((out$values - exact)^2)), .04)
+  expect_lt(nodes / n, 1000)
+})
+
+test_that("the normal law of effects needs no normal part and has the moments of the likelihood", {
+  # Counts of independent groups, so that one-dimensional integrals give the moments
+  y <- c(0, 3, 9)
+  size <- .8
+  loadings <- array(rep(size * diag(3), each = 2), c(2, 3, 3))
+  law <- bt_effect_law(function(mean, step) matrix(y, 2, 3, byrow = TRUE) * step - exp(mean + step), loadings)
+  P <- diag(3) + crossprod(law$loadings[1, , ])
+  center <- solve(P, crossprod(law$loadings[1, , ], law$residual[1, ]))
+  z <- seq(-8, 8, .01)
+  for (j in 1:3) {
+    weight <- stats::dnorm(z) * stats::dpois(y[j], exp(size * z))
+    mean <- sum(z * weight) / sum(weight)
+    expect_equal(center[j], mean, tolerance = .01)
+    expect_equal(solve(P)[j, j], sum((z - mean)^2 * weight) / sum(weight), tolerance = .02)
+  }
+  # A likelihood that is wider than the prior can only shrink its terms.
+  wide <- bt_effect_law(function(mean, step) .6 * (mean + step)^2, array(1, c(2, 1, 2)))
+  expect_true(all(is.finite(unlist(wide))))
+  # Effects without any row
+  none <- bt_effect_law(function(mean, step) 0 * step, array(0, c(2, 1, 2)))
+  expect_identical(none, list(residual = matrix(0, 2, 2), loadings = array(0, c(2, 2, 2))))
+  expect_error(bt_effect_law(1, loadings), "function", class = "bt_invalid_model")
+  expect_error(bt_effect_law(function(mean, step) step, matrix(1)), "array", class = "bt_invalid_model")
+  expect_error(bt_effect_law(function(mean, step) step, loadings, matrix(0, 2, 1)), "together", class = "bt_invalid_model")
+  expect_error(bt_effect_law(function(mean, step) 1, loadings), "one value per draw and row", class = "bt_invalid_model")
+})
