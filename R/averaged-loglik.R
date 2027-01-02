@@ -25,7 +25,7 @@
 #'    \eqn{z=c+Lu}, where \eqn{LL^\top=P^{-1}} at first, `.lattice_average()` averages importance ratios.
 #'    The nodes come from a mixture of normal laws \eqn{q_m=N(c_m,s_m^2L_mL_m^\top)} with shares \eqn{\pi_m} of the nodes, and the ratios use its density,
 #'    \deqn{e^{l_s(z_t)}\varphi(z_t)\Big/\sum_m\pi_mq_m(z_t).}
-#'    The working model of each column of `weights` has \eqn{n} nodes, 64 at first for one column. Its copy with \eqn{s^2=1+3/\sqrt r} has \eqn{n/4}, because
+#'    The working model of each column of `weights` has \eqn{n} nodes, at first 64, or 128 for more than ten effects, for one column. Its copy with \eqn{s^2=1+3/\sqrt r} has \eqn{n/4}, because
 #'    likelihoods with publication weights can have wider tails, and the averages would then be too small by more than their standard error shows.
 #'    The variance of the log ratio of these two laws does not grow with \eqn{r}. The distribution \eqn{N(0,I)} of the effects also has \eqn{n/4} nodes, so
 #'    that the ratios stay bounded for a bounded likelihood. The probabilities of \eqn{u_t} are the fractional parts of \eqn{t\sqrt{p_j}} with primes \eqn{p_j},
@@ -33,7 +33,7 @@
 #'    \eqn{c+sLu} comes with \eqn{c-sLu}, which cancels the odd terms around the center of a law.
 #'    The densities \eqn{q_m} have integral one. `.lattice_controls()` regresses the ratios on \eqn{q_m(z_t)/\sum_l\pi_lq_l(z_t)-1}, which have
 #'    mean zero, so that the average of a normal likelihood with the law \eqn{q_m} is exact. The values without the regression are used if their error is smaller.
-#'    Eight interleaved parts of the nodes give the standard error. Draws with an error above .03 get 256, 1024, 2048 and 4096 nodes.
+#'    Eight interleaved parts of the nodes give the standard error. Draws with an error above .03 get 256 or 512, and then 1024, 2048 and 4096 nodes.
 #'    Before that, a law with few effective nodes gets the weighted moments of the nodes for its likelihood.
 #'
 #' @section What must not change:
@@ -297,9 +297,10 @@ bt_averaged_loglik <- function(log_lik, residual, loadings, weights = NULL) {
   x - floor(x)
 }
 
-.lattice_average <- function(log_lik, laws, nodes = c(64L, 256L, 1024L, 2048L, 4096L), tolerance = .03) {
+.lattice_average <- function(log_lik, laws, tolerance = .03) {
   n <- nrow(laws[[1L]]$center)
   r <- ncol(laws[[1L]]$center)
+  nodes <- c(if (r > 10L) c(128L, 512L) else c(64L, 256L), 1024L, 2048L, 4096L)
   slope <- sqrt(.first_primes(r))
   wide <- sqrt(1 + 3 / sqrt(r))
   draw <- seq_len(n)

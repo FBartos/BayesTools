@@ -48,7 +48,7 @@ The nodes come from a mixture of normal laws $`q_m=N(c_m,s_m^2L_mL_m^\top)`$ wit
 e^{l_s(z_t)}\varphi(z_t)\Big/\sum_m\pi_mq_m(z_t).
 ```
 
-The working model of each column of `weights` has $`n`$ nodes, 64 at first for one column. Its copy with $`s^2=1+3/\sqrt r`$ has $`n/4`$, because
+The working model of each column of `weights` has $`n`$ nodes, at first 64, or 128 for more than ten effects, for one column. Its copy with $`s^2=1+3/\sqrt r`$ has $`n/4`$, because
 likelihoods with publication weights can have wider tails, and the averages would then be too small by more than their standard error shows.
 The variance of the log ratio of these two laws does not grow with $`r`$. The distribution $`N(0,I)`$ of the effects also has $`n/4`$ nodes, so
 that the ratios stay bounded for a bounded likelihood. The probabilities of $`u_t`$ are the fractional parts of $`t\sqrt{p_j}`$ with primes $`p_j`$,
@@ -56,7 +56,7 @@ with an irregular shift for each draw, law and number of nodes (`.lattice_shift(
 $`c+sLu`$ comes with $`c-sLu`$, which cancels the odd terms around the center of a law.
 The densities $`q_m`$ have integral one. `.lattice_controls()` regresses the ratios on $`q_m(z_t)/\sum_l\pi_lq_l(z_t)-1`$, which have
 mean zero, so that the average of a normal likelihood with the law $`q_m`$ is exact. The values without the regression are used if their error is smaller.
-Eight interleaved parts of the nodes give the standard error. Draws with an error above .03 get 256, 1024, 2048 and 4096 nodes.
+Eight interleaved parts of the nodes give the standard error. Draws with an error above .03 get 256 or 512, and then 1024, 2048 and 4096 nodes.
 Before that, a law with few effective nodes gets the weighted moments of the nodes for its likelihood.
 
 ## What must not change
