@@ -486,17 +486,32 @@ test_that("models whose priors depend on other parameters are fitted without jum
   evidence <- c(stats::dnorm(2, 2, .5), 6 * stats::integrate(function(x) stats::dnorm(2, x^2, .5) * stats::dnorm(x, 0, sqrt(4.01)), -8, 8, subdivisions = 1000L)$value)
   expect_lt(abs(mean(two) - evidence[2L] / sum(evidence)), 4 * bt_mean_mcse(two, rep(1:2, each = 20000L)))
 
-  # A switch in the location or the bounds of a prior has the same effect
-  for (law in c("dnorm(at[label], 4)", "dunif(at[label], 3)")) {
+  # A switch in the location or the bounds of a prior, or in the prior of a switch, has the same effect
+  for (law in c("dnorm(at[label], 4)", "dnorm(at[label], 4)T(-2, 3)", "dunif(at[label], 3)", "dbin(.5, label)")) {
     model <- bt_model(sprintf("model { label ~ dcat(mass); x ~ %s; y ~ dnorm(b + x, 4) }", law),
-                      list(y = 1, mass = c(1, 2), at = c(-1, .5)), list(b = prior("normal", list(0, 1))))
-    sites <- list(label = site("label", "branch"), x = site("x", "parameter"), b = site("b", "intercept"))
+                      c(list(y = 1, mass = c(1, 2)), if (grepl("at[", law, fixed = TRUE)) list(at = c(-1, .5))), list(b = prior("normal", list(0, 1))))
+    sites <- list(label = site("label", "branch"), x = site("x", if (startsWith(law, "dbin")) "indicator" else "parameter"), b = site("b", "intercept"))
     draws <- function(jumps) {
       program <- bt_sampler_program(model, list(list(method = "ScreenedFinite", nodes = "label")), sites, branches = 2L, jumps = jumps)
       as.matrix(bt_fit(program, chains = 1L, sample = 100L, burnin = 50L, adapt = 200L, seed = 4L)$population)
     }
     expect_identical(draws(names(sites)), draws(NULL), label = law)
   }
+})
+
+test_that("jumps fit both states of an indicator that enters the prior of another parameter", {
+  model <- bt_model("model { gate ~ dbern(.5); beta ~ dnorm(0, 4); a ~ dbeta(1 + 29 * gate, 30 - 29 * gate)
+    y ~ dnorm(mu + gate * beta + a, 1) }", list(y = .5), list(mu = prior("normal", list(0, .3))), derived = c(g = "gate"))
+  site <- function(node, role, ...) list(node = node, id = node, role = role, scale = .3, ...)
+  sites <- list(gate = site("gate", "indicator"), a = site("a", "parameter"), mu = site("mu", "intercept"),
+                beta = site("beta", "coefficient", gate = "gate", active = 1L))
+  groups <- list(list(method = "FiniteReadout", nodes = "gate"), list(method = "FactorSlice", nodes = c("mu", "a", "beta")))
+  fit <- bt_fit(bt_sampler_program(model, groups, sites, jumps = names(sites)), chains = 2L, sample = 5000L, burnin = 300L, adapt = 300L,
+                seed = 7L, inits = rep(list(list(gate = 0, a = .03, beta = .1)), 2L))
+  open <- as.matrix(fit$population)[, "g"]
+  evidence <- vapply(0:1, function(g) stats::integrate(function(a) stats::dbeta(a, 1 + 29 * g, 30 - 29 * g) *
+    stats::dnorm(.5, a, sqrt(1.09 + .25 * g)), 0, 1)$value, 0)
+  expect_lt(abs(mean(open) - evidence[2L] / sum(evidence)), 4 * bt_mean_mcse(open, bt_sample_info(fit$population)$chain))
 })
 
 test_that("models with an improper prior of a positive parameter are fitted without jumps", {
