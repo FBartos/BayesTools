@@ -16,13 +16,16 @@ bt_effect_law(
 \arguments{
 \item{ratio}{A function of \code{mean} and \code{step}, both matrices of draws by rows. It returns such a matrix with the log-likelihood
 of all rows if the location of this row is \code{mean + step} and the locations of the others are \code{mean}. Leave out the
-normal part in \code{residual} and \code{rows}. Terms that do not depend on \code{step} can be omitted.}
+normal part in \code{residual} and \code{rows}. Terms that do not depend on \code{step} can be omitted. With one sum per location, the function
+\code{log_lik} from \code{\link[=bt_effect_loglik]{bt_effect_loglik()}} gives it as \code{function(mean, step) log_lik(mean + step)}.}
 
 \item{loadings}{An array of draws by rows by effects: the change of the location of a row with an effect.}
 
 \item{residual, rows, weights}{The normal part of the likelihood as independent rows with unit variance: matrix of
 outcomes minus their means without the effects, an array with their loadings, and their powers. They can have another number of rows.
-Rows with the power zero only set the resolution of the average. \code{NULL} if there is no normal part.}
+Rows with the power zero only set the resolution of the average. \code{NULL} if there is no normal part. Supply rows with the power zero
+for observations whose law is narrower than the effects, such as Student-t ones with a small scale: their loadings divided by this scale. Without such rows, a
+single effect has nodes for peaks with an SD of at least about .05 units of the location.}
 
 \item{passes}{The largest number of updates. They stop earlier if the approximation is stable.}
 }

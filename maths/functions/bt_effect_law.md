@@ -37,16 +37,19 @@ term has the same moments,
 
 The five nodes have no moments of a law far from $`t_j`$. If $`|t_j'-t_j|>1.5\sqrt{v_j}`$ the term gets the slope and curvature of $`f`$ at $`t_j`$ instead,
 which is a Newton step. All rows are updated at once until no mean $`t_j`$ moves by more than a tenth of its SD, at most `passes` times.
+An update that moves a mean by more than $`1.5\max(2\sqrt{v_j},|m_j|)`$ is shortened by a common factor of all terms of the draw, because the curvature of
+counts far above the mean is much larger than at the mean.
 
 **Step 3.** If $`P`$ is not positive definite the terms are halved, and dropped after three times.
 
 **Step 4.** $`P-I=LL^\top`$ gives $`r`$ rows with the loadings $`L^\top`$ and the residuals $`L^{-1}Pc`$, for which
 [`bt_averaged_loglik()`](bt_averaged_loglik.md) has the same $`P`$ and $`c`$. Pivots below $`10^{-4}`$ are replaced by that value, or by zero if the slope is zero too. $`v_j'/v_j`$ is at least .01, and
-terms with $`v_j\le10^{-12}|m_j|^2`$ stay.
+terms with $`v_j\le10^{-24}|m_j|^2`$ stay.
 
 **Step 5.** A likelihood can be flat along every $`x_j`$ at the means and still depend on them jointly, as a publication probability of the best of
 several results. $`L`$ then lacks a direction. Therefore $`r`$ more rows with the power zero span all $`w_i`$ and $`m_j`$. Each has the
-length of the largest projection of a $`w_i`$, or one without normal rows, so that the step of a single effect resolves these rows.
+length of the largest projection of a $`w_i`$, so that the step of a single effect resolves these rows. Without normal rows it has length one for several effects.
+For a single effect it is then eight times the largest $`|m_j|`$, so that the first step resolves peaks with an SD of about .05 in $`x_j`$.
 
 ## What must not change
 

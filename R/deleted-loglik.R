@@ -213,8 +213,9 @@ NULL
 #' log_lik <- bt_effect_loglik(y, "poisson", matrix(.5, 4, 1), design, part = c(1, 1, 2, 2))
 #' log_lik(rbind(c(0, 0), c(.2, -.1)), c(1, 1))
 bt_effect_loglik <- function(y, family, center, design, part = NULL, parameters = list(), size = NULL) {
-  rows <- .location_rows(y, family, center, center, parameters, size)
   n <- length(y)
+  if (!n) .model_stop("Supply at least one observation in 'y'.")
+  rows <- .location_rows(y, family, center, center, parameters, size)
   if (!is.matrix(design) || !is.numeric(design) || nrow(design) != n || any(!is.finite(design))) {
     .model_stop("Supply 'design' as a matrix with one row per observation and one column per effect.")
   }

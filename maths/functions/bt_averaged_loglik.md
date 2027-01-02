@@ -38,10 +38,12 @@ h=\min\{.84P^{-1/2},.7/\max_i|w_i|\}.
 
 `.line_sums()` adds nodes on each side until every integrand decreases and is below $`e^{-20}`$ of its maximum.
 The even and the odd nodes are two rules with the step $`2h`$. `.line_average()` halves $`h`$ while the logarithms of the two sums
-differ by more than .01, and half of this difference is the returned error.
+differ by more than .01, at most 12 times, and half of this difference is the returned error. The two rules can agree by chance if the step is
+wider than the peaks of the likelihood, so the rows have to contain the scale of the narrowest observation.
 
 **Step 3.** Several effects: $`w_i^\top z`$ depends on the projection of $`z`$ on the span of the rows. `.effect_basis()` has its
-orthonormal basis $`B`$, and the other directions integrate to one. With nodes $`u_t`$ of the standard normal and
+orthonormal basis $`B`$, and the other directions integrate to one. The part of $`w_i`$ outside the span of the previous rows is rounding error
+if it is below $`10^{-15}|w_i|`$, which is the precision of $`w_i^\top z`$ itself. Larger parts are directions of their own. With nodes $`u_t`$ of the standard normal and
 $`z=c+Lu`$, where $`LL^\top=P^{-1}`$ at first, `.lattice_average()` averages importance ratios.
 The nodes come from a mixture of normal laws $`q_m=N(c_m,s_m^2L_mL_m^\top)`$ with shares $`\pi_m`$ of the nodes, and the ratios use its density,
 
@@ -56,10 +58,12 @@ that the ratios stay bounded for a bounded likelihood. The probabilities of $`u_
 with an irregular shift for each draw, law and number of nodes (`.lattice_shift()`), so that the errors average out over draws. Every node
 $`c+sLu`$ comes with $`c-sLu`$, which cancels the odd terms around the center of a law.
 The densities $`q_m`$ have integral one. `.lattice_controls()` regresses the ratios on $`q_m(z_t)/\sum_l\pi_lq_l(z_t)-1`$, which have
-mean zero, so that the average of a normal likelihood with the law $`q_m`$ is exact up to the ridge $`10^{-8}`$ of the regression. The values without the regression are used if their error is smaller.
+mean zero, so that the average of a normal likelihood with the law $`q_m`$ is exact up to the ridge $`10^{-8}`$ of the regression. The values without the regression are used if their error is smaller
+or if the regression removes more than 90 percent of the average.
 Eight interleaved parts of the nodes give the standard error. Draws with an error above .03 get 256, 1024, 2048 and 4096 nodes.
 The parts cannot show a region that all nodes miss. If the trace of $`P^{-1}`$ is above 1.5, the working model leaves several effects
-near their distribution, and the first nodes are 512.
+near their distribution, and the first nodes are 512. They are 1024 if it leaves the location of a row without a power more than 1.5 of its units wide.
+Such a row stands for a deleted estimate that is published with others, and its publication probability can change within a small part of this width.
 Before that, a law with few effective nodes gets the weighted moments of the nodes for its likelihood.
 
 ## What must not change
