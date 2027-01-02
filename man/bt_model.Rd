@@ -73,7 +73,9 @@ also skipped if a one-sided prior depends on an indicator or the label, another
 prior on any other sampled parameter, or the likelihood on an undeclared sampled
 quantity. Otherwise fitting stops if the levels of an indicator, the bounds of a
 prior or the location of an unbounded normal, t, logistic or Laplace prior depend
-on an indicator or the label.
+on an indicator or the label. An indicator with such levels counts as one state.
+States without a usable approximation take no part in the jumps, so the other
+samplers must be able to reach them.
 Vectors need a declared sampler.
 
 For scalar cluster effects, supply a list with these names in \code{nodes}
@@ -96,7 +98,8 @@ and independent Student distributions with eight degrees of freedom
 (10 percent). Acceptance uses the full likelihood and the proposal densities
 in both directions.
 With cluster effects it fits every state separately and skips jumps above
-100 combinations of the branch and all indicators.}
+100 combinations of the branch and all indicators. Their prior probabilities
+must be fixed.}
 \item{average}{Optional Gaussian part of a nine-branch mixture with sampled
 group effects. This declaration is for a domain compiler. The unadjusted
 branch is first. The last two add a positive slope with a half-Cauchy
