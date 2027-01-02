@@ -106,7 +106,8 @@ NULL
 #'   `nodes` has representative values of the quantity with their `mass`, where `atom`
 #'   marks the points of the prior. Its attribute `constant` is a function of a matrix of draws of the
 #'   coordinates, and for `bt_node_law()` also of the included gates. It returns the quantity in the draws whose
-#'   components of the priors make it constant and `NA` in the others.
+#'   components of the priors make it constant and `NA` in the others. The attribute `states` of `bt_node_law()` has the
+#'   included gates of the possible models in the rows of `open`, with their `probability`.
 #' @seealso [bt_random_coefficients()], [bt_program_law()]
 #' @examples
 #' sd <- prior("normal", list(0, 1), list(0, Inf))
@@ -209,7 +210,8 @@ bt_derived_law <- function(value, laws, states = NULL, draws = 16384L) {
     lower <- min(vapply(free, `[[`, 0, "lower"))
     upper <- max(vapply(free, `[[`, 0, "upper"))
     u <- (seq_len(n) * sqrt(primes[j])) %% 1
-    size <- 10^(8 * u - 4)
+    # Larger sizes of a log SD would exceed the range of numbers in parts of the quantity.
+    size <- 10^(6 * u - 4)
     x[, j] <- if (is.finite(lower) && is.finite(upper)) lower + (upper - lower) * stats::plogis(8 * u - 4) else
       if (is.finite(lower)) lower + size else if (is.finite(upper)) upper - size else size * rep_len(c(-1, 1, 1, -1, 1), n)
     if (is.null(values)) {
@@ -219,7 +221,7 @@ bt_derived_law <- function(value, laws, states = NULL, draws = 16384L) {
     }
   }
   out <- value(x)
-  # Far values can exceed the range of numbers in parts of the quantity, such as the exponential of a log SD.
+  # A quantity can be undefined at far values.
   out <- out[is.finite(out)]
   if (length(out) < n / 2) return(NA_real_)
   varies <- function(out) diff(range(out)) > 1e-10 * max(abs(out))
@@ -525,6 +527,7 @@ bt_node_law <- function(model, program, nodes, value, event = NULL, draws = 1638
     }, numeric(nrow(draws)))
     constant(matrix(x, nrow(draws), length(own), dimnames = list(NULL, own)))
   }
+  attr(law, "states") <- gates[c("open", "probability")]
   law
 }
 

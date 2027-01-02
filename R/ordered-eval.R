@@ -1453,22 +1453,26 @@
 #'
 #' @section Model and estimand of the ends of a sum:
 #' The sum is \eqn{Y=o+\sum_g Y_g}. A part is a scalar law or an allocation
-#' \eqn{Y_g=\sum_k s_k(f_k+\sum_t c_{tk}T_t)} with \eqn{s\sim\mathrm{Dirichlet}(\alpha)}. The target is the set of
-#' values at which the density of \eqn{Y} has no finite, continuous value.
+#' \eqn{Y_g=\sum_k s_k(f_k+\sum_t c_{kt}T_t)} with \eqn{s\sim\mathrm{Dirichlet}(\alpha)}. The target is the set of
+#' values at which the density of \eqn{Y} has no finite, continuous value, and the order of the density there.
 #'
 #' @section Derivation:
-#' 1. Near an end \eqn{y_g} of a part, \eqn{P(|Y_g-y_g|<\epsilon)} is of the order \eqn{\epsilon^{a_g}}. For an allocation
-#'    \eqn{y_g=f} if all shares but those of a set \eqn{M} go to levels with the fixed amount \eqn{f} and no total.
-#'    The sum of the shares in \eqn{M} is a beta variable with \eqn{a_g=\sum_{k\in M}\alpha_k}. Where all
-#'    fixed amounts equal \eqn{f}, a single total near zero gives this end, too, with the order of its prior at zero.
-#' 2. For independent parts the orders add up at \eqn{o+\sum_g y_g}, \eqn{a=\sum_g a_g}. The density there is of the order
-#'    \eqn{\epsilon^{a-1}} and infinite for \eqn{a<1}.
-#' 3. For \eqn{a=1} it is finite if all parts move to the same side, where the density jumps and its value is the limit from
-#'    that side. With parts that move to both sides, it grows as \eqn{-\log\epsilon} and is infinite.
-#' 4. For \eqn{a>1}, and at values that are not the end of every part, the density is finite.
+#' 1. An end of an allocation is a value \eqn{y_g} that the amount \eqn{f_k+\sum_t c_{kt}T_t} of a set \eqn{K} of levels takes while
+#'    some totals \eqn{V} are at an end of their own law, if no other total has a coefficient in \eqn{K}. An end of a total is a bound
+#'    of its support, or zero. All shares outside of \eqn{K} are then close to zero.
+#' 2. \eqn{P(|Y_g-y_g|<\epsilon)} for such a corner is of the order \eqn{\epsilon^{a}}, \eqn{a=\sum_{k\notin K}\alpha_k+\sum_{t\in V}a_t}, where
+#'    \eqn{a_t} is the order of the prior of \eqn{T_t} at its end. The smallest of these orders counts. In logarithms of the distances
+#'    the corners with a common level and the same ends of their common totals are vertices of one linear program. If two of them
+#'    have the smallest order, a whole edge has it, which adds a factor \eqn{\log(1/\epsilon)}.
+#' 3. For independent parts the orders add up at \eqn{o+\sum_g y_g}, \eqn{a=\sum_g a_g}, and the density there is of the order
+#'    \eqn{\epsilon^{a-1}} with the logarithms of all parts. It is infinite for \eqn{a<1}.
+#' 4. For \eqn{a=1} it is infinite, too, with a logarithm, or if parts move to both sides, which adds one. Otherwise
+#'    it jumps, and the density has no single value.
+#' 5. For \eqn{a>1} the density is finite, and zero at the lowest or highest value of the sum.
 #'
 #' @section What must not change:
-#' An infinite density is reported as `Inf`, never as the large finite value of a numerical integral.
+#' An infinite density is reported as `Inf`, never as the value of a numerical integral. One that jumps has an infinite error,
+#' as its value next to the jump is only good enough for a curve.
 #'
 #' @section Decisions:
 #' None recorded
@@ -1479,52 +1483,112 @@
 #' @param groups Independent allocations with their concentrations, fixed amounts and totals.
 #' @param scalars,weights Laws of the other parts and their weights.
 #' @param offset Constant part of the sum.
-#' @return Data frame with the values `at`, whether the density is `infinite`, and the `side` of the values where it jumps.
+#' @return Data frame with the values `at`, the `side` on which the sum has values (1 or -1 at its lowest and highest value)
+#'   and the `density`: `Inf`, `NA` for a jump, 0, or `NaN` for a finite value from the integral.
 #' @noRd
 .sum_ends <- function(groups, scalars, weights, offset) {
-  end <- function(at, order, up, down) if (is.finite(order)) list(list(at = at, order = order, up = up, down = down))
-  parts <- c(lapply(groups, function(group) {
-    still <- Reduce(`&`, lapply(group$cont, function(total) total$c_vec == 0), rep(TRUE, length(group$alpha)))
-    amounts <- unique(c(group$c_fixed[still], if (all(group$c_fixed == 0)) 0))
-    unlist(lapply(amounts, function(amount) {
-      moving <- !(still & group$c_fixed == amount)
-      low <- high <- group$c_fixed - amount
-      for (total in group$cont) {
-        bounds <- outer(total$c_vec, c(total$law$lower, total$law$upper))
-        bounds[total$c_vec == 0, ] <- 0
-        low <- low + pmin(bounds[, 1L], bounds[, 2L])
-        high <- high + pmax(bounds[, 1L], bounds[, 2L])
-      }
-      order <- if (all(moving)) Inf else sum(group$alpha[moving])
-      if (length(group$cont) == 1L && all(group$c_fixed[moving] == amount)) order <- min(order, bt_zero_order(group$cont[[1L]]$law))
-      end(amount, order, any(high[moving] > 0), any(low[moving] < 0))
-    }), recursive = FALSE)
-  }), lapply(seq_along(scalars), function(i) {
-    law <- scalars[[i]]
-    up <- weights[i] > 0
-    c(if (is.finite(law$lower)) end(weights[i] * law$lower, .conv_end_order(law, "lower"), up, !up),
-      if (is.finite(law$upper)) end(weights[i] * law$upper, .conv_end_order(law, "upper"), !up, up))
+  parts <- c(lapply(groups, .allocation_ends), lapply(seq_along(scalars), function(i) {
+    lapply(.total_ends(scalars[[i]], weights[i]), function(end) {
+      list(at = weights[i] * end$at, order = end$order, log = FALSE, up = end$up, down = end$down)
+    })
   }))
-  sums <- list(list(at = offset, order = 0, up = FALSE, down = FALSE))
+  sums <- list(list(at = offset, order = 0, log = FALSE, up = FALSE, down = FALSE))
   for (part in parts) {
     sums <- unlist(lapply(sums, function(sum) lapply(part, function(own) {
-      list(at = sum$at + own$at, order = sum$order + own$order, up = sum$up || own$up, down = sum$down || own$down)
+      list(at = sum$at + own$at, order = sum$order + own$order, log = sum$log || own$log, up = sum$up || own$up, down = sum$down || own$down)
     })), recursive = FALSE)
-    sums <- Filter(function(sum) sum$order < 2, sums)
+    sums <- Filter(function(sum) sum$order < 4, sums)
   }
-  order <- vapply(sums, `[[`, 0, "order")
-  up <- vapply(sums, `[[`, NA, "up")
-  down <- vapply(sums, `[[`, NA, "down")
+  if (!length(sums)) return(data.frame(at = numeric(), side = numeric(), density = numeric()))
+  field <- function(name, type) vapply(sums, `[[`, type, name)
+  at <- field("at", 0)
+  order <- field("order", 0)
   one <- abs(order - 1) < 1e-12
-  out <- data.frame(at = vapply(sums, `[[`, 0, "at"), infinite = order < 1 & !one | one & up & down, side = ifelse(one & up != down, up - down, 0))
-  out <- out[order(-out$infinite), ]
-  out[!duplicated(signif(out$at, 12L)), ]
+  density <- ifelse(order < 1 & !one | one & (field("log", NA) | field("up", NA) & field("down", NA)), Inf, ifelse(one, NA_real_, NaN))
+  scalar <- lapply(seq_along(scalars), function(i) sort(weights[i] * c(scalars[[i]]$lower, scalars[[i]]$upper)))
+  range <- offset + Reduce(`+`, c(lapply(groups, function(group) .amount_range(group)), scalar), c(0, 0))
+  same <- function(x, y) abs(x - y) <= 1e-12 * max(abs(at))
+  # Several corners can have one value.
+  out <- lapply(at[!duplicated(signif(at, 12L))], function(value) {
+    own <- density[same(at, value)]
+    edge <- any(same(range[is.finite(range)], value))
+    data.frame(at = value, side = same(range[1L], value) - same(range[2L], value),
+               density = if (any(own %in% Inf)) Inf else if (any(is.na(own) & !is.nan(own))) NA_real_ else if (edge) 0 else NaN)
+  })
+  do.call(rbind, out)
+}
+
+# The ends of a law: its bounds and zero, where the prior of a total can be infinite. 'up' and 'down' are the
+# directions in which the law times 'weight' goes from there.
+# See `.sum_ends()` for the model and derivation.
+.total_ends <- function(law, weight = 1) {
+  end <- function(at, order, above, below) list(at = at, order = order, up = if (weight > 0) above else below, down = if (weight > 0) below else above)
+  order <- function(bound, side) if (bound == 0) bt_zero_order(law) else .conv_end_order(law, side)
+  ends <- c(if (is.finite(law$lower)) list(end(law$lower, order(law$lower, "lower"), TRUE, FALSE)),
+            if (is.finite(law$upper)) list(end(law$upper, order(law$upper, "upper"), FALSE, TRUE)),
+            if (law$lower < 0 && law$upper > 0) list(end(0, bt_zero_order(law), TRUE, TRUE)))
+  Filter(function(end) is.finite(end$order), ends)
+}
+
+# The lowest and highest amount of a level of an allocation, or of each of its 'levels' with some totals 'at' a value
+# See `.sum_ends()` for the model and derivation.
+.amount_range <- function(group, at = rep(NA_real_, length(group$cont)), levels = FALSE) {
+  low <- high <- group$c_fixed
+  for (t in seq_along(group$cont)) {
+    weight <- group$cont[[t]]$c_vec
+    law <- group$cont[[t]]$law
+    bounds <- outer(weight, if (is.na(at[t])) c(law$lower, law$upper) else rep(at[t], 2L))
+    bounds[weight == 0, ] <- 0
+    low <- low + pmin(bounds[, 1L], bounds[, 2L])
+    high <- high + pmax(bounds[, 1L], bounds[, 2L])
+  }
+  if (levels) cbind(low, high) else c(min(low), max(high))
+}
+
+# The values with the smallest orders at which the amounts of an allocation end
+# See `.sum_ends()` for the model and derivation.
+.allocation_ends <- function(group) {
+  ends <- lapply(group$cont, function(total) .total_ends(total$law))
+  choices <- as.matrix(expand.grid(c(list(0L), lapply(ends, function(own) 0:length(own)))))[, -1L, drop = FALSE]
+  corners <- list()
+  for (row in seq_len(nrow(choices))) {
+    choice <- choices[row, ]
+    used <- which(choice > 0L)
+    bounds <- rep(NA_real_, length(ends))
+    bounds[used] <- vapply(used, function(t) ends[[t]][[choice[t]]]$at, 0)
+    range <- .amount_range(group, bounds, levels = TRUE)
+    settled <- Reduce(`&`, lapply(group$cont[choice == 0L], function(total) total$c_vec == 0), rep(TRUE, length(group$alpha)))
+    for (amount in unique(signif(range[settled, 1L], 12L))) {
+      level <- settled & abs(range[, 1L] - amount) <= 1e-11 * max(abs(amount), 1e-300)
+      # A total without a coefficient in these levels can take any value.
+      if (!all(vapply(used, function(t) any(group$cont[[t]]$c_vec[level] != 0), NA))) next
+      up <- any(range[!level, 2L] > amount)
+      down <- any(range[!level, 1L] < amount)
+      for (t in used) {
+        weight <- group$cont[[t]]$c_vec[level]
+        end <- ends[[t]][[choice[t]]]
+        up <- up || end$up && any(weight > 0) || end$down && any(weight < 0)
+        down <- down || end$down && any(weight > 0) || end$up && any(weight < 0)
+      }
+      corners[[length(corners) + 1L]] <- list(at = amount, order = sum(group$alpha[!level]) + sum(vapply(used, function(t) ends[[t]][[choice[t]]]$order, 0)),
+                                              up = up, down = down, level = level, bounds = bounds)
+    }
+  }
+  at <- vapply(corners, `[[`, 0, "at")
+  lapply(unique(at), function(value) {
+    own <- corners[at == value]
+    order <- vapply(own, `[[`, 0, "order")
+    own <- own[order <= min(order) + 1e-12]
+    joined <- function(a, b) any(a$level & b$level) && all(a$bounds == b$bounds, na.rm = TRUE)
+    pairs <- if (length(own) > 1L) utils::combn(length(own), 2L, function(k) joined(own[[k[1L]]], own[[k[2L]]])) else FALSE
+    list(at = value, order = min(order), log = any(pairs), up = any(vapply(own, `[[`, NA, "up")), down = any(vapply(own, `[[`, NA, "down")))
+  })
 }
 
 # The law of a sum over independent allocations. Each has shares from a Dirichlet law, as sticks
 # with beta laws, and totals. Repeated calls for one contrast use the last law.
 # See `bt_derived_law()` for the integral and its error.
-# See `.sum_ends()` for the values at which its density is infinite or jumps.
+# See `.sum_ends()` for the values at which its density is infinite, jumps or is zero.
 .ordered_sums <- new.env(parent = emptyenv())
 .ordered_sum_law <- function(groups, scalars, weights, offset) {
   key <- list(groups, scalars, weights, offset)
@@ -1560,23 +1624,22 @@
   refined <- vector("list", length(peaks))
   law <- function(at) {
     peak <- if (length(at) == 1L) which(at == peaks)[1L] else NA
-    end <- match(signif(at, 12L), signif(ends$at, 12L))
-    infinite <- !is.na(end) & ends$infinite[end]
-    if (is.na(peak) || infinite) {
+    end <- vapply(at, function(x) which(abs(x - ends$at) <= 1e-12 * max(abs(ends$at)))[1L], 0L)
+    known <- !is.na(end) & !is.nan(ends$density[end])
+    if (is.na(peak) || known) {
       out <- first(at)
     } else if (is.null(refined[[peak]])) {
       out <- first(at)
       for (size in c(32768L, 131072L)) if (out$error > .01 * out$density) out <- sized(size)(at)
       refined[[peak]] <<- out
     } else out <- refined[[peak]]
-    out$density[infinite] <- Inf
-    out$error[infinite] <- 0
-    # The density at the end of the support is its limit from the inside.
-    for (i in which(!is.na(end) & ends$side[end] != 0)) {
+    out$density[known] <- ends$density[end[known]]
+    out$error[known] <- 0
+    jump <- which(known & is.na(out$density))
+    if (length(jump)) {
       width <- diff(stats::quantile(attr(first, "nodes")$value, c(.25, .75), names = FALSE))
-      inside <- first(at[i] + ends$side[end[i]] * 1e-3 * width)
-      out$density[i] <- inside$density
-      out$error[i] <- inside$error
+      out$density[jump] <- first(at[jump] + 1e-3 * width * ends$side[end[jump]])$density
+      out$error[jump] <- Inf
     }
     out
   }

@@ -81,6 +81,9 @@ test_that("the laws of derived nodes use the gates and aliases of a model", {
   at <- c(.2, .7, 1.5)
   expect_lt(max(abs(law(at)$below - vapply(at, function(t) mean(draws < t), 0))), .003)
   expect_error(bt_node_law(model, program, "y", value), class = "BayesTools_linear_target_unavailable")
+  states <- attr(law, "states")
+  expect_equal(nrow(states$open), length(states$probability))
+  expect_equal(sum(states$probability), 1)
 })
 
 test_that("a node law has the probabilities of joint gates and reads aliases", {

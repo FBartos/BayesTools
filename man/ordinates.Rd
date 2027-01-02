@@ -202,7 +202,9 @@ group and a fixed \code{g} or an untruncated inverse gamma prior on \code{g}.
 Two independent non-Gaussian coordinates are integrated by
 numerical convolution.
 \code{bt_law_probability()} accepts one or several thresholds for a single law. It, \code{bt_linear_probability()}, and vectorized \code{bt_linear_density()} return continuous density, probability below
-and above the threshold, and the discrete probability at the threshold.
+and above the threshold, and the discrete probability at the threshold. Integrals over the allocations of several
+ordered factors are numerical, and add the \code{error} of the density and the \code{tail_error} of the probabilities. The \code{error} is
+infinite where the density jumps, as at the end of its values.
 \code{bt_effect_probability()} returns the same for the effects of coefficients whose
 priors have a \code{multiply_by} attribute, averaged over the prior of one common multiplying
 parameter, which can be a part of the contrast as well. The density is missing where it can be infinite, such as

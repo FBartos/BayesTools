@@ -78,6 +78,34 @@ test_that("an effect with the shares of two ordered terms has the law of its dra
   expect_true(is.finite(bt_linear_density(model, weight, .1)$density))
 })
 
+test_that("the ends of sums of ordered terms have the order of their totals and shares", {
+  beta <- function(a, b) prior("beta", list(a, b))
+  group <- function(total, alpha, c_vec = c(1, 0), c_fixed = c(0, 0)) list(alpha = alpha, c_fixed = c_fixed, cont = if (!is.null(total)) list(list(law = total, c_vec = c_vec)))
+  ends <- function(...) {
+    out <- .sum_ends(list(...), list(), numeric(), 0)
+    stats::setNames(out$density, out$at)
+  }
+  # P(TU < e) is of the order e^min(a, b), with log(1 / e) if a = b. Two parts add their orders.
+  expect_identical(ends(group(beta(.5, 1), c(.5, 1)), group(beta(.5, 1), c(.5, 1)))[["0"]], Inf)
+  expect_identical(ends(group(prior("gamma", list(.5, 1)), c(.5, 1)), group(prior("gamma", list(.5, 1)), c(.5, 1)))[["0"]], Inf)
+  # Order .5 + .5 without a logarithm jumps from zero to 9 pi
+  expect_identical(ends(group(beta(.6, 1), c(.5, 1)), group(beta(.6, 1), c(.5, 1)))[["0"]], NA_real_)
+  expect_identical(ends(group(beta(1, 1), c(1, 1)), group(beta(1, 1), c(1, 1)))[["0"]], 0)
+  # P(1 - TU < e) is of the order e^(.25 + .25), so that the density jumps at two, to beta(.25, .25)^2 pi / 256
+  upper <- ends(group(beta(1, .25), c(1, .25)), group(beta(1, .25), c(1, .25)))
+  expect_identical(upper[["2"]], NA_real_)
+  # Opposite signs have values on both sides of zero, and a logarithm
+  expect_identical(ends(group(beta(.6, 1), c(.5, 1)), group(beta(.6, 1), c(.5, 1), c(-1, 0)))[["0"]], Inf)
+  # Shares alone
+  arcsine <- group(NULL, c(.5, .5), c_fixed = c(1, 0))
+  expect_identical(ends(arcsine, arcsine)[c("0", "1", "2")], c("0" = NA_real_, "1" = Inf, "2" = NA_real_))
+
+  # A simulation of the jump at two
+  set.seed(1)
+  product <- function() stats::rbeta(4e6, 1, .25) * stats::rbeta(4e6, 1, .25)
+  expect_equal(mean(2 - product() - product() < 5e-3) / 5e-3, base::beta(.25, .25)^2 * pi / 256, tolerance = .05)
+})
+
 test_that("sums of ordered terms have the singularities of their shares", {
   data <- expand.grid(q = factor(c("a", "b", "c"), ordered = TRUE), r = factor(c("u", "v", "w"), ordered = TRUE), x = 1:2)
   law <- function(total, alpha, weights, at) {
@@ -105,6 +133,9 @@ test_that("sums of ordered terms have the singularities of their shares", {
   expect_identical(law(one, c(.3, .7), c(1, 1), c(0, 1, 2))$density, c(Inf, Inf, 0))
   # Triangular densities 2 u: the sum has density 2 s^3 / 3 below one.
   expect_equal(law(one, c(2, 1), c(1, 1), c(.5, 1))$density, c(2 / 3 * .5^3, 2 / 3), tolerance = .005)
-  # Totals between one and two: at zero the density is E(T^(-1/2))^2 / pi.
+  # Totals between one and two: near zero the density is E(T^(-1/2))^2 / pi.
   expect_equal(law(prior("uniform", list(1, 2)), c(.5, .5), c(1, 1), 0)$density, (2 * (sqrt(2) - 1))^2 / pi, tolerance = .04)
+  # At a jump this is a value next to it, which is no density of a point.
+  expect_identical(sums$error[c(1, 5)], c(Inf, Inf))
+  expect_true(all(sums$error[2:4] < .03))
 })

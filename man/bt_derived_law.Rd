@@ -51,7 +51,8 @@ the threshold itself, the \code{error} of the density and the \code{tail_error} 
 \code{nodes} has representative values of the quantity with their \code{mass}, where \code{atom}
 marks the points of the prior. Its attribute \code{constant} is a function of a matrix of draws of the
 coordinates, and for \code{bt_node_law()} also of the included gates. It returns the quantity in the draws whose
-components of the priors make it constant and \code{NA} in the others.
+components of the priors make it constant and \code{NA} in the others. The attribute \code{states} of \code{bt_node_law()} has the
+included gates of the possible models in the rows of \code{open}, with their \code{probability}.
 }
 \description{
 Compute the prior density and probabilities of a function of independent
